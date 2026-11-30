@@ -107,12 +107,12 @@ def test_mcp_explore_tools_start_follow_and_report(daemon) -> None:  # type: ign
             nowhere = await call(session, "hercules_explore", {"mission": "p1"})
             too_big = await call(session, "hercules_explore", {"base_url": BASE, "workers": 40})
             started = await call(session, "hercules_explore", {"base_url": BASE, "time_s": 120, "workers": 1})
-            session_id = started.structuredContent["session_id"]
+            session_id = started.structured_content["session_id"]
             early = await call(session, "hercules_explore_report", {"session_id": session_id})
             status = started
             for _ in range(60):
                 status = await call(session, "hercules_explore_status", {"session_id": session_id, "wait_s": 10})
-                if status.structuredContent["finished"]:
+                if status.structured_content["finished"]:
                     break
             report = await call(session, "hercules_explore_report", {"session_id": session_id})
             full = await call(session, "hercules_explore_report", {"session_id": session_id, "full": True})
@@ -122,17 +122,17 @@ def test_mcp_explore_tools_start_follow_and_report(daemon) -> None:  # type: ign
             return {"nowhere": nowhere, "too_big": too_big, "started": started, "early": early, "status": status, "report": report, "full": full, "sessions": sessions, "prod": prod, "bad": bad}
 
     out = asyncio.run(scenario())
-    assert out["nowhere"].isError and "say where to explore" in _text(out["nowhere"])
-    assert out["too_big"].isError and "40 explorers" in _text(out["too_big"])
-    assert out["started"].structuredContent["workers"] == 1 and "estimate" in out["started"].structuredContent
-    assert out["status"].structuredContent["finished"] and out["status"].structuredContent["status"] == "finished"
-    assert out["status"].structuredContent["next"] and isinstance(out["status"].structuredContent["recent"], list)
-    compact = out["report"].structuredContent
+    assert out["nowhere"].is_error and "say where to explore" in _text(out["nowhere"])
+    assert out["too_big"].is_error and "40 explorers" in _text(out["too_big"])
+    assert out["started"].structured_content["workers"] == 1 and "estimate" in out["started"].structured_content
+    assert out["status"].structured_content["finished"] and out["status"].structured_content["status"] == "finished"
+    assert out["status"].structured_content["next"] and isinstance(out["status"].structured_content["recent"], list)
+    compact = out["report"].structured_content
     assert compact["ready"] and "report" not in compact and "No findings is not a pass" in compact["next"] and "coverage" in compact
-    assert "No findings is not a pass" in out["full"].structuredContent["report"]
-    assert out["sessions"].structuredContent["sessions"][0]["session_id"] == out["started"].structuredContent["session_id"]
-    assert out["prod"].isError and "does not look like a test environment" in _text(out["prod"]) and "Ask the user" in _text(out["prod"])
-    assert out["bad"].isError
+    assert "No findings is not a pass" in out["full"].structured_content["report"]
+    assert out["sessions"].structured_content["sessions"][0]["session_id"] == out["started"].structured_content["session_id"]
+    assert out["prod"].is_error and "does not look like a test environment" in _text(out["prod"]) and "Ask the user" in _text(out["prod"])
+    assert out["bad"].is_error
 
 
 def test_mcp_findings_detail_triage_issue_and_reverify(daemon) -> None:  # type: ignore[no-untyped-def]
@@ -176,20 +176,20 @@ def test_mcp_findings_detail_triage_issue_and_reverify(daemon) -> None:  # type:
             }
 
     out = asyncio.run(scenario())
-    listed = out["listed"].structuredContent
+    listed = out["listed"].structured_content
     assert listed["total"] == 1 and listed["findings"][0]["severity_label"] == "P1 (proposed)" and listed["findings"][0]["ui_url"].endswith("finding=f0a1b2c3d4e")
-    assert "expected: the total drops by 10%" in _text(out["listed"]) and out["other"].structuredContent["total"] == 0
-    detail = out["detail"].structuredContent
+    assert "expected: the total drops by 10%" in _text(out["listed"]) and out["other"].structured_content["total"] == 0
+    detail = out["detail"].structured_content
     assert detail["id"] == "f0a1b2c3d4e" and detail["severity_reason"] == "money shown wrongly" and len(detail["steps"]) == 2
     uris = [link.get("uri") for link in detail["evidence"]]
     assert "hercules://runs/r_20260101_000000_abc/steps/2/plain.jpg" in uris and "hercules://runs/r_20260101_000000_abc/video.webm" in uris
-    assert out["missing"].isError
-    assert out["unsaid"].isError and "explicit decision" in _text(out["unsaid"])
-    assert out["refused"].isError and "a new finding cannot move to closed" in _text(out["refused"])  # the ledger's words, verbatim
-    triaged = out["triaged"].structuredContent
+    assert out["missing"].is_error
+    assert out["unsaid"].is_error and "explicit decision" in _text(out["unsaid"])
+    assert out["refused"].is_error and "a new finding cannot move to closed" in _text(out["refused"])  # the ledger's words, verbatim
+    triaged = out["triaged"].structured_content
     assert triaged["finding"]["severity_label"] == "P0 (confirmed)" and triaged["audit"][0]["by"] == "Ana via coding agent"
     assert 'the user said: "yes, that\'s a real P0, confirm it"' in triaged["audit"][0]["reason"]
-    assert out["issue"].structuredContent["url"].startswith("https://github.com/acme/shop/issues/new?") and "File it only if they ask" in _text(out["issue"])
-    reverify = out["reverify"].structuredContent
+    assert out["issue"].structured_content["url"].startswith("https://github.com/acme/shop/issues/new?") and "File it only if they ask" in _text(out["issue"])
+    reverify = out["reverify"].structured_content
     assert reverify["job_id"].startswith("rv_") and reverify["next"]
-    assert out["stop_bad"].isError
+    assert out["stop_bad"].is_error

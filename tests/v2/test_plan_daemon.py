@@ -181,10 +181,10 @@ def test_mcp_plan_tool_makes_reads_and_diffs_plans(daemon) -> None:  # type: ign
         async with mcp_session(config.env, config.settings.project_dir) as session:
             made = await call(session, "hercules_plan", {"test_cases": case_dict(), "approve": True})
             started = await call(session, "hercules_run", {"test_cases": case_dict(), "plan_review": "ask"})
-            run_id = started.structuredContent["runs"][0]["run_id"]
+            run_id = started.structured_content["runs"][0]["run_id"]
             waiting = await call(session, "hercules_run_status", {"run_id": run_id, "wait_s": 20})
             read = await call(session, "hercules_plan", {"run_id": run_id})
-            plan = read.structuredContent["plan"]
+            plan = read.structured_content["plan"]
             plan["steps"][0]["text"] = "edited by the agent"
             approved = await call(session, "hercules_approve", {"run_id": run_id, "decision": "edit", "plan": plan})
             final = await call(session, "hercules_run_status", {"run_id": run_id, "wait_s": 30})
@@ -192,11 +192,11 @@ def test_mcp_plan_tool_makes_reads_and_diffs_plans(daemon) -> None:  # type: ign
             return {"made": made, "waiting": waiting, "read": read, "approved": approved, "final": final, "neither": neither, "run_id": run_id}
 
     out = asyncio.run(scenario())
-    assert out["made"].structuredContent["approved"] and out["made"].structuredContent["lint_warnings"] == 1
+    assert out["made"].structured_content["approved"] and out["made"].structured_content["lint_warnings"] == 1
     assert "Run it with hercules_run" in _text(out["made"])
-    assert out["waiting"].structuredContent["status"] == "needs_plan_approval"
+    assert out["waiting"].structured_content["status"] == "needs_plan_approval"
     assert "hercules_plan (run_id" in _text(out["waiting"]) and "edit with plan" in _text(out["waiting"])
-    assert out["read"].structuredContent["diff"] is not None
-    assert out["final"].structuredContent["status"] == "passed"
+    assert out["read"].structured_content["diff"] is not None
+    assert out["final"].structured_content["status"] == "passed"
     assert json.loads((_run_dir(config, out["run_id"]) / "plan_edit_seen.json").read_text())[0] == "edited by the agent"
-    assert out["neither"].isError and "give exactly one of" in _text(out["neither"])
+    assert out["neither"].is_error and "give exactly one of" in _text(out["neither"])
