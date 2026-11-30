@@ -2,9 +2,10 @@
 
 Startup only builds the tool list (no daemon contact), so ``initialize`` answers in
 well under a second. The daemon is found or started on the first tool call.
-Imports stay small: the MCP SDK's stdio server (without its HTTP stack, see
-:mod:`testzeus_hercules.mcp._lazy`), ``httpx`` and local modules; never Starlette,
-Playwright, LangGraph or LangChain.
+Imports stay small: the MCP SDK's stdio server (its package ``__init__`` files are
+deferred, see :mod:`testzeus_hercules.mcp._lazy`; the 2.x lowlevel server still
+imports Starlette itself), ``httpx`` and local modules; never Playwright, LangGraph
+or LangChain.
 """
 
 from __future__ import annotations
@@ -13,19 +14,19 @@ from testzeus_hercules.mcp import _lazy
 
 _lazy.install()
 
+import base64  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
-from typing import Any, Iterable, Mapping, TextIO  # noqa: E402
+from typing import Any, Mapping, TextIO  # noqa: E402
 
 import anyio  # noqa: E402
 import httpx  # noqa: E402
 import mcp.types as types  # noqa: E402
-from mcp.server.lowlevel.helper_types import ReadResourceContents  # noqa: E402
+from mcp.server.context import ServerRequestContext  # noqa: E402
 from mcp.server.lowlevel.server import NotificationOptions, Server  # noqa: E402
 from mcp.server.stdio import stdio_server  # noqa: E402
-from pydantic import AnyUrl  # noqa: E402
 
 from testzeus_hercules.mcp.daemon_client import DaemonClient, DaemonUnavailable  # noqa: E402
 from testzeus_hercules.mcp.specs import INSTRUCTIONS, RESOURCE_TEMPLATES, TOOLS  # noqa: E402
@@ -54,62 +55,67 @@ def _agent_of(session: Any) -> str | None:
     return agent_client_from_name(getattr(info, "name", None))
 
 
-def build_server(client: DaemonClient) -> Server[Any, Any]:
-    server: Server[Any, Any] = Server(SERVER_NAME, version=_version(), instructions=INSTRUCTIONS)
+def build_server(client: DaemonClient) -> Server[Any]:
     tools = HerculesTools(client)
     definitions = [types.Tool.model_validate(spec) for spec in TOOLS]
+    input_schemas = {definition.name: definition.input_schema for definition in definitions}
 
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
-        return definitions
+    async def list_tools(ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=definitions)
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        context = server.request_context
+    async def call_tool(ctx: ServerRequestContext[Any], params: types.CallToolRequestParams) -> types.CallToolResult:
+        session = ctx.session
+        schema = input_schemas.get(params.name)
+        if schema is not None:  # the 2.x lowlevel server no longer checks arguments against the tool's schema
+            import jsonschema
+
+            try:
+                jsonschema.validate(params.arguments or {}, schema)
+            except jsonschema.ValidationError as exc:
+                return types.CallToolResult(content=[types.TextContent(type="text", text=f"Input validation error: {exc.message}")], isError=True)
         if client.agent is None:
-            client.agent = _agent_of(context.session)
-        token = context.meta.progressToken if context.meta is not None else None
+            client.agent = _agent_of(session)
+        meta = ctx.meta or {}
+        token = meta.get("progress_token", meta.get("progressToken"))
 
         async def progress(value: float, total: float | None, message: str | None) -> None:
             if token is not None:
-                await context.session.send_progress_notification(token, value, total, message, related_request_id=context.request_id)
+                await session.send_progress_notification(token, value, total, message, related_request_id=ctx.request_id)
 
         async def elicit(message: str, schema: dict[str, Any], timeout_s: float) -> dict[str, Any] | None:
             with anyio.move_on_after(timeout_s):
-                result = await context.session.elicit(message, schema, related_request_id=context.request_id)
+                result = await session.elicit(message, schema, related_request_id=ctx.request_id)
                 return dict(result.content or {}) if result.action == "accept" else None
             return None
 
-        supports_elicitation = context.session.check_client_capability(types.ClientCapabilities(elicitation=types.ElicitationCapability()))
+        supports_elicitation = session.check_client_capability(types.ClientCapabilities(elicitation=types.ElicitationCapability()))
         try:
-            output = await tools.call(name, arguments, progress, elicit if supports_elicitation else None)
+            output = await tools.call(params.name, params.arguments or {}, progress, elicit if supports_elicitation else None)
         except ToolError as exc:
             return types.CallToolResult(content=[types.TextContent(type="text", text=str(exc))], isError=True)
         return types.CallToolResult(content=output.content(), structuredContent=output.structured, isError=False)
 
-    @server.list_resource_templates()
-    async def list_templates() -> list[types.ResourceTemplate]:
-        return [types.ResourceTemplate.model_validate(template) for template in RESOURCE_TEMPLATES]
+    async def list_templates(ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None) -> types.ListResourceTemplatesResult:
+        return types.ListResourceTemplatesResult(resource_templates=[types.ResourceTemplate.model_validate(template) for template in RESOURCE_TEMPLATES])
 
-    @server.list_resources()
-    async def list_resources() -> list[types.Resource]:
+    async def list_resources(ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None) -> types.ListResourcesResult:
         try:
             response = await client.request("GET", "/api/runs", params={"limit": _RECENT_RUNS}, start=False)
         except (DaemonUnavailable, OSError, httpx.HTTPError):
-            return []
+            return types.ListResourcesResult(resources=[])
         if response.status_code != 200:
-            return []
+            return types.ListResourcesResult(resources=[])
         found = []
         for run in response.json().get("runs", []):
             if run.get("finished"):
                 uri = f"hercules://runs/{run['run_id']}/run.json"
-                found.append(types.Resource(uri=AnyUrl(uri), name=f"{run['run_id']} ({run['status']})", mimeType="application/json", description=run.get("title")))
-        return found
+                found.append(types.Resource(uri=uri, name=f"{run['run_id']} ({run['status']})", mime_type="application/json", description=run.get("title")))
+        return types.ListResourcesResult(resources=found)
 
-    @server.read_resource()
-    async def read_resource(uri: AnyUrl) -> Iterable[ReadResourceContents]:
-        parsed = _RESOURCE.match(str(uri))
-        if parsed is None or ".." in str(uri):
+    async def read_resource(ctx: ServerRequestContext[Any], params: types.ReadResourceRequestParams) -> types.ReadResourceResult:
+        uri = str(params.uri)
+        parsed = _RESOURCE.match(uri)
+        if parsed is None or ".." in uri:
             raise ValueError("unknown resource: use hercules://runs/<run_id>/<file>")
         run_id, relative = parsed.groups()
         response = await client.request("GET", f"/api/runs/{run_id}/evidence/{relative}")
@@ -117,9 +123,20 @@ def build_server(client: DaemonClient) -> Server[Any, Any]:
             raise ValueError(f"resource not found: {uri}")
         mime = response.headers.get("content-type", "application/octet-stream").split(";")[0]
         textual = mime.startswith("text/") or mime in ("application/json", "application/x-ndjson", "application/xml")
-        return [ReadResourceContents(content=response.text if textual else response.content, mime_type=mime)]
+        if textual:
+            return types.ReadResourceResult(contents=[types.TextResourceContents(uri=uri, mime_type=mime, text=response.text)])
+        return types.ReadResourceResult(contents=[types.BlobResourceContents(uri=uri, mime_type=mime, blob=base64.b64encode(response.content).decode("ascii"))])
 
-    return server
+    return Server(
+        SERVER_NAME,
+        version=_version(),
+        instructions=INSTRUCTIONS,
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+        on_list_resource_templates=list_templates,
+        on_list_resources=list_resources,
+        on_read_resource=read_resource,
+    )
 
 
 async def serve_stdio(env: Mapping[str, str] | None = None, project_dir: Path | None = None) -> None:
