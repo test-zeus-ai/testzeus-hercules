@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.2 (2026-11-30)
+
+- **`hercules mcp` runs on MCP SDK 2.x**: the server was ported to the SDK's new handler API
+  (`mcp>=2.3.0,<3`). Tools, resources, progress and elicitation behave as before, and tool
+  arguments are still checked against each tool's schema.
+- **Dependency updates**: `PyYAML` 6.0.4, `Appium-Python-Client` 6.x (the `cloud` extra now
+  allows `<7`), `isort` 9 and `twine` 7 for development, and the tester UI's
+  `@tanstack/react-query` 5.108.3 and `ding` 0.0.9. CI uses `astral-sh/setup-uv` 10.4.0.
+
 ## 2.0.1 (2026-11-23)
 
 - **API and SQL steps work in the default install**: JSONPath and OpenAPI checking are core
