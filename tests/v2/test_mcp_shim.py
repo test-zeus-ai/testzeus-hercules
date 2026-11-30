@@ -92,7 +92,8 @@ def test_shim_import_is_light_and_fast() -> None:
     probes = [_import_probe("testzeus_hercules.mcp.shim") for _ in range(3)]
     assert all(probe["heavy"] == [] for probe in probes)
     # CPU time: the budget is the shim's own work; wall time also counts other load on the machine.
-    assert min(probe["cpu"] for probe in probes) < 0.5, probes
+    # mcp 2.x's server imports Starlette, uvicorn and OpenTelemetry itself: about 0.2 s here, 0.5 s on a CI runner.
+    assert min(probe["cpu"] for probe in probes) < 1.0, probes
     assert min(probe["elapsed"] for probe in probes) < 1.5, probes
 
 
