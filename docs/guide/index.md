@@ -50,6 +50,7 @@ change. Or let your coding agent do it: copy the prompt in
 | [Running in Docker](docker.md) | The Hercules image: build it, serve the tester UI from a container, sign in, models and keys, your project's files, scans, mobile |
 | [Exporting runs as code](exporting-code.md) | `hercules export`: a passed run as a Playwright Test or pytest-playwright file, or its automation spec |
 | [Running tests on clouds](clouds.md) | Connect your own Hearth farm (free, self-hosted), BrowserStack, Sauce Labs or TestMu AI, run a passed run's test on it from the UI or `hercules cloud run`, and get the project for CI |
+| [Run your tests on Hearth](hearth.md) | The short path to your own free farm: start it, connect Hercules, run a passed test and an app on it, and run the same test from CI; with links to the Hearth repository and guides |
 | [Migrating from v1](migrating-from-v1.md) | What changed from v1, how each v1 command, flag and setting maps to v2, how to move your v1 test cases, what is not in v2 yet |
 | [Troubleshooting](troubleshooting.md) | Doctor checks, model server problems, slow runs, browser and daemon issues |
 | [Architecture](architecture.md) | How Hercules is built: processes, the run and step graphs, perception, deciders, verification, security, package layout |

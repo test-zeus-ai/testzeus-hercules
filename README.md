@@ -471,6 +471,8 @@ hercules cloud run <run-id> --cloud hearth
 `hearth up local` prints the key (`hearth key` prints it again). On a real cluster, use the farm's address and your team's key
 instead; environment variables `HEARTH_URL`, `HEARTH_KEY` and the optional `HEARTH_POOL` work
 too. The farm's Playwright version (`major.minor`) must match Hercules's; see
+[Run your tests on Hearth](docs/guide/hearth.md) (the short path, with a connect video coming soon and
+links to the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth)) and
 [Running tests on clouds](docs/guide/clouds.md#hearth-your-own-farm).
 
 ### On any cloud

@@ -23,6 +23,7 @@ its sign-in page takes any name). Each video plays on this page; the MP4 files a
 | 14 | [Run Hercules in Docker](#14-run-hercules-in-docker) | 2:02 |
 | 15 | [Test data and secrets](#15-test-data-and-secrets) | 2:23 |
 | 16 | [Upload and download files](#16-upload-and-download-files) | 1:53 |
+| 17 | [Connect Hercules to Hearth](#17-connect-hercules-to-hearth) | coming soon |
 
 ## 1. One line to install and set up
 
@@ -355,3 +356,14 @@ Give a case a file, upload it in a step, then download a file from the app and c
 The shop numbers orders from 1 for as long as it runs: restart it before running the case again, or change the expected order number. See [Files for upload steps](writing-tests.md#files-for-upload-steps) and [Downloading and checking files](writing-tests.md#downloading-and-checking-files).
 
 Recorded with the demo shop from `bench/explore` (`uv run python bench/explore/app.py --bugs none --port 8201`) and a hosted OpenAI-compatible model.
+
+## 17. Connect Hercules to Hearth
+
+Video coming soon. These are the steps it follows: start a farm of your own, connect Hercules to it, and run a passed test on its browsers.
+
+1. Install Hearth and start a local farm: `curl -fsSL https://raw.githubusercontent.com/test-zeus-ai/testzeus-hearth/main/install.sh | sh`, then `hearth up local`. It prints your key.
+2. In the tester UI, open **Integrations**, find the **Hearth** card (first, tagged *Recommended*), enter `http://localhost:8080` and the key, and click **Connect**. Click **Test connection**, then **Fetch devices** to see the farm's pools.
+3. Open a run that passed and click **Run on a cloud**. Keep **Hearth**, pick a browser and click **Run on Hearth**.
+4. When it passes, click **Open session** to watch the session on the farm and play back its video.
+
+See [Run your tests on Hearth](hearth.md), the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth) and [Running tests on clouds](clouds.md).

@@ -11,7 +11,8 @@
   (`"cloud": "hearth"`, apps uploaded to the farm as `hearth:app:<sha256>`), and `hercules cloud check`
   warns when no pool of the farm runs this Hercules's Playwright version. Each session is named
   after the case, and a cloud run links to its page on the farm (live view, video). A farm on this machine may be
-  used under the `local` egress policy.
+  used under the `local` egress policy. New guide: [Run your tests on Hearth](docs/guide/hearth.md),
+  with links to the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth).
 
 ## 2.0.2 (2026-11-30)
 

@@ -43,6 +43,8 @@ Supported clouds:
 
 ## Hearth: your own farm
 
+For the short path, with the video and links to the Hearth repository and guides, see [Run your tests on Hearth](hearth.md).
+
 Install Hearth and start a local farm (it needs Docker and `kind`; see the
 [Hearth install guide](https://testzeus.com/hearth) for a real cluster):
 
