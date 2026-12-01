@@ -23,8 +23,36 @@ export function cloud(overrides: Partial<Cloud> = {}): Cloud {
     signup_url: "https://example.test/signup",
     ci_runner: "browserstack-sdk",
     ci_config: "browserstack.yml",
+    self_hosted: false,
+    local_policy_ok: false,
+    identity_label: "user name",
+    secret_label: "access key",
     ...overrides,
   };
+}
+
+/** Hearth, the free self-hosted farm: its "user name" is the farm's URL and its key the team's. */
+export function hearthCloud(overrides: Partial<Cloud> = {}): Cloud {
+  return cloud({
+    id: "hearth",
+    name: "Hearth",
+    connected: false,
+    source: "none",
+    username: null,
+    username_env: "HEARTH_URL",
+    access_key_env: "HEARTH_KEY",
+    region_env: "HEARTH_POOL",
+    website_url: "https://testzeus.com/hearth",
+    dashboard_url: "https://testzeus.com/hearth",
+    keys_url: "https://testzeus.com/hearth",
+    signup_url: "https://testzeus.com/hearth",
+    ci_runner: "Playwright (pytest-playwright)",
+    ci_config: "conftest.py",
+    self_hosted: true,
+    identity_label: "farm URL",
+    secret_label: "key",
+    ...overrides,
+  });
 }
 
 export function cloudsReport(overrides: Partial<CloudsReport> = {}): CloudsReport {

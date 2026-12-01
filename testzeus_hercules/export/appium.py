@@ -13,6 +13,9 @@ gone); a check a model judged becomes a TODO, as in the Playwright exporters.
 A run can be exported for another device cloud than the one it ran on (or for a cloud when it ran on a local
 server): :func:`for_cloud` retargets the spec, and ``AppiumWriter(..., provider=...)`` uses it. The clouds:
 
+* Hearth (TestZeus's free, self-hosted farm): the farm's own ``/wd/hub``; the key is the password of the hub URL, so
+  ``APPIUM_URL`` is required (``https://hearth:<key>@<farm>/wd/hub``); ``HEARTH_POOL`` optionally picks a pool
+  (``hearth:options``);
 * BrowserStack: ``bstack:options`` with the credentials, on ``hub-cloud.browserstack.com``;
 * Sauce Labs: ``sauce:options`` with the credentials, on ``ondemand.<region>.saucelabs.com``;
 * TestMu AI (formerly LambdaTest): ``lt:options`` with the credentials (``LT_USERNAME`` / ``LT_ACCESS_KEY``), on
@@ -45,17 +48,24 @@ DEVICE_ENV = (
 )
 APP_ENV = "APPIUM_APP"
 # The device clouds an export can target: their hub, credential variables (defaults), app id prefix and name.
-CLOUDS = ("browserstack", "saucelabs", "testmu")
+CLOUDS = ("hearth", "browserstack", "saucelabs", "testmu")
+HEARTH_POOL_ENV = "HEARTH_POOL"
 CLOUD_HUBS = {
+    "hearth": "https://hearth.example.com/wd/hub",
     "browserstack": "https://hub-cloud.browserstack.com/wd/hub",
     "saucelabs": "https://ondemand.us-west-1.saucelabs.com:443/wd/hub",
     "testmu": "https://mobile-hub.lambdatest.com/wd/hub",
 }
-CLOUD_CREDENTIALS = {"browserstack": ("BROWSERSTACK_USERNAME", "BROWSERSTACK_ACCESS_KEY"), "saucelabs": ("SAUCE_USERNAME", "SAUCE_ACCESS_KEY"), "testmu": ("LT_USERNAME", "LT_ACCESS_KEY")}
-CLOUD_APP_PREFIXES = {"browserstack": ("bs://",), "saucelabs": ("storage:",), "testmu": ("lt://",)}
-CLOUD_NAMES = {"browserstack": "BrowserStack", "saucelabs": "Sauce Labs", "testmu": "TestMu AI"}
+CLOUD_CREDENTIALS = {
+    "hearth": ("HEARTH_URL", "HEARTH_KEY"),
+    "browserstack": ("BROWSERSTACK_USERNAME", "BROWSERSTACK_ACCESS_KEY"),
+    "saucelabs": ("SAUCE_USERNAME", "SAUCE_ACCESS_KEY"),
+    "testmu": ("LT_USERNAME", "LT_ACCESS_KEY"),
+}
+CLOUD_APP_PREFIXES = {"hearth": ("hearth:app:",), "browserstack": ("bs://",), "saucelabs": ("storage:",), "testmu": ("lt://",)}
+CLOUD_NAMES = {"hearth": "Hearth", "browserstack": "BrowserStack", "saucelabs": "Sauce Labs", "testmu": "TestMu AI"}
 # Capabilities only one cloud reads: dropped when a run is exported for another.
-_VENDOR_OPTIONS = {"browserstack": "bstack:", "saucelabs": "sauce:", "testmu": "lt:"}
+_VENDOR_OPTIONS = {"hearth": "hearth:", "browserstack": "bstack:", "saucelabs": "sauce:", "testmu": "lt:"}
 WAIT_S = 10
 MAX_LOCATORS = 3
 LINE_LIMIT = 200
@@ -270,6 +280,8 @@ def for_cloud(spec: AutomationSpec, cloud: str, *, device: str | None = None, pl
         if not server.get("url") or server.get("url_credentials"):
             server.pop("url_credentials", None)
             server["url"] = CLOUD_HUBS[cloud]
+    if cloud == "hearth":
+        server["url_credentials"] = True  # the farm's address is the user's own, and the key rides in the hub URL
     return spec.model_copy(update={"app": app, "appium": server})
 
 
@@ -541,6 +553,16 @@ class AppiumWriter(PythonWriter):
             for env, _, _, default in device:
                 lines.append(f"    options[{self.string(mapping[env])}] = os.environ.get({self.string(env)}, {self.string(default)})")
             lines.append('    caps["lt:options"] = {name: value for name, value in options.items() if value}')
+        elif cloud == "hearth":
+            lines.append("    device = {")
+            for env, capability, _, default in device:
+                lines.append(f"        {self.string(capability)}: os.environ.get({self.string(env)}, {self.string(default)}),")
+            lines.append("    }")
+            lines.append("    caps.update({name: value for name, value in device.items() if value})")
+            lines.append(f'    caps["hearth:options"] = {{"name": {self.string(safe_id(self.spec.case_id))}}}  # the session is named after the case')
+            lines.append(f"    if os.environ.get({self.string(HEARTH_POOL_ENV)}):")
+            lines.append(f'        caps["hearth:options"]["pool"] = os.environ[{self.string(HEARTH_POOL_ENV)}]')
+            self.device_env.append(EnvVar(HEARTH_POOL_ENV, False, "the Hearth pool to use instead of the farm's default for this device"))
         else:
             if cloud == "saucelabs":
                 username, key = self.credentials("SAUCE_USERNAME", "SAUCE_ACCESS_KEY")
@@ -604,7 +626,7 @@ class AppiumWriter(PythonWriter):
     def url_required(self) -> bool:
         """True when the run's server URL held credentials: the test then reads the whole URL from APPIUM_URL."""
         url = str(self.server.get("url") or self.app.get("appium_url") or "")
-        return bool(self.server.get("url_credentials")) or without_userinfo(url)[1]
+        return self.provider == "hearth" or bool(self.server.get("url_credentials")) or without_userinfo(url)[1]
 
     # ------------------------------------------------------------------ file structure
 

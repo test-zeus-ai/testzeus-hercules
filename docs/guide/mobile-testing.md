@@ -8,7 +8,7 @@ Hercules tests mobile apps in three ways:
 |---|---|---|
 | Mobile web | Your web app in Chromium, as a phone or tablet would show it | `environment.device` |
 | Native app, local | An Android or iOS app on an emulator, simulator or device, through an Appium server on your machine | `environment.mobile` |
-| Native app, device cloud | The same, on a BrowserStack, Sauce Labs or TestMu AI device | `environment.mobile` with `cloud` |
+| Native app, device cloud | The same, on a device of your own Hearth farm, BrowserStack, Sauce Labs or TestMu AI | `environment.mobile` with `cloud` |
 
 Steps are written in plain language in all three modes, as in any other case.
 
@@ -65,14 +65,14 @@ browser: each step runs on the device.
 | Field | Meaning |
 |---|---|
 | `platform` | `android` (UiAutomator2) or `ios` (XCUITest). Required. |
-| `app` | An app file inside the project (`.apk`, `.aab`, `.app`, `.ipa`, `.zip`), or a device cloud app id (`bs://...`, `storage:...`, `lt://...`) |
+| `app` | An app file inside the project (`.apk`, `.aab`, `.app`, `.ipa`, `.zip`), or a device cloud app id (`hearth:app:...`, `bs://...`, `storage:...`, `lt://...`) |
 | `package`, `activity` | Android: an installed app's package and the activity to start, for example `com.android.settings` and `.Settings` |
 | `bundle_id` | iOS: an installed app's bundle id, for example `com.apple.Preferences` |
 | `device` | The device name: `emulator-5554`, `Pixel 7`, `iPhone 15` |
 | `udid` | A local device's id (an adb serial, a simulator UDID) |
 | `platform_version` | The OS version: `14`, `17.5` |
 | `appium_url` | The Appium server; default `http://127.0.0.1:4723` (`mobile.appium_url` in the config) |
-| `cloud` | `browserstack`, `saucelabs` or `testmu` (TestMu AI, formerly LambdaTest) |
+| `cloud` | `hearth` (your own farm, free), `browserstack`, `saucelabs` or `testmu` (TestMu AI, formerly LambdaTest) |
 | `no_reset` | Keep the app's data between runs (default `false`) |
 | `capabilities` | Extra Appium capabilities, for example `{"appium:language": "fr"}`. Never credentials. |
 
@@ -199,6 +199,10 @@ defaults:
 ```yaml
 # .hercules/config.yaml
 mobile:
+  hearth:                      # your own Hearth farm: username_env holds its URL, access_key_env its key
+    username_env: HEARTH_URL
+    access_key_env: HEARTH_KEY
+    region: chromium           # optional: a pool; HEARTH_POOL or the Integrations screen win
   browserstack:
     username_env: BROWSERSTACK_USERNAME
     access_key_env: BROWSERSTACK_ACCESS_KEY
@@ -213,10 +217,15 @@ mobile:
 
 `hub_url` and `api_url` under each cloud replace its WebDriver hub and REST API.
 
+On Hearth, the app is a file in the project (an `.apk`, a `.zip`, or an iOS simulator build) that
+Hercules uploads to the farm, or an app you uploaded with `hearth app upload` and name as
+`hearth:app:<sha256>`. Pick a device with `device` and `platform_version`, or a pool with
+`mobile.hearth.region` / `HEARTH_POOL`.
+
 - A device cloud is a remote service: the `local` egress policy refuses it. Use `hybrid-text`
   or `hybrid`.
 - At the end of the run, Hercules marks the cloud session passed or failed.
-- A passed native run can be sent to any of the three clouds from the run page or with
+- A passed native run can be sent to any of the four clouds from the run page or with
   `hercules cloud run`, whichever cloud (or local device) it ran on: see
   [Running tests on clouds](clouds.md).
 - Credential values are sent only to the cloud, in the HTTP authorization header; they never
@@ -229,7 +238,7 @@ mobile:
 | `mobile.appium_url` (`HERCULES_APPIUM_URL`) | `http://127.0.0.1:4723` | The Appium server native app cases use when they name none |
 | `mobile.session_timeout_s` | `300` | How long a device session may take to start |
 | `mobile.command_timeout_s` | `120` | How long one Appium command may take |
-| `mobile.browserstack`, `mobile.saucelabs`, `mobile.testmu` | see above | Credential variable names, hub, API, region (also used by web cloud runs) |
+| `mobile.hearth`, `mobile.browserstack`, `mobile.saucelabs`, `mobile.testmu` | see above | Credential variable names, hub, API, region (also used by web cloud runs) |
 
 ## Importing from v1
 

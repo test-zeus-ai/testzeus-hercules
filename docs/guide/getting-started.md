@@ -390,7 +390,7 @@ Other environment variables:
 | `HERCULES_CHROMIUM` | Path of a Chromium executable to use instead of Playwright's |
 | `HERCULES_DAEMON_TOKEN` | API token for a daemon exposed with `--allow-remote` |
 | `DO_NOT_TRACK` | `1` turns telemetry off, unless `HERCULES_TELEMETRY` is set |
-| `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY`, `SAUCE_USERNAME`, `SAUCE_ACCESS_KEY`, `LT_USERNAME`, `LT_ACCESS_KEY` | Test cloud credentials ([Running tests on clouds](clouds.md)); else `~/.hercules/clouds.env` |
+| `HEARTH_URL`, `HEARTH_KEY`, `HEARTH_POOL` (Hearth farm, free and self-hosted), `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY`, `SAUCE_USERNAME`, `SAUCE_ACCESS_KEY`, `LT_USERNAME`, `LT_ACCESS_KEY` | Test cloud credentials ([Running tests on clouds](clouds.md)); else `~/.hercules/clouds.env` |
 
 Every command also accepts `--no-telemetry`, before or after the command name
 (`hercules --no-telemetry run case.json`). It turns telemetry off for that command and

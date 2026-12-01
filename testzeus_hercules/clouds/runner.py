@@ -3,7 +3,7 @@
 A cloud run writes its project (see :mod:`testzeus_hercules.clouds.bundle`) to
 ``<project>/.hercules/cloud-runs/<id>/project`` and starts it:
 
-* web on BrowserStack or TestMu AI: ``python -m pytest`` with the connect conftest (needs ``pytest-playwright``,
+* web on Hearth, BrowserStack or TestMu AI: ``python -m pytest`` with the connect conftest (needs ``pytest-playwright``,
   in the ``cloud`` extra);
 * web on Sauce Labs: ``saucectl run`` (needs ``saucectl`` on the PATH);
 * native app: the app file is uploaded to the cloud first when the run used one, then ``python -m pytest`` runs the
@@ -45,7 +45,14 @@ from testzeus_hercules.clouds.bundle import (
     mobile_bundle,
     web_bundle,
 )
-from testzeus_hercules.clouds.credentials import DEFAULT_SAUCE_REGION, CloudCredentials, find_credentials, sauce_region
+from testzeus_hercules.clouds.credentials import (
+    DEFAULT_SAUCE_REGION,
+    HEARTH_POOL_ENV,
+    CloudCredentials,
+    farm_http_url,
+    find_credentials,
+    sauce_region,
+)
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
 from testzeus_hercules.export.common import ExportError
 from testzeus_hercules.kernel.child_env import child_environment
@@ -104,7 +111,8 @@ def _now() -> str:
 
 
 def _masks(credentials: CloudCredentials) -> list[str]:
-    values = [value for value in (credentials.access_key, credentials.username) if value]
+    # A Hearth farm's address is not a secret (it is how the test and its log name the farm); only its key is.
+    values = [value for value in (credentials.access_key, None if credentials.cloud == "hearth" else credentials.username) if value]
     forms: list[str] = []
     for value in values:
         escaped = json.dumps(value)[1:-1]
@@ -244,10 +252,11 @@ class CloudRuns:
 
     def prepare(self, result: RunResult, cloud: CloudId, web: WebOptions, mobile: MobileOptions) -> tuple[CloudRunRecord, Bundle, CloudCredentials]:
         """Check everything the run needs and write its project and record (no event loop needed: may run in a thread)."""
-        if self.settings.egress.policy == "local":
-            raise CloudRunError("egress policy 'local' forbids sending tests to a cloud; allow it with egress.policy: hybrid-text (or hybrid)")
         info = cloud_info(cloud)
         credentials = find_credentials(cloud, self.settings, self.env)
+        if self.settings.egress.policy == "local" and not self._farm_is_local(cloud, credentials):
+            hint = " (or list the farm's host in egress.local_hosts: a farm on this machine sends nothing off it)" if info.self_hosted else ""
+            raise CloudRunError(f"egress policy 'local' forbids sending tests to a cloud; allow it with egress.policy: hybrid-text (or hybrid){hint}")
         if not credentials.found:
             raise CloudRunError(f"{info.name} is not connected: connect it on the Integrations screen, or set {credentials.username_env} and {credentials.access_key_env}")
         bundle = self.bundle(result, cloud, web, mobile)
@@ -266,7 +275,7 @@ class CloudRuns:
         if unset:
             raise CloudRunError(f"the exported test needs these environment variables, which the daemon does not have: {', '.join(unset)}; set them and restart the daemon")
         chosen = bundle.web or web
-        options = {"browser": chosen.browser, "os": chosen.os} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
+        options = {"browser": chosen.browser, "os": "linux" if info.self_hosted else chosen.os} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
         record = CloudRunRecord(
             id=uuid.uuid4().hex[:12],
             run_id=result.run_id,
@@ -277,7 +286,7 @@ class CloudRuns:
             options=options,
             status="starting",
             created_at=_now(),
-            dashboard_url=info.dashboard_url,
+            dashboard_url=farm_http_url(credentials) + "/" if info.self_hosted else info.dashboard_url,
             owner_pid=os.getpid(),
         )
         project = self._dir(record.id) / "project"
@@ -291,12 +300,20 @@ class CloudRuns:
         self._write(record)
         return record, bundle, credentials
 
+    def _farm_is_local(self, cloud: CloudId, credentials: CloudCredentials) -> bool:
+        """A self-hosted farm that is this machine (or listed in egress.local_hosts) sends nothing off it."""
+        if not cloud_info(cloud).self_hosted or not credentials.found:
+            return False
+        from testzeus_hercules.llm.providers import is_local_url
+
+        return is_local_url(farm_http_url(credentials), self.settings.egress.local_hosts)
+
     def _set_by_runner(self, bundle: Bundle, name: str) -> bool:
         if bundle.kind != "mobile":
             return False
         from testzeus_hercules.clouds import mobile
 
-        return name in mobile.RUNNER_SET_ENV
+        return name in (mobile.HEARTH_RUNNER_SET_ENV if bundle.cloud == "hearth" else mobile.RUNNER_SET_ENV)
 
     async def cancel(self, cloud_run_id: str) -> CloudRunRecord | None:
         record = self.get(cloud_run_id)
@@ -338,8 +355,16 @@ class CloudRuns:
             if bundle.kind == "web" and bundle.mode == "connect":
                 chosen = bundle.web or web
                 env.update({BROWSER_ENV: chosen.browser or "chrome", OS_ENV: chosen.os})
+                if record.cloud == "hearth" and credentials.region:
+                    env[HEARTH_POOL_ENV] = credentials.region
             if bundle.kind == "mobile":
                 env.update(await self._prepare_app(record, credentials))
+                if record.cloud == "hearth":
+                    from testzeus_hercules.clouds.mobile import hearth_hub_url
+
+                    env["APPIUM_URL"] = hearth_hub_url(credentials)
+                    if credentials.region:
+                        env[HEARTH_POOL_ENV] = credentials.region
             command = ["saucectl", "run", "--config", ".sauce/config.yml"] if bundle.mode == "saucectl" else [sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests"]
             record.status, record.started_at = "running", _now()
             self._write(record)

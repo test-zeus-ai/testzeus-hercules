@@ -23,6 +23,7 @@ its sign-in page takes any name). Each video plays on this page; the MP4 files a
 | 14 | [Run Hercules in Docker](#14-run-hercules-in-docker) | 2:02 |
 | 15 | [Test data and secrets](#15-test-data-and-secrets) | 2:23 |
 | 16 | [Upload and download files](#16-upload-and-download-files) | 1:53 |
+| 17 | [Connect Hercules to Hearth](#17-connect-hercules-to-hearth) | 1:10 |
 
 ## 1. One line to install and set up
 
@@ -355,3 +356,19 @@ Give a case a file, upload it in a step, then download a file from the app and c
 The shop numbers orders from 1 for as long as it runs: restart it before running the case again, or change the expected order number. See [Files for upload steps](writing-tests.md#files-for-upload-steps) and [Downloading and checking files](writing-tests.md#downloading-and-checking-files).
 
 Recorded with the demo shop from `bench/explore` (`uv run python bench/explore/app.py --bugs none --port 8201`) and a hosted OpenAI-compatible model.
+
+## 17. Connect Hercules to Hearth
+
+https://github.com/user-attachments/assets/692a9287-9ca3-4f2e-acc3-04e9f29134c6
+
+<sub>[Download the MP4](../assets/videos/features/17-connect-to-hearth.mp4)</sub>
+
+Connect Hercules to your own Hearth farm from the terminal, run a case, send the passed run to the farm and take the same test away as a project for CI. The video uses a local farm and the Swag Labs demo shop.
+
+1. Install Hearth and start a local farm: `curl -fsSL https://raw.githubusercontent.com/test-zeus-ai/testzeus-hearth/main/install.sh | sh`, then `hearth up local`. It prints your key.
+2. Connect it, with the key on standard input, and check it: `echo "$HEARTH_KEY" | hercules cloud connect hearth --url http://localhost:8080`, then `hercules cloud check hearth`. The check confirms the farm answers and that a pool runs this Hercules's Playwright version.
+3. Run a case until it passes: `hercules run login.feature`.
+4. Send the passed run to the farm: `hercules cloud run <run-id> --cloud hearth`. It prints the result and the session link, `<farm>/sessions/<id>`, where you can watch the session and play back its video. Without `--browser` the run's own browser is used; a run that ran in Chromium is refused on Firefox.
+5. Take the test to CI: `hercules cloud bundle <run-id> --cloud hearth --out login-hearth.zip` writes `tests/test_<case>.py`, `conftest.py`, `requirements.txt` and a `README.md`. Run `pytest tests` with `HEARTH_URL` and `HEARTH_KEY` set.
+
+The same steps work in the tester UI under **Integrations** and **Run on a cloud**. See [Run your tests on Hearth](hearth.md), the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth) and [Running tests on clouds](clouds.md).

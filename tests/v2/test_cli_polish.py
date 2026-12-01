@@ -133,7 +133,7 @@ def test_completion_covers_commands_subcommands_and_choices() -> None:
     script = completion_script(build_parser(), "bash")
     assert "complete -o default -F _hercules_complete hercules" in script
     assert '":cloud") path="cloud"' in script and '"cloud:run") path="cloud run"' in script
-    assert '"cloud run:--cloud") COMPREPLY=($(compgen -W "browserstack saucelabs testmu"' in script
+    assert '"cloud run:--cloud") COMPREPLY=($(compgen -W "hearth browserstack saucelabs testmu"' in script
     assert '"run:--mode")' in script and "--decider" not in script and "--frames-fd" not in script
     assert completion_script(build_parser(), "zsh").startswith("autoload -U +X compinit")
     with pytest.raises(ValueError):
@@ -195,7 +195,7 @@ def test_cloud_list_warns_about_a_placeholder_name(tmp_path: Path) -> None:
     assert "warning:" in text and "looks like a placeholder" in text and "k3y" not in text and ESC not in text
     rows = io.StringIO()
     main(["cloud", "list", "--json", "--project", str(tmp_path)], env=env, stdout=rows, stderr=io.StringIO())
-    assert "placeholder" in json.loads(rows.getvalue())[0]["problem"]
+    assert "placeholder" in next(row for row in json.loads(rows.getvalue()) if row["cloud"] == "browserstack")["problem"]
 
 
 def test_cloud_connect_saves_the_sauce_region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

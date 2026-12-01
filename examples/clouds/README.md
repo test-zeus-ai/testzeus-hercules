@@ -1,15 +1,16 @@
-# Showcase: from a plain-language test to BrowserStack, Sauce Labs and TestMu AI
+# Showcase: from a plain-language test to your Hearth farm, BrowserStack, Sauce Labs and TestMu AI
 
 This example runs one plain-language case against the public Swag Labs demo shop, then runs
 the test Hercules exported from it on every connected cloud. Cloud browsers run on the
-internet, so the app under test must be reachable from it: Swag Labs is.
+internet (a Hearth farm's browsers run on your cluster), so the app under test must be reachable from it: Swag Labs is.
 
 ## In the tester UI (for a live demo)
 
 1. `pip install 'testzeus-hercules[cloud]'`. For Sauce Labs web tests, also
    `npm i -g saucectl`.
 2. `hercules serve`, then `hercules ui`.
-3. **Integrations**: paste the user name and access key of each cloud. Each card turns green
+3. **Integrations**: connect Hearth first (its address and your team's key; `hearth up local` starts a
+   local farm to try it on), then paste the user name and access key of each other cloud. Each card turns green
    and says what it can run here.
 4. **Cases**: create a case from `swag-labs-sign-in.feature` (or paste its steps), with the
    base URL `https://www.saucedemo.com`, and run it. Watch it pass in the live view.

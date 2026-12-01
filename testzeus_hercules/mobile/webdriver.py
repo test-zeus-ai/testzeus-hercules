@@ -59,6 +59,9 @@ def error_text(response: httpx.Response, body: Any) -> str:
             return value[:_ERROR_CLIP]
         if body.get("message"):
             return str(body["message"])[:_ERROR_CLIP]
+        error = body.get("error")  # Hearth's JSON routes: {"error": {"code", "message"}}
+        if isinstance(error, dict) and error.get("message"):
+            return str(error["message"]).strip().splitlines()[0][:_ERROR_CLIP]
     text = (response.text or "").strip()
     return text[:_ERROR_CLIP] if text else f"empty answer (HTTP {response.status_code})"
 

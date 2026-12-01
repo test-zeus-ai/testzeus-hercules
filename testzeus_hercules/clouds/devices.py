@@ -1,5 +1,7 @@
 """The devices and desktop browsers a connected cloud offers its account: read-only REST calls with HTTP Basic auth.
 
+* Hearth: ``GET <farm>/api/pools`` (the key as a bearer token): its browser pools (engine and Playwright version)
+  and device pools (simulators and emulators on its hosts).
 * BrowserStack: mobile from ``GET https://api-cloud.browserstack.com/app-automate/devices.json`` (real devices);
   desktop from ``GET https://api.browserstack.com/automate/browsers.json`` (entries without a device).
 * Sauce Labs (in the account's region): virtual mobile devices from ``GET /rest/v1/info/platforms/appium`` (the newest
@@ -25,7 +27,13 @@ from typing import Any, Literal
 
 import httpx
 
-from testzeus_hercules.clouds.credentials import CloudCredentials, sauce_region, testmu_region
+from testzeus_hercules.clouds.credentials import (
+    CloudCredentials,
+    client_options,
+    farm_http_url,
+    sauce_region,
+    testmu_region,
+)
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
 from testzeus_hercules.kernel.private_env import EDIT_LOCK, write_private_text
 
@@ -149,6 +157,28 @@ def _browser(name: str) -> str:
     return _BROWSER_NAMES.get(lowered, lowered)
 
 
+def parse_hearth_pools(payload: Any) -> list[MobileDevice | DesktopBrowser]:
+    """Hearth's pools: a browser pool is a desktop browser of the engine it serves (Linux, the Playwright or WebDriver
+    version it runs); a device pool is a simulator or emulator, with how many are ready."""
+    devices: list[MobileDevice | DesktopBrowser] = []
+    versions: dict[str, set[str]] = {}
+    for item in _items(payload, "pools"):
+        kind = _text(item.get("kind"))
+        if kind == "browser":
+            engine = _browser(_text(item.get("engine")))
+            if engine:
+                # A Playwright pool says which Playwright it runs; a WebDriver (Selenium) pool has no such version.
+                versions.setdefault(engine, set()).add(_text(item.get("playwrightVersion")) or "selenium")
+        elif kind == "device":
+            name, platform, os_version = _text(item.get("deviceName")) or _text(item.get("name")), _platform(item.get("platform")), _text(item.get("osVersion"))
+            if name and platform and os_version:
+                ready = item.get("ready")
+                status = f"{ready} ready" if isinstance(ready, int) and not isinstance(ready, bool) else None
+                devices.append(MobileDevice(name, platform, os_version, _kind(name), real=False, tier=_text(item.get("name")) or None, status=status))
+    devices += [DesktopBrowser("Linux", "", engine, tuple(sorted(found, key=version_key))) for engine, found in versions.items()]
+    return devices
+
+
 def parse_browserstack_mobile(payload: Any) -> list[MobileDevice]:
     found = []
     for item in _items(payload, "devices"):
@@ -265,6 +295,8 @@ def _testmu_mobile_url(region: str) -> str:
 
 
 def _parts(cloud: CloudId, credentials: CloudCredentials) -> tuple[list[_Part], str | None]:
+    if cloud == "hearth":
+        return [_Part("pools", f"{farm_http_url(credentials)}/api/pools", parse_hearth_pools)], credentials.region
     if cloud == "browserstack":
         return [
             _Part("mobile devices", "https://api-cloud.browserstack.com/app-automate/devices.json", parse_browserstack_mobile),
@@ -319,14 +351,15 @@ async def fetch_devices(cloud: CloudId, credentials: CloudCredentials, client_fa
         parts, region = _parts(cloud, credentials)
     except ValueError as exc:
         raise DeviceFetchError(str(exc)) from None
-    async with client_factory(timeout=FETCH_TIMEOUT_S, auth=credentials.auth, follow_redirects=False) as client:
+    async with client_factory(timeout=FETCH_TIMEOUT_S, follow_redirects=False, **client_options(credentials)) as client:
         results = await asyncio.gather(*(_fetch_part(client, part, name) for part in parts))
     notes = [note for _, note, _ in results if note]
     fetched = [(part, items) for part, (items, note, _) in zip(parts, results) if note is None]
     if not fetched:
         refused = next((status for _, _, status in results if status), None)
         if refused is not None:
-            raise DeviceFetchError(f"{name} refused the credentials (HTTP {refused}): check the user name and access key")
+            what = "farm URL and key" if cloud == "hearth" else "user name and access key"
+            raise DeviceFetchError(f"{name} refused the credentials (HTTP {refused}): check the {what}")
         raise DeviceFetchError("; ".join(notes) or f"{name} sent no devices")
     if cloud == "testmu":
         notes.append("virtual devices: TestMu AI does not list its emulators and simulators; only real devices are shown")

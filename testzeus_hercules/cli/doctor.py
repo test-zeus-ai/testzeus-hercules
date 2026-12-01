@@ -4,7 +4,7 @@ The ``decider`` check says which mode ``hercules run`` picks by default (hybrid 
 an OpenRouter key is found and egress allows it, else pure) and where the key comes
 from (never the key itself); the ``clef`` check asks a configured local Clef server
 one tiny question. The ``appium`` check looks for the Appium server native app cases use
-(``mobile.appium_url``), and the ``device_cloud`` check says whether the BrowserStack, Sauce
+(``mobile.appium_url``), and the ``device_cloud`` check says whether the Hearth farm, BrowserStack, Sauce
 Labs and TestMu AI credentials are set, in the environment or saved in ``clouds.env`` (by variable name, never
 the values); neither fails the report, since both are needed only for native app tests and cloud runs. The ``scanner`` check says whether the optional security scanner (nuclei)
 is installed for ``hercules scan`` and security steps (``skipped`` when it is not: it is optional).
