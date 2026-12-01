@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.3 (2026-12-01)
 
 - **Hearth, the free self-hosted farm, is a built-in cloud**: [Hearth](https://testzeus.com/hearth) is
   TestZeus's open-source farm for your own Kubernetes cluster (Playwright browsers, Selenium,
