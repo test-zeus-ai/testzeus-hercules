@@ -1,6 +1,6 @@
 # Run your tests on Hearth
 
-> **Watch it:** [Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) (video coming soon; the steps it follows are on this page).
+> **Watch it:** [Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) (1:10).
 
 [TestZeus Hearth](https://testzeus.com/hearth) is a free, open-source (AGPL-3.0) farm for browsers,
 iOS simulators and Android emulators that you run on your own Kubernetes cluster. Hercules has
@@ -93,7 +93,7 @@ policy is `local`, because nothing leaves your network. Any other address needs 
 1. Run a case until it passes: `hercules run .hercules/cases/<case>.json`, or **Run** in the tester UI.
 2. Send it to the farm.
    - **UI:** open the run, click **Run on a cloud**, keep **Hearth**, choose a browser (default: the run's own) and click **Run on Hearth**.
-   - **CLI:** `hercules cloud run <run-id> --cloud hearth`, with `--browser firefox` or `--browser webkit` to choose another engine.
+   - **CLI:** `hercules cloud run <run-id> --cloud hearth`, with `--browser firefox` or `--browser webkit` to choose another engine (a run that ran in Chromium is refused on Firefox, so keep the run's own browser, or run the case in that browser first).
 3. Follow it. The run page shows the status and, when the run is done, **Open session**: the farm's
    session page (`<farm>/sessions/<id>`) with the live view, take control and the video. Each session is named after
    the case, so you can find it in the farm's UI.
@@ -129,10 +129,11 @@ The project has `tests/test_<case>.py`, `conftest.py`, `requirements.txt` and a 
 
 ## The video: connect Hercules to Hearth
 
-The video [Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) follows the steps
-above on a local farm: start it with `hearth up local`, connect it under **Integrations**, check
-the connection and the pools, run a passed test on it, and open the session to watch it live. The
-other [feature videos](videos.md) cover the rest of Hercules.
+[![Connect Hercules to Hearth (1:10)](../assets/videos/features/17-connect-to-hearth.jpg)](../assets/videos/features/17-connect-to-hearth.mp4)
+
+[Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) (1:10) does this from the terminal on a
+local farm: `hercules cloud connect`, `hercules cloud check`, a run, `hercules cloud run` with the
+session link, and `hercules cloud bundle`. The other [feature videos](videos.md) cover the rest of Hercules.
 
 ## Troubleshooting
 
