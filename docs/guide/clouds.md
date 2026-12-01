@@ -1,4 +1,4 @@
-# Running tests on BrowserStack, Sauce Labs and TestMu AI
+# Running tests on Hearth, BrowserStack, Sauce Labs and TestMu AI
 
 > **Watch it:** [Run a passed test on a cloud (1:53)](videos.md#10-run-a-passed-test-on-a-cloud).
 
@@ -8,10 +8,18 @@ cloud's browsers or on its real devices, then shows the result and a link to the
 session. Hercules also writes the test as a ready-to-run project with the cloud's own CI
 configuration, so the same test can run from your pipeline.
 
+**Start with Hearth.** [Hearth](https://testzeus.com/hearth) is TestZeus's free, open-source (AGPL-3.0)
+farm that you deploy on your own Kubernetes cluster. It runs Playwright browsers (Chromium,
+Firefox, WebKit), Selenium, iOS simulators and Android emulators, with live view, take control
+and video recording. Nothing leaves your network and nothing is billed, so it is the cloud we
+recommend, and it is listed first everywhere in Hercules. The paid clouds below are for when you
+need their real devices, their browser and OS matrix, or no cluster to run.
+
 Supported clouds:
 
 | Cloud | Web tests | Native app tests |
 |---|---|---|
+| [Hearth](https://testzeus.com/hearth) (free, self-hosted) | Hercules runs the test in a browser on your farm (Chromium, Firefox or WebKit, on Linux) | On your farm's iOS simulators and Android emulators |
 | [BrowserStack](https://www.browserstack.com) | Hercules runs the test in a BrowserStack browser | On BrowserStack devices (App Automate) |
 | [Sauce Labs](https://saucelabs.com) | `saucectl` runs the test in Sauce's cloud | On Sauce Labs devices |
 | [TestMu AI](https://www.testmuai.com) (formerly LambdaTest) | Hercules runs the test in a TestMu browser | On TestMu real devices |
@@ -20,7 +28,8 @@ Supported clouds:
 
 - **Egress policy.** A cloud is a remote service, so the egress policy must be `hybrid-text`
   or `hybrid`. Under `local`, nothing is sent to a cloud
-  ([Modes and privacy](modes-and-privacy.md)).
+  ([Modes and privacy](modes-and-privacy.md)), except to a Hearth farm on this machine
+  (`localhost`) or one whose host you list in `egress.local_hosts`: it sends nothing off your network.
 - **Runner tools.** Install the `cloud` extra once. It adds pytest, pytest-playwright and the
   Appium Python client, which run the exported tests:
 
@@ -31,6 +40,56 @@ Supported clouds:
 - **Sauce Labs web tests only:** install [saucectl](https://docs.saucelabs.com/dev/cli/saucectl/)
   (`npm i -g saucectl`). Sauce Labs runs Playwright tests only through its own runner;
   native app tests don't need it.
+
+## Hearth: your own farm
+
+Install Hearth and start a local farm (it needs Docker and `kind`; see the
+[Hearth install guide](https://testzeus.com/hearth) for a real cluster):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/test-zeus-ai/testzeus-hearth/main/install.sh | sh
+hearth up local    # a local farm on kind at http://localhost:8080; prints your key
+```
+
+Connect it, then run a passed test on it like on any cloud:
+
+```bash
+echo "$HEARTH_KEY" | hercules cloud connect hearth --url http://localhost:8080
+hercules cloud check hearth
+hercules cloud run <run-id> --cloud hearth
+```
+
+Or set the variables where Hercules runs:
+
+| Variable | Meaning |
+|---|---|
+| `HEARTH_URL` | The farm's address, for example `https://hearth.example.com` or `http://localhost:8080` |
+| `HEARTH_KEY` | Your team's key |
+| `HEARTH_POOL` | Optional: a pool to use instead of the farm's default for the browser or device |
+
+In the tester UI, open **Integrations**: the Hearth card asks for the farm URL, the key and an
+optional pool.
+
+What to know:
+
+- **Playwright versions must match.** The farm refuses a client whose Playwright `major.minor`
+  differs from its pool's (`this farm runs Playwright 1.64 for chromium, not 1.65`). `hercules cloud
+  check hearth` warns when no pool of the farm runs the Playwright that this Hercules uses; fix it
+  by adding a pool for that version to the farm (`kubectl -n hearth get browserpools` lists them),
+  or by running the exported test with the farm's version of `playwright` installed.
+- **Browsers.** Chromium (also `chrome`, the same Chromium), Firefox and WebKit, on Linux. There is
+  no Edge, and the operating system choice does not apply.
+- **Watching a run.** Hercules names each session after the case (`x-hearth-name`, or `hearth:options.name`
+  for Appium) and the cloud run's session link is that session's page on the farm
+  (`<farm>/sessions/<id>`): open it to see the session live, take control of it, and play back its video.
+- **Native apps.** Use `"cloud": "hearth"` in a case's `mobile` section, or run a passed native run
+  with `--cloud hearth`. Hercules uploads the app to the farm (an `.apk`, a `.zip`, or an iOS
+  simulator build as `.app.zip`) and uses the farm's Appium hub. Apps are referred to as
+  `hearth:app:<sha256>`; an arbitrary app URL is refused by the farm. Real-device builds (`.ipa`,
+  `.aab`) run on a real device cloud, not on Hearth's simulators and emulators.
+- **Keys.** The farm takes the key as a bearer token for browsers, and as the password of HTTP basic
+  auth for Appium. Hercules never writes it into a file; the exported Appium test reads the hub
+  URL, with the key in it, from `APPIUM_URL`.
 
 ## Connect a cloud
 
@@ -43,6 +102,8 @@ missing, such as `saucectl` or the `cloud` extra, the card says what to install.
 
 Where to find your key:
 
+- **Hearth:** the farm's own key: `hearth up local` prints it, `hearth key` prints it again, or read the `hearth-key-<team>` secret
+  in the farm's namespace. See the Hearth guide on teams and keys.
 - **BrowserStack:** Account → Profile → Access key.
 - **Sauce Labs:** User settings → Access key.
 - **TestMu AI:** Account settings → Password & Security → Access key.
@@ -76,6 +137,7 @@ devices and browsers your account can use and lists them in two tabs:
 
 | Cloud | Mobile | Desktop |
 |---|---|---|
+| Hearth | The simulators and emulators of its device pools (with how many are ready) | Its browser pools: Chromium, Firefox and WebKit on Linux, with the Playwright version each runs |
 | BrowserStack | Real devices (App Automate) | Browsers on Windows and macOS (Automate) |
 | Sauce Labs | Emulators and simulators (the newest OS of each), and real devices when the account has them | Browsers on Windows, macOS and Linux |
 | TestMu AI | Real devices in the chosen region; TestMu AI does not list its emulators and simulators | Browsers on Windows and macOS |
@@ -89,6 +151,7 @@ note. The Environments page is not changed by it: its device field stays free te
 ### From the command line
 
 ```bash
+echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com --pool chromium
 echo "$MY_ACCESS_KEY" | hercules cloud connect browserstack --username my_user
 echo "$MY_ACCESS_KEY" | hercules cloud connect saucelabs --username my_user --region eu-central-1
 echo "$MY_ACCESS_KEY" | hercules cloud connect testmu --username my_user --region eu
@@ -108,6 +171,7 @@ Hercules reads each cloud's credentials from these variables first:
 
 | Cloud | User name | Access key |
 |---|---|---|
+| Hearth | `HEARTH_URL` (the farm's address) | `HEARTH_KEY` |
 | BrowserStack | `BROWSERSTACK_USERNAME` | `BROWSERSTACK_ACCESS_KEY` |
 | Sauce Labs | `SAUCE_USERNAME` | `SAUCE_ACCESS_KEY` |
 | TestMu AI | `LT_USERNAME` | `LT_ACCESS_KEY` |
@@ -141,6 +205,7 @@ cloud's message, **Open session** (the session on the cloud, with its video and 
 ### From the command line
 
 ```bash
+hercules cloud run r_20261112_101500_ab12cd --cloud hearth --browser firefox
 hercules cloud run r_20261112_101500_ab12cd --cloud testmu --browser edge --os macos
 hercules cloud run r_20261112_101500_ab12cd --cloud saucelabs
 hercules cloud run r_20261112_103000_ef34ab --cloud browserstack --device "Google Pixel 8" --platform-version 14
@@ -155,6 +220,9 @@ egress `local`, a missing environment variable).
 
 ### How each cloud runs it
 
+- **Hearth, web:** Hercules writes the run as a pytest-playwright test and runs it on your machine,
+  in a browser on your farm: the test connects to `<farm>/playwright/<engine>` with the key as a
+  bearer header (and `?pool=` when a pool is set). The session ends when the browser closes.
 - **BrowserStack and TestMu AI, web:** Hercules writes the run as a pytest-playwright test and
   runs it on your machine. Its browser runs in the cloud: the test connects to it over a
   WebSocket. At the end, the test marks the cloud session passed or failed.
@@ -183,6 +251,7 @@ hercules cloud bundle r_20261112_101500_ab12cd --cloud browserstack --out signin
 
 | Cloud | Files | Run it |
 |---|---|---|
+| Hearth | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `README.md` | `pytest tests` (needs `HEARTH_URL` and `HEARTH_KEY`) |
 | BrowserStack | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `browserstack.yml`, `README.md` | `pytest tests`, or `HERCULES_CLOUD_CONNECT=0 browserstack-sdk pytest tests` with the BrowserStack SDK |
 | TestMu AI | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `hyperexecute.yaml`, `README.md` | `pytest tests`, or HyperExecute with `hyperexecute.yaml` |
 | Sauce Labs | `tests/<case>.spec.ts`, `package.json`, `playwright.config.ts`, `.sauce/config.yml`, `README.md` | `saucectl run` |
@@ -193,7 +262,8 @@ The `conftest.py` reads these variables:
 | Variable | Meaning |
 |---|---|
 | `HERCULES_CLOUD_BROWSER` | `chrome`, `edge` or `chromium` (default: what you chose when exporting) |
-| `HERCULES_CLOUD_OS` | `windows` or `macos` |
+| `HERCULES_CLOUD_OS` | `windows` or `macos` (not used on Hearth: its browsers run on Linux) |
+| `HEARTH_POOL` | Hearth only: a pool to use instead of the farm's default |
 | `HERCULES_CLOUD_BUILD` | The build name shown on the cloud (default `hercules-<case>`) |
 | `HERCULES_CLOUD_CONNECT` | `0` runs the test in a local browser, or in the one a cloud runner such as the BrowserStack SDK or HyperExecute provides |
 | `HERCULES_CLOUD_WS_ENDPOINT` | Connect to this Playwright server instead of the cloud's, for example a self-hosted grid |
@@ -204,8 +274,9 @@ parallelism to your plan.
 
 ## Apps on your own machine
 
-A cloud's browser and devices run on the internet. An app at `localhost` or on a private
-network is not reachable from them. Test a deployed address, or open the cloud's tunnel
+A paid cloud's browser and devices run on the internet. An app at `localhost` or on a private
+network is not reachable from them. (A Hearth farm runs on your cluster, so it reaches whatever
+the cluster can reach.) Test a deployed address, or open the cloud's tunnel
 first (BrowserStack Local, Sauce Connect, or the TestMu AI tunnel) and run with that.
 
 ## Showcase
@@ -218,6 +289,9 @@ flow in the tester UI.
 
 | Message | What to do |
 |---|---|
+| "Hearth refused the key" | Check the key and that the address is the farm it belongs to; `hercules cloud check hearth` says which |
+| "this farm runs Playwright 1.64 for chromium, not 1.65" | Add a pool for your Playwright version to the farm, or run with the farm's `playwright` version; see [Hearth](#hearth-your-own-farm) |
+| "the farm has no pool …" | The pool name is wrong; the message lists the farm's pools |
 | "… is not connected" | Connect the cloud on the Integrations screen, or set its variables and restart the daemon |
 | "… refused the credentials (HTTP 401)" | Copy the access key again from the cloud's settings; it changes when you regenerate it |
 | "Sauce Labs refused the credentials in region … but accepts them in …" | Choose that region on the Sauce Labs card, or connect again with `--region` |

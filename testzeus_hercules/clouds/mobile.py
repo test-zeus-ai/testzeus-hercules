@@ -13,6 +13,9 @@ What the exported test reads from the environment (only the credentials are requ
   optional overrides of the device and OS version written into the test (the ``device`` / ``platform_version``
   given to :func:`appium_export_for_cloud`, else the run's).
 * ``APPIUM_URL`` (:data:`APPIUM_URL_ENV`): optional, the hub (the cloud's default hub is written into the test).
+* A Hearth farm: ``APPIUM_URL`` is required and holds the hub with the key as its password
+  (``https://hearth.example.com/wd/hub`` as ``https://hearth:<key>@hearth.example.com/wd/hub``; the runner builds it
+  from ``HEARTH_URL`` / ``HEARTH_KEY``), and ``HEARTH_POOL`` optionally names a pool. The app id is ``hearth:app:<sha256>``.
 * The cloud's credentials: ``BROWSERSTACK_USERNAME`` / ``BROWSERSTACK_ACCESS_KEY``, ``SAUCE_USERNAME`` /
   ``SAUCE_ACCESS_KEY`` or ``LT_USERNAME`` / ``LT_ACCESS_KEY`` (the names the run read them from when it ran on that
   cloud). They are never written into the code.
@@ -29,7 +32,7 @@ from pathlib import Path
 import httpx
 
 from testzeus_hercules.cases.models import APP_SUFFIXES, CLOUD_APP_PATTERN, RunResult
-from testzeus_hercules.clouds.credentials import CloudCredentials
+from testzeus_hercules.clouds.credentials import CloudCredentials, farm_http_url
 from testzeus_hercules.clouds.registry import CLOUD_IDS, CloudId
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.appium import APP_ENV, APPIUM_URL_ENV, for_cloud
@@ -45,6 +48,7 @@ __all__ = [
     "DEVICE_NAME_ENV",
     "PLATFORM_VERSION_ENV",
     "RUNNER_SET_ENV",
+    "hearth_hub_url",
     "app_file_of",
     "appium_export_for_cloud",
     "upload_app_to_cloud",
@@ -54,6 +58,19 @@ DEVICE_NAME_ENV = "APPIUM_DEVICE_NAME"
 PLATFORM_VERSION_ENV = "APPIUM_PLATFORM_VERSION"
 # What the runner supplies for a cloud run, besides the cloud's credentials: the uploaded app's id.
 RUNNER_SET_ENV: frozenset[str] = frozenset({APP_ENV})
+# What the runner also supplies for a Hearth farm: the hub with the key in it.
+HEARTH_RUNNER_SET_ENV: frozenset[str] = RUNNER_SET_ENV | {APPIUM_URL_ENV}
+
+
+def hearth_hub_url(credentials: CloudCredentials) -> str:
+    """A Hearth farm's Appium hub with the key as the password of its URL, for the exported test's ``APPIUM_URL``."""
+    import urllib.parse
+
+    parts = urllib.parse.urlsplit(farm_http_url(credentials))
+    netloc = f"hearth:{urllib.parse.quote(credentials.access_key or '', safe='')}@{parts.netloc}"
+    return urllib.parse.urlunsplit(parts._replace(netloc=netloc, path=parts.path.rstrip("/") + "/wd/hub"))
+
+
 _CLOUD_APP = re.compile(CLOUD_APP_PATTERN)
 
 
@@ -107,7 +124,7 @@ async def upload_app_to_cloud(app_file: Path, cloud: CloudId, credentials: Cloud
     if not (app_file.is_file() or (app_file.is_dir() and app_file.suffix.lower() == ".app")):
         raise CloudError(f"the app file {app_file.name!r} was not found")
     try:
-        _, api, _ = cloud_endpoints(cloud, settings, credentials.region)
+        _, api, _ = cloud_endpoints(cloud, settings, credentials.region, farm=farm_http_url(credentials) if cloud == "hearth" else None)
     except TargetError as exc:
         raise CloudError(str(exc)) from None
     return await upload_file(app_file, cloud, api, credentials.auth, client_factory)

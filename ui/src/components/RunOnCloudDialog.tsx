@@ -5,6 +5,8 @@ import { api, post } from "../lib/api";
 import {
   EMPTY_CLOUD_RUN_FORM,
   browserLabel,
+  cloudHasOsChoice,
+  RECOMMENDED_CLOUD,
   cloudBundleUrl,
   cloudRunBlocker,
   cloudRunBody,
@@ -74,7 +76,10 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
                   <input type="radio" name="cloud" value={item.id} checked={item.id === cloudId} onChange={() => setPicked(item.id)} aria-describedby={reasonId} />
                   <CloudMark cloud={item.id} name={item.name} small />
                   <span className="cloud-option-body">
-                    <span className="cloud-option-name">{item.name}</span>
+                    <span className="cloud-option-name">
+                      {item.name}
+                      {item.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">free · self-hosted</span> : null}
+                    </span>
                     <span id={reasonId} className={`small ${reason ? "cloud-option-reason" : "muted"}`}>
                       {reason ?? connectionLabel(item)}
                     </span>
@@ -106,22 +111,24 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
               <Field id="cloud-run-browser" label="Browser">
                 <select value={form.browser} onChange={(event) => setForm({ ...form, browser: event.target.value })}>
                   <option value="">The run's browser</option>
-                  {data.browsers.map((browser) => (
+                  {data.browsers.filter((browser) => !(cloud?.self_hosted && browser === "edge")).map((browser) => (
                     <option key={browser} value={browser}>
                       {browserLabel(browser)}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field id="cloud-run-os" label="Operating system">
-                <select value={form.os} onChange={(event) => setForm({ ...form, os: event.target.value })}>
-                  {data.os_names.map((name) => (
-                    <option key={name} value={name}>
-                      {osLabel(name)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              {cloud && !cloudHasOsChoice(cloud) ? null : (
+                <Field id="cloud-run-os" label="Operating system">
+                  <select value={form.os} onChange={(event) => setForm({ ...form, os: event.target.value })}>
+                    {data.os_names.map((name) => (
+                      <option key={name} value={name}>
+                        {osLabel(name)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
           )
         ) : null}
@@ -144,7 +151,7 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
         ) : null}
         {cloud ? (
           <p className="muted small">
-            The project includes <span className="mono">{cloud.ci_config}</span> and runs with <span className="mono">{cloud.ci_runner}</span>; set <span className="mono">{cloud.username_env}</span> and <span className="mono">{cloud.access_key_env}</span> in CI.
+            The project includes <span className="mono">{cloud.ci_config}</span> and runs with <span className="mono">{cloud.ci_runner}</span>; set <span className="mono">{cloud.username_env}</span> and <span className="mono">{cloud.access_key_env}</span> in CI{cloud.self_hosted ? " (the farm's address and your team's key)" : ""}.
           </p>
         ) : null}
       </form>

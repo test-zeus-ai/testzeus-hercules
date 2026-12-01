@@ -1001,7 +1001,7 @@
     "JsonValue": {},
     "MobileApp": {
       "additionalProperties": false,
-      "description": "A native app to test on a device, through an Appium server: local (default) or a device cloud.\n\nThe app is a file inside the project (``app``: an .apk, .aab, .app, .ipa or .zip), an app already in the device\ncloud's storage (``bs://...``, ``storage:...``, ``lt://...``), or an app installed on the device (``package`` and ``activity`` on\nAndroid, ``bundle_id`` on iOS). Device cloud credentials are never part of the case: they come from the environment\nvariables the project's config names (``mobile.browserstack`` / ``mobile.saucelabs`` / ``mobile.testmu``).",
+      "description": "A native app to test on a device, through an Appium server: local (default) or a device cloud.\n\nThe app is a file inside the project (``app``: an .apk, .aab, .app, .ipa or .zip), an app already in the device\ncloud's storage (``hearth:app:...``, ``bs://...``, ``storage:...``, ``lt://...``), or an app installed on the device (``package`` and ``activity`` on\nAndroid, ``bundle_id`` on iOS). Device cloud credentials are never part of the case: they come from the environment\nvariables the project's config names (``mobile.hearth`` / ``mobile.browserstack`` / ``mobile.saucelabs`` / ``mobile.testmu``).",
       "properties": {
         "activity": {
           "anyOf": [
@@ -1028,7 +1028,7 @@
             }
           ],
           "default": null,
-          "description": "An app file inside the project (.apk, .aab, .app, .ipa, .zip), or a device cloud app id (bs://..., storage:..., lt://...)",
+          "description": "An app file inside the project (.apk, .aab, .app, .ipa, .zip), or a device cloud app id (hearth:app:..., bs://..., storage:..., lt://...)",
           "title": "App"
         },
         "appium_url": {
@@ -1075,6 +1075,7 @@
           "anyOf": [
             {
               "enum": [
+                "hearth",
                 "browserstack",
                 "saucelabs",
                 "testmu"

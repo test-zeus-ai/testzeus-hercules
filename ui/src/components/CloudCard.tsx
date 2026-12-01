@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { post, put, remove } from "../lib/api";
-import { cloudMonogram, connectionLabel } from "../lib/clouds";
+import { RECOMMENDED_CLOUD, cloudMonogram, connectionLabel } from "../lib/clouds";
 import type { Cloud, CloudCheck, CloudRegionSaved, CloudRemoved, CloudSaved } from "../lib/types";
 import { CloudDevicesDialog, CloudDevicesSummary, devicesKey, useCloudDevices } from "./CloudDevices";
 import { CloudLogo } from "./CloudLogo";
@@ -46,19 +46,26 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
   const client = useQueryClient();
   const [username, setUsername] = useState("");
   const [accessKey, setAccessKey] = useState("");
+  const [pool, setPool] = useState("");
   const [touched, setTouched] = useState(false);
+  const farm = cloud.self_hosted;
   const save = useMutation({
-    mutationFn: () => put<CloudSaved>(`/api/clouds/${cloud.id}`, { username: username.trim(), access_key: accessKey }),
+    mutationFn: () => put<CloudSaved>(`/api/clouds/${cloud.id}`, { username: username.trim(), access_key: accessKey, ...(farm && pool.trim() ? { region: pool.trim() } : {}) }),
     onSuccess: (saved) => {
       // The key goes to the daemon once and is never kept in the page.
       setAccessKey("");
       setUsername("");
+      setPool("");
       setTouched(false);
       onOutcome([{ tone: saved.check.ok ? "ok" : "fail", text: saved.check.ok ? `Saved. ${saved.check.message}` : `Saved, but the check failed: ${saved.check.message}` }, ...(saved.note ? [{ tone: "note" as const, text: saved.note }] : [])]);
       void client.invalidateQueries({ queryKey: ["clouds"] });
     },
   });
-  const errors = { username: username.trim() ? undefined : "Enter the user name.", accessKey: accessKey ? undefined : "Paste the access key." };
+  const secret = cloud.secret_label;
+  const errors = {
+    username: username.trim() ? (farm && !/^https?:\/\/[^\s/]+/i.test(username.trim()) ? "Start with http:// or https://." : undefined) : farm ? "Enter the farm's address." : "Enter the user name.",
+    accessKey: accessKey ? undefined : `Paste the ${secret}.`,
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
@@ -67,19 +74,24 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
   return (
     <form className="form cloud-form" onSubmit={submit} noValidate aria-label={`Connect ${cloud.name}`}>
       <div className="field-row">
-        <Field id={`cloud-${cloud.id}-username`} label="User name" error={touched ? errors.username : undefined} required>
-          <input className="mono" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" placeholder={cloud.username ?? ""} />
+        <Field id={`cloud-${cloud.id}-username`} label={farm ? "Farm URL" : "User name"} error={touched ? errors.username : undefined} help={farm ? "Where your farm answers, for example https://hearth.example.com or http://localhost:8080." : undefined} required>
+          <input className="mono" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" placeholder={cloud.username ?? (farm ? "https://hearth.example.com" : "")} />
         </Field>
-        <Field id={`cloud-${cloud.id}-key`} label="Access key" error={touched ? errors.accessKey : undefined} required>
+        <Field id={`cloud-${cloud.id}-key`} label={farm ? "Key" : "Access key"} error={touched ? errors.accessKey : undefined} required>
           <input className="mono" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" />
         </Field>
       </div>
+      {farm ? (
+        <Field id={`cloud-${cloud.id}-pool`} label="Pool (optional)" help="Use this pool instead of the farm's default for the browser or device.">
+          <input className="mono" value={pool} onChange={(event) => setPool(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" placeholder={cloud.region ?? ""} />
+        </Field>
+      ) : null}
       <p className="cloud-form-links small">
         <a href={cloud.keys_url} target="_blank" rel="noopener noreferrer">
-          Where do I find my key? <Icon name="link" size={12} />
+          {farm ? "Where do I find my key? In Teams and keys" : "Where do I find my key?"} <Icon name="link" size={12} />
         </a>
         <a href={cloud.signup_url} target="_blank" rel="noopener noreferrer">
-          No account? Sign up <Icon name="link" size={12} />
+          {farm ? "No farm yet? Install Hearth" : "No account? Sign up"} <Icon name="link" size={12} />
         </a>
       </p>
       {save.error ? (
@@ -188,13 +200,14 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
               {cloud.name}
             </a>
           </h2>
+          {cloud.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">Recommended · free, self-hosted</span> : null}
           <span className={`cloud-status${cloud.connected ? " cloud-status-on" : ""}`}>
             <span className="cloud-status-dot" aria-hidden="true" />
             {connectionLabel(cloud)}
           </span>
         </div>
-        <a className="button button-small button-ghost cloud-dashboard" href={cloud.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${cloud.name} dashboard (new tab)`}>
-          Dashboard <Icon name="link" size={12} />
+        <a className="button button-small button-ghost cloud-dashboard" href={cloud.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${cloud.name} ${cloud.self_hosted ? "farm" : "dashboard"} (new tab)`}>
+          {cloud.self_hosted ? "Open farm" : "Dashboard"} <Icon name="link" size={12} />
         </a>
       </header>
 
@@ -202,7 +215,7 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
         <Readiness label="Web" reason={cloud.web_ready} />
         <Readiness label="Native apps" reason={cloud.mobile_ready} />
       </dl>
-      {cloud.regions.length ? <RegionPicker cloud={cloud} onOutcome={setOutcomes} /> : cloud.region ? <p className="small muted">Region {cloud.region}</p> : null}
+      {cloud.regions.length ? <RegionPicker cloud={cloud} onOutcome={setOutcomes} /> : cloud.region ? <p className="small muted">{cloud.self_hosted ? "Pool" : "Region"} {cloud.region}</p> : null}
       {cloud.problem ? (
         <p className="callout callout-warn">
           <Icon name="alert" size={13} /> {cloud.problem}
@@ -212,7 +225,7 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
       {fromEnv ? (
         <div className="callout callout-note cloud-env">
           <span>
-            The keys come from the environment variables <code>{cloud.username_env}</code> and <code>{cloud.access_key_env}</code>, which win over keys saved here. To change or disconnect, edit or unset them where the daemon starts, then restart it.
+            The {cloud.self_hosted ? "farm address and key come" : "keys come"} from the environment variables <code>{cloud.username_env}</code> and <code>{cloud.access_key_env}</code>, which win over {cloud.self_hosted ? "the ones" : "keys"} saved here. To change or disconnect, edit or unset them where the daemon starts, then restart it.
           </span>
         </div>
       ) : cloud.connected ? (

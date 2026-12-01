@@ -45,11 +45,11 @@ change. Or let your coding agent do it: copy the prompt in
 | [Coding agents](coding-agents.md) | `hercules init`, `hercules mcp`, the MCP tools, timeouts, the recommended agent loop |
 | [Importing](importing.md) | `hercules import` for v1 projects, OpenAPI specs and requirement documents |
 | [Visual and accessibility checks](quality-checks.md) | Checks on how pages look and whether they are accessible |
-| [Mobile testing](mobile-testing.md) | Web apps on an emulated phone, and native Android and iOS apps through Appium, locally or on BrowserStack, Sauce Labs and TestMu AI |
+| [Mobile testing](mobile-testing.md) | Web apps on an emulated phone, and native Android and iOS apps through Appium, locally, on your own Hearth farm, or on BrowserStack, Sauce Labs and TestMu AI |
 | [Security scans](security-scan.md) | `hercules scan` and security steps: scan your app with the nuclei scanner, safely |
 | [Running in Docker](docker.md) | The Hercules image: build it, serve the tester UI from a container, sign in, models and keys, your project's files, scans, mobile |
 | [Exporting runs as code](exporting-code.md) | `hercules export`: a passed run as a Playwright Test or pytest-playwright file, or its automation spec |
-| [Running tests on clouds](clouds.md) | Connect BrowserStack, Sauce Labs or TestMu AI, run a passed run's test on it from the UI or `hercules cloud run`, and get the project for CI |
+| [Running tests on clouds](clouds.md) | Connect your own Hearth farm (free, self-hosted), BrowserStack, Sauce Labs or TestMu AI, run a passed run's test on it from the UI or `hercules cloud run`, and get the project for CI |
 | [Migrating from v1](migrating-from-v1.md) | What changed from v1, how each v1 command, flag and setting maps to v2, how to move your v1 test cases, what is not in v2 yet |
 | [Troubleshooting](troubleshooting.md) | Doctor checks, model server problems, slow runs, browser and daemon issues |
 | [Architecture](architecture.md) | How Hercules is built: processes, the run and step graphs, perception, deciders, verification, security, package layout |
@@ -71,7 +71,7 @@ change. Or let your coding agent do it: copy the prompt in
 | `hercules completion {bash,zsh}` | Print a shell completion script |
 | `hercules import {v1,openapi,doc}` | Import v1 projects, OpenAPI specs or requirement documents as test cases |
 | `hercules export RUN` | Write a passed run as automation code (Playwright Test, pytest-playwright) or its spec |
-| `hercules cloud {list,connect,check,disconnect,run,bundle}` | Connect BrowserStack, Sauce Labs or TestMu AI; run a passed run's test on one; write it as a project for the cloud's CI |
+| `hercules cloud {list,connect,check,disconnect,run,bundle}` | Connect Hearth, BrowserStack, Sauce Labs or TestMu AI; run a passed run's test on one; write it as a project for the cloud's CI |
 | `hercules scan` | Scan your app for security issues with nuclei (installed separately; `--install` gets the pinned release) |
 | `hercules version` | Print the Hercules version |
 

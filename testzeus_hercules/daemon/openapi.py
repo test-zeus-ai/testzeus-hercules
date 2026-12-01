@@ -373,19 +373,19 @@ def _paths() -> dict[str, Any]:
 
 
 def _cloud_paths(run_ops: dict[str, Any]) -> dict[str, Any]:
-    cloud = _param("cloud", "path", {"type": "string", "enum": ["browserstack", "saucelabs", "testmu"]}, "The cloud")
+    cloud = _param("cloud", "path", {"type": "string", "enum": ["hearth", "browserstack", "saucelabs", "testmu"]}, "The cloud")
     cloud_run = _param("cloud_run_id", "path", {"type": "string"}, "Cloud run id (12 hex digits)")
     return {
         "/api/clouds": {
             "get": {
-                "summary": "BrowserStack, Sauce Labs and TestMu AI: whether each is connected (and from where) and what it can run here",
+                "summary": "Hearth, BrowserStack, Sauce Labs and TestMu AI: whether each is connected (and from where) and what it can run here",
                 "responses": {"200": _json({"type": "object"}), **_errors()},
             },
         },
         "/api/clouds/{cloud}": {
             "parameters": [cloud],
             "put": {
-                "summary": "Save the cloud's user name and access key to <hercules home>/clouds.env (mode 600) and check them; the key is never returned",
+                "summary": "Save the cloud's user name and access key (for Hearth: the farm URL and the team's key) to <hercules home>/clouds.env (mode 600) and check them; the key is never returned",
                 "requestBody": {"required": True, "content": {"application/json": {"schema": _ref("CloudKeys")}}},
                 "responses": {"200": _json({"type": "object"}), **_errors(404, 422)},
             },
@@ -398,7 +398,7 @@ def _cloud_paths(run_ops: dict[str, Any]) -> dict[str, Any]:
         "/api/clouds/{cloud}/region": {
             "parameters": [cloud],
             "put": {
-                "summary": "Save the Sauce Labs region (us-west-1, us-east-4, eu-central-1) or TestMu AI region (us, eu, ap) to <hercules home>/clouds.env and check the saved keys there",
+                "summary": "Save the Hearth pool, the Sauce Labs region (us-west-1, us-east-4, eu-central-1) or the TestMu AI region (us, eu, ap) to <hercules home>/clouds.env and check the saved keys there",
                 "requestBody": {"required": True, "content": {"application/json": {"schema": _ref("CloudRegion")}}},
                 "responses": {"200": _json({"type": "object"}), **_errors(404, 422)},
             },
@@ -475,7 +475,7 @@ def _cloud_paths(run_ops: dict[str, Any]) -> dict[str, Any]:
             **run_ops,
             "get": {
                 "summary": "The run's exported test as a ready-to-run project for a cloud, with the cloud's CI configuration (ZIP)",
-                "parameters": [_param("cloud", "query", {"type": "string", "enum": ["browserstack", "saucelabs", "testmu"]}, "The cloud", required=True)],
+                "parameters": [_param("cloud", "query", {"type": "string", "enum": ["hearth", "browserstack", "saucelabs", "testmu"]}, "The cloud", required=True)],
                 "responses": {"200": {"description": "application/zip"}, **_errors(404, 409, 422)},
             },
         },

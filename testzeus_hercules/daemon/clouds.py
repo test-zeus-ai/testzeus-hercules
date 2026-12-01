@@ -1,4 +1,5 @@
-"""The daemon's cloud API: connect BrowserStack, Sauce Labs and TestMu AI, and run exported tests on them.
+"""The daemon's cloud API: connect Hearth (the free self-hosted farm), BrowserStack, Sauce Labs and TestMu AI, and run
+exported tests on them. For Hearth ``username`` is the farm's URL, ``access_key`` the team's key and ``region`` a pool name.
 
 * ``GET /api/clouds``: each cloud, whether it is connected (and from where), and what it can run here.
 * ``PUT /api/clouds/{cloud}``: save a user name and access key (and Sauce Labs or TestMu AI region) to
@@ -36,6 +37,7 @@ from testzeus_hercules.clouds.credentials import (
     REGIONS,
     CredentialError,
     clouds_file,
+    farm_http_url,
     find_credentials,
     placeholder_problem,
     remove_credentials,
@@ -45,6 +47,7 @@ from testzeus_hercules.clouds.credentials import (
 from testzeus_hercules.clouds.devices import DeviceCatalog, DeviceFetchError, fetch_devices, load_catalog, save_catalog
 from testzeus_hercules.clouds.registry import CLOUD_IDS, CLOUDS, CloudId
 from testzeus_hercules.clouds.runner import CloudRunError, CloudRuns, requirements
+from testzeus_hercules.llm.providers import is_local_url
 
 if TYPE_CHECKING:
     from testzeus_hercules.daemon.app import Daemon
@@ -97,6 +100,7 @@ def cloud_view(daemon: Daemon, cloud: CloudId) -> dict[str, Any]:
     settings = daemon.config.settings
     info = CLOUDS[cloud]
     found = find_credentials(cloud, settings, daemon.config.env)
+    farm = farm_http_url(found) if info.self_hosted and found.username else None
     return {
         "id": cloud,
         "name": info.name,
@@ -114,7 +118,12 @@ def cloud_view(daemon: Daemon, cloud: CloudId) -> dict[str, Any]:
         "web_ready": requirements("web", info.web_mode),
         "mobile_ready": requirements("mobile", "appium"),
         "website_url": info.website_url,
-        "dashboard_url": info.dashboard_url,
+        "dashboard_url": f"{farm}/" if farm else info.dashboard_url,
+        "self_hosted": info.self_hosted,
+        # A farm on this machine (or in egress.local_hosts) may be used under the local egress policy: nothing leaves it.
+        "local_policy_ok": bool(farm and is_local_url(farm, settings.egress.local_hosts)),
+        "identity_label": info.identity_label,
+        "secret_label": info.secret_label,
         "keys_url": info.keys_url,
         "signup_url": info.signup_url,
         "ci_runner": info.ci_runner,

@@ -215,6 +215,14 @@ class DeviceCloudSettings(_Section):
     region: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
 
 
+class HearthSettings(DeviceCloudSettings):
+    """TestZeus Hearth, the free self-hosted farm: the variables hold the farm's URL and the team's key, and ``region``
+    names a pool (``HEARTH_POOL``) to use instead of the farm's default for the engine or device."""
+
+    username_env: str = Field(default="HEARTH_URL", pattern=_ENV_VAR_NAME)
+    access_key_env: str = Field(default="HEARTH_KEY", pattern=_ENV_VAR_NAME)
+
+
 class SauceLabsSettings(DeviceCloudSettings):
     username_env: str = Field(default="SAUCE_USERNAME", pattern=_ENV_VAR_NAME)
     access_key_env: str = Field(default="SAUCE_ACCESS_KEY", pattern=_ENV_VAR_NAME)
@@ -236,6 +244,7 @@ class MobileSettings(_Section):
     appium_url: str = Field(default="http://127.0.0.1:4723", pattern=r"^https?://[^\s@]+$")
     session_timeout_s: float = Field(default=300.0, gt=0)
     command_timeout_s: float = Field(default=120.0, gt=0)
+    hearth: HearthSettings = Field(default_factory=HearthSettings)
     browserstack: DeviceCloudSettings = Field(default_factory=DeviceCloudSettings)
     saucelabs: SauceLabsSettings = Field(default_factory=SauceLabsSettings)
     testmu: TestMuSettings = Field(default_factory=TestMuSettings)

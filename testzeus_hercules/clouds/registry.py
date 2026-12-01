@@ -1,13 +1,17 @@
 """The device and browser clouds Hercules can run exported tests on, and what each supports.
 
+* Hearth (TestZeus's free, self-hosted farm on your own Kubernetes cluster) serves Playwright, Selenium and Appium on
+  one URL with one key; Hercules connects the browser itself, as for BrowserStack and TestMu AI. It is the first
+  cloud and the recommended one: nothing leaves your network and nothing is billed.
 * BrowserStack and TestMu AI (formerly LambdaTest) accept a Playwright connection to a cloud browser over a
   WebSocket, so Hercules runs an exported Playwright (Python) test itself, in the browser they provide.
 * Sauce Labs runs Playwright tests only through its own runner, ``saucectl``, which uploads the test project and
   runs it in Sauce's cloud; Hercules hands an exported Playwright Test (TypeScript) project to it.
-* All three run native app tests through their Appium hubs.
+* All of them run native app tests through their Appium hubs.
 
 Credentials are read from the environment variables named in ``mobile.<cloud>`` (``username_env``,
 ``access_key_env``), else from ``<hercules home>/clouds.env`` (see :mod:`testzeus_hercules.clouds.credentials`).
+For Hearth the "user name" is the farm's URL (``HEARTH_URL``) and the "access key" is the team's key (``HEARTH_KEY``).
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-CloudId = Literal["browserstack", "saucelabs", "testmu"]
+CloudId = Literal["hearth", "browserstack", "saucelabs", "testmu"]
 CLOUD_IDS: tuple[CloudId, ...] = get_args(CloudId)
 
 WebMode = Literal["connect", "saucectl"]
@@ -34,9 +38,28 @@ class CloudInfo:
     # The cloud's own runner for CI, and the file the export writes for it.
     ci_runner: str
     ci_config: str
+    # A farm you run yourself: its "user name" is the farm's URL (the dashboard is the farm's own page), the key is the team's.
+    self_hosted: bool = False
+    # What the cloud's "user name" and "access key" are called to a person.
+    identity_label: str = "user name"
+    secret_label: str = "access key"
 
 
 CLOUDS: dict[CloudId, CloudInfo] = {
+    "hearth": CloudInfo(
+        id="hearth",
+        name="Hearth",
+        web_mode="connect",
+        website_url="https://testzeus.com/hearth",
+        dashboard_url="https://testzeus.com/hearth",
+        signup_url="https://testzeus.com/hearth",
+        keys_url="https://testzeus.com/hearth",
+        ci_runner="Playwright (pytest-playwright)",
+        ci_config="conftest.py",
+        self_hosted=True,
+        identity_label="farm URL",
+        secret_label="key",
+    ),
     "browserstack": CloudInfo(
         id="browserstack",
         name="BrowserStack",

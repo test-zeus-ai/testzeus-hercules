@@ -1,9 +1,11 @@
 """A ready-to-run test project for one cloud, made from a passed run's export.
 
-Web runs on BrowserStack and TestMu AI (``connect``): the pytest-playwright export, a ``conftest.py`` whose
+Web runs on Hearth, BrowserStack and TestMu AI (``connect``): the pytest-playwright export, a ``conftest.py`` whose
 ``browser`` fixture connects to the cloud's browser over a WebSocket and marks the session passed or failed,
 ``requirements.txt``, the cloud's own runner config for CI (``browserstack.yml`` for the BrowserStack SDK,
-``hyperexecute.yaml`` for TestMu HyperExecute) and a README.
+``hyperexecute.yaml`` for TestMu HyperExecute; Hearth needs none: the conftest is the whole integration) and a README.
+A Hearth conftest connects to ``<HEARTH_URL>/playwright/<engine>`` with the key as a bearer header (and ``?pool=`` when
+``HEARTH_POOL`` is set).
 
 Web runs on Sauce Labs (``saucectl``): the Playwright Test (TypeScript) export, ``package.json``,
 ``playwright.config.ts``, ``.sauce/config.yml`` and a README; ``saucectl run`` uploads the project and runs it
@@ -27,6 +29,7 @@ from typing import Literal
 
 from testzeus_hercules.cases.browser_options import engine_of
 from testzeus_hercules.cases.models import RunResult
+from testzeus_hercules.clouds.credentials import HEARTH_POOL_ENV
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.common import EnvVar, ExportError, ExportResult, safe_id, uploads_download
@@ -135,6 +138,8 @@ def web_bundle(
     if result.automation is not None and result.automation.app is not None:
         raise ExportError(f"run {result.run_id} tested a native app: run it on a cloud as a native app test, not in a cloud browser")
     options = options.for_run(result)
+    if cloud == "hearth" and options.browser == "edge":
+        raise ExportError("Hearth runs Playwright in Chromium, Firefox or WebKit, not Edge; choose chrome (the same Chromium), chromium, firefox or webkit")
     names = credentials or credential_env(cloud)
     auth = {**_auth_files(result, project_dir), **_upload_files(result, project_dir)}
     if cloud_info(cloud).web_mode == "saucectl":
@@ -152,7 +157,7 @@ def web_bundle(
     }
     if cloud == "browserstack":
         files["browserstack.yml"] = _browserstack_yml(options, names, build_label(result))
-    else:
+    elif cloud == "testmu":
         files["hyperexecute.yaml"] = _hyperexecute_yaml(options, names, build_label(result))
     files["README.md"] = _web_readme(cloud, exported, names) + (_AUTH_NOTE if auth else "")
     return Bundle(cloud, "web", "connect", files, exported, exported.filename, exported.env, web=options)
@@ -200,7 +205,7 @@ def connect_conftest(cloud: CloudId, options: WebOptions, names: tuple[str, str]
     user, key = names
     header = f'''"""Runs this folder's Playwright tests in a {name} browser.
 
-Needs {user} and {key} in the environment. Choose the browser and OS with {BROWSER_ENV}
+Needs {user} and {key} in the environment{" (the farm's address and the team's key; HEARTH_POOL names a pool)" if cloud == "hearth" else ""}. Choose the browser and OS with {BROWSER_ENV}
 (chrome, edge, chromium, firefox or webkit) and {OS_ENV} (windows or macos). Set {CONNECT_ENV}=0 to use a local browser
 (or the one a cloud runner such as the BrowserStack SDK or HyperExecute provides), or {WS_ENDPOINT_ENV}
 to the address of another Playwright server.
@@ -212,6 +217,7 @@ import json
 import os
 import re
 import urllib.parse
+import urllib.request
 from importlib.metadata import version
 
 import pytest
@@ -223,7 +229,40 @@ BUILD = os.environ.get("{BUILD_ENV}", "{build}")
 CONNECT = os.environ.get("{CONNECT_ENV}", "1") != "0"
 WS_ENDPOINT = os.environ.get("{WS_ENDPOINT_ENV}")
 '''
-    if cloud == "browserstack":
+    if cloud == "hearth":
+        endpoint = f"""
+
+def _endpoint(name: str) -> str:
+    farm = os.environ["{user}"].strip().rstrip("/")
+    query = {{"pool": os.environ["{HEARTH_POOL_ENV}"]}} if os.environ.get("{HEARTH_POOL_ENV}") else {{}}
+    return re.sub(r"^http", "ws", farm, count=1) + "/playwright/" + ENGINE + ("?" + urllib.parse.urlencode(query) if query else "")
+
+
+def _connect_options() -> dict:
+    # x-hearth-name names the session after the case, so the farm lists it, and this test finds it, by that name.
+    return {{"headers": {{"Authorization": "Bearer " + os.environ["{key}"], "x-hearth-name": BUILD}}}}
+
+
+def _session_link() -> str:
+    # The farm's page for this session (found by its name, newest first), else the farm's own page.
+    farm = os.environ["{user}"].strip().rstrip("/")
+    try:
+        request = urllib.request.Request(farm + "/api/sessions?limit=1&name=" + urllib.parse.quote(BUILD), headers={{"Authorization": "Bearer " + os.environ["{key}"]}})
+        with urllib.request.urlopen(request, timeout=10) as answer:  # noqa: S310 - the farm's own address
+            found = json.load(answer)
+        return farm + "/sessions/" + urllib.parse.quote(found[0]["id"]) if found else farm + "/"
+    except Exception:  # the link is a convenience; never fail the test for it
+        return farm + "/"
+
+
+def _status_script(passed: bool, reason: str) -> str:
+    return ""
+
+
+# A Hearth session needs no status call: it ends done when the browser closes, and its page is the farm's.
+DETAILS_SCRIPT = ""
+"""
+    elif cloud == "browserstack":
         endpoint = f"""
 
 def _endpoint(name: str) -> str:
@@ -278,6 +317,16 @@ def _status_script(passed: bool, reason: str) -> str:
 
 DETAILS_SCRIPT = "lambdatest_action: " + json.dumps({{"action": "getTestDetails"}})
 """
+    if cloud != "hearth":
+        endpoint += """
+
+def _connect_options() -> dict:
+    return {}
+
+
+def _session_link() -> str:
+    return ""
+"""
     fixtures = f'''
 
 @pytest.fixture(scope="session")
@@ -288,7 +337,7 @@ def browser(playwright, launch_browser):
         yield browser
         browser.close()
         return
-    browser = getattr(playwright, ENGINE).connect(WS_ENDPOINT or _endpoint(BUILD))
+    browser = getattr(playwright, ENGINE).connect(WS_ENDPOINT or _endpoint(BUILD), **_connect_options())
     yield browser
     browser.close()
 
@@ -310,7 +359,10 @@ def pytest_runtest_makereport(item, call):
 def _cloud_session(request):
     """Prints the session's link, then marks the session passed or failed in {name}."""
     page = request.getfixturevalue("page") if CONNECT and "page" in request.fixturenames else None
-    if page is not None:
+    link = _session_link() if page is not None else ""
+    if link:
+        print("\\n{SESSION_MARKER}" + link, flush=True)
+    elif page is not None and DETAILS_SCRIPT:
         try:
             details = str(page.evaluate("_ => {{}}", DETAILS_SCRIPT))
             found = re.search(r"https://[^\\s\\"']+", details)
@@ -319,7 +371,7 @@ def _cloud_session(request):
         except Exception:  # the link is a convenience; never fail the test for it
             pass
     yield
-    if page is None:
+    if page is None or not DETAILS_SCRIPT:
         return
     report = getattr(request.node, "rep_call", None) or getattr(request.node, "rep_setup", None)
     passed = bool(report is not None and report.passed)
@@ -384,7 +436,44 @@ def _env_lines(env: tuple[EnvVar, ...]) -> list[str]:
     return [f"- `{item.name}`{' (required)' if item.required else ''}: {item.purpose}" for item in env]
 
 
+def _hearth_readme(exported: ExportResult, names: tuple[str, str]) -> str:
+    return "\n".join(
+        [
+            f"# {exported.case_id} on Hearth",
+            "",
+            f"Exported by Hercules from run {exported.run_id}. `conftest.py` runs the test in a browser on your Hearth farm: it connects to",
+            f"`${names[0]}/playwright/<engine>` with the key as a bearer header. Hearth is TestZeus's free, self-hosted farm",
+            "(https://testzeus.com/hearth); nothing here is sent anywhere but to your farm.",
+            "",
+            "## Run it",
+            "",
+            "```bash",
+            "pip install -r requirements.txt",
+            f"export {names[0]}=https://hearth.example.com {names[1]}=...",
+            "pytest tests",
+            "```",
+            "",
+            f"Choose the engine with `{BROWSER_ENV}` (chrome and chromium are the same Chromium, firefox, webkit) and a pool with `{HEARTH_POOL_ENV}`.",
+            "The farm runs Linux browsers, so `HERCULES_CLOUD_OS` has no effect. Playwright's client and the farm must have the same",
+            "`major.minor` version (the default farm runs 1.64): pin `playwright` in `requirements.txt` to the farm's, or the farm refuses",
+            "the connection and says which version it runs.",
+            "",
+            "The session is named after the case. Watch it live, take control of it or play back its video on the farm's own page (`<farm>/sessions/<id>`); the test prints its link.",
+            "",
+            "## Environment",
+            "",
+            f"- `{names[0]}` (required): the farm's address, for example `https://hearth.example.com`",
+            f"- `{names[1]}` (required): your team's key",
+            f"- `{HEARTH_POOL_ENV}`: a pool to use instead of the farm's default for the engine",
+            *_env_lines(exported.env),
+            "",
+        ]
+    )
+
+
 def _web_readme(cloud: CloudId, exported: ExportResult, names: tuple[str, str]) -> str:
+    if cloud == "hearth":
+        return _hearth_readme(exported, names)
     info = cloud_info(cloud)
     ci = (
         "pip install browserstack-sdk\nHERCULES_CLOUD_CONNECT=0 browserstack-sdk pytest tests"

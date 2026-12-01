@@ -1,4 +1,4 @@
-/* Marks of the clouds Hercules runs tests on, taken from each company's own website (November 2026) and shown only
+/* Marks of the clouds Hercules runs tests on, taken from each company's own website (November 2026; Hearth's is TestZeus's own) and shown only
    to identify the integration. The names and logos are trademarks of their owners. Inline SVG (and a bundled PNG)
    fetch nothing at run time, so the daemon's same-origin content security policy is unaffected. */
 import sauceLabsMark from "../assets/clouds/saucelabs-mark.png";
@@ -21,12 +21,27 @@ const TESTMU = [
   "M12.6104 13.0595H5.4051L9.68322 18.4634H12.6104V13.0595Z",
 ];
 
+/** Hearth's blue flame (TestZeus's own farm): an outer and an inner tongue, drawn here, in the farm's blue. */
+const HEARTH: ReadonlyArray<readonly [string, string]> = [
+  ["M12 1.5c.6 3.2-1.4 4.6-3 6.6C7.2 10.4 6 12.4 6 15a6 6 0 0 0 12 0c0-2.2-.9-3.9-2-5.3-.3 1.1-.9 1.9-1.7 2.4.4-3.9-.3-7.9-2.3-10.6z", "#2F6BFF"],
+  ["M12 22a3.3 3.3 0 0 1-3.3-3.3c0-1.5.8-2.5 1.7-3.5.7-.8 1.3-1.6 1.4-2.8 1.3 1.1 3.5 2.9 3.5 6.3A3.3 3.3 0 0 1 12 22z", "#8FB4FF"],
+];
+
 /** The cloud's mark, or null for a cloud without one. Decorative: the cloud's name is always shown beside it. */
 export function CloudLogo({ cloud }: { cloud: string }) {
   if (cloud === "browserstack") {
     return (
       <svg className="cloud-logo" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
         {BROWSERSTACK.map(([d, fill]) => (
+          <path key={d.slice(0, 24)} d={d} fill={fill} />
+        ))}
+      </svg>
+    );
+  }
+  if (cloud === "hearth") {
+    return (
+      <svg className="cloud-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        {HEARTH.map(([d, fill]) => (
           <path key={d.slice(0, 24)} d={d} fill={fill} />
         ))}
       </svg>

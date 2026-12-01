@@ -1,8 +1,10 @@
-"""``hercules cloud``: connect BrowserStack, Sauce Labs and TestMu AI, and run passed runs' exported tests on them.
+"""``hercules cloud``: connect Hearth (the free, self-hosted farm), BrowserStack, Sauce Labs and TestMu AI, and run passed
+runs' exported tests on them.
 
 * ``hercules cloud list``: each cloud, whether it is connected and what it can run here;
 * ``hercules cloud connect CLOUD --username NAME [--region REGION]`` reads the access key from standard input (never
   an argument), saves both (and the Sauce Labs or TestMu AI region) to ``~/.hercules/clouds.env`` (mode 600) and checks them;
+  ``hercules cloud connect hearth --url https://FARM [--pool NAME]`` does the same with the farm's address and the team's key;
 * ``hercules cloud check CLOUD`` and ``hercules cloud disconnect CLOUD``;
 * ``hercules cloud devices CLOUD [--refresh] [--json]``: the mobile devices and desktop browsers the cloud offers the
   account, fetched once and kept until the cloud is disconnected;
@@ -26,28 +28,34 @@ if TYPE_CHECKING:
     from testzeus_hercules.clouds.runner import CloudRunRecord
     from testzeus_hercules.kernel.settings import Settings
 
-CLOUD_CHOICES = ("browserstack", "saucelabs", "testmu")
+CLOUD_CHOICES = ("hearth", "browserstack", "saucelabs", "testmu")
 SAUCELABS_REGION_CHOICES = ("us-west-1", "us-east-4", "eu-central-1")
 TESTMU_REGION_CHOICES = ("us", "eu", "ap")
-_CLOUD_HELP = "browserstack, saucelabs or testmu (TestMu AI, formerly LambdaTest)"
+_CLOUD_HELP = "hearth (the free self-hosted farm), browserstack, saucelabs or testmu (TestMu AI, formerly LambdaTest)"
 
 
 def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = commands.add_parser(
         "cloud",
-        help="connect BrowserStack, Sauce Labs or TestMu AI and run exported tests on them",
-        description="Connect device and browser clouds, and run a passed run's exported test on one.",
+        help="connect Hearth (free, self-hosted), BrowserStack, Sauce Labs or TestMu AI and run exported tests on them",
+        description="Connect device and browser clouds, and run a passed run's exported test on one. Hearth, TestZeus's free self-hosted farm, comes first.",
     )
     actions = parser.add_subparsers(dest="cloud_action", metavar="<action>", required=True)
     listing = actions.add_parser("list", help="each cloud, whether it is connected and what it can run here", description="Show each cloud, whether it is connected and what it can run here.")
     listing.add_argument("--json", action="store_true", help="print JSON")
     connect = actions.add_parser(
         "connect",
-        help="save a cloud's user name and access key (the key is read from standard input) and check them",
-        description='Save a cloud\'s user name and access key and check them. The key is read from standard input, never an argument: echo "$KEY" | hercules cloud connect testmu --username NAME',
+        help="save a cloud's user name and access key, or a Hearth farm's URL and key (the key is read from standard input) and check them",
+        description=(
+            "Save a cloud's user name and access key and check them. The key is read from standard input, never an argument: "
+            'echo "$KEY" | hercules cloud connect testmu --username NAME. '
+            'For Hearth give the farm\'s address instead of a user name: echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com'
+        ),
     )
     connect.add_argument("cloud", choices=CLOUD_CHOICES, help=_CLOUD_HELP)
-    connect.add_argument("--username", required=True, help="the cloud user name (from its account page, not an example)")
+    connect.add_argument("--username", default=None, help="the cloud user name (from its account page, not an example); not for Hearth")
+    connect.add_argument("--url", default=None, help="Hearth: the farm's address, for example https://hearth.example.com or http://localhost:8080")
+    connect.add_argument("--pool", default=None, help="Hearth: use this pool instead of the farm's default for the engine or device")
     connect.add_argument(
         "--region",
         choices=SAUCELABS_REGION_CHOICES + TESTMU_REGION_CHOICES,
@@ -108,7 +116,10 @@ def run_cloud_command(args: argparse.Namespace, *, env: Mapping[str, str] | None
     if action == "list":
         return _list(settings, environ, out, as_json=args.json)
     if action == "connect":
-        return _connect(args.cloud, args.username, args.region, settings, environ, stdin or sys.stdin, out, err)
+        identity, region = _identity(args, err)
+        if identity is None:
+            return 2
+        return _connect(args.cloud, identity, region, settings, environ, stdin or sys.stdin, out, err)
     if action == "check":
         return _check(args.cloud, settings, environ, out)
     if action == "disconnect":
@@ -116,6 +127,25 @@ def run_cloud_command(args: argparse.Namespace, *, env: Mapping[str, str] | None
     if action == "devices":
         return _devices(args.cloud, settings, environ, out, err, refresh=args.refresh, as_json=args.json)
     return _run_or_bundle(args, settings, environ, project, out, err)
+
+
+def _identity(args: argparse.Namespace, err: TextIO) -> tuple[str | None, str | None]:
+    """The cloud's "user name" (a Hearth farm's URL) and its region (a Hearth pool), or ``(None, None)`` after saying what is wrong."""
+    if args.cloud == "hearth":
+        if args.username or args.region:
+            err.write("hercules: error: Hearth takes --url (the farm's address) and --pool, not --username or --region\n")
+            return None, None
+        if not args.url:
+            err.write('hercules: error: give the farm\'s address with --url, for example: echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com\n')
+            return None, None
+        return args.url, args.pool
+    if args.url or args.pool:
+        err.write("hercules: error: --url and --pool are for Hearth only\n")
+        return None, None
+    if not args.username:
+        err.write(f'hercules: error: give the user name with --username: echo "$ACCESS_KEY" | hercules cloud connect {args.cloud} --username NAME\n')
+        return None, None
+    return args.username, args.region
 
 
 def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json: bool) -> int:
@@ -146,7 +176,7 @@ def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json:
     style = Style.for_stream(out, env)
     for row in rows:
         where = {"env": "from the environment", "file": "from ~/.hercules/clouds.env", "none": "not connected"}[row["source"]]
-        user = f" as {row['username']}" if row["username"] else ""
+        user = (f" to {row['username']}" if row["cloud"] == "hearth" else f" as {row['username']}") if row["username"] else ""
         state = style.ok(f"connected {where}{user}") if row["connected"] else style.dim(where)
         name = f"{row['name']:<13}"
         out.write(f"{style.bold(name)} {state}\n")
@@ -154,7 +184,8 @@ def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json:
         if row["problem"]:
             out.write(f"  {style.warn('warning:')}     {row['problem']}\n")
     if not any(row["connected"] for row in rows):
-        out.write(f"\n{style.dim('Connect one with:')} echo \"$ACCESS_KEY\" | hercules cloud connect <cloud> --username NAME\n")
+        out.write(f"\n{style.dim('Connect the free self-hosted farm with:')} echo \"$HEARTH_KEY\" | hercules cloud connect hearth --url https://FARM\n")
+        out.write(f"{style.dim('or a paid cloud with:')} echo \"$ACCESS_KEY\" | hercules cloud connect <cloud> --username NAME\n")
     return 0
 
 
@@ -227,7 +258,8 @@ def _devices(cloud: "CloudId", settings: "Settings", env: Mapping[str, str], out
         catalog = None  # fetched for other keys or another region
     if catalog is None:
         if not found.found:
-            err.write(f"hercules: error: {cloud_info(cloud).name} is not connected; connect it with: hercules cloud connect {cloud} --username NAME\n")
+            how = "--url https://FARM" if cloud == "hearth" else "--username NAME"
+            err.write(f"hercules: error: {cloud_info(cloud).name} is not connected; connect it with: hercules cloud connect {cloud} {how}\n")
             return 2
         try:
             catalog = asyncio.run(fetch_devices(cloud, found))

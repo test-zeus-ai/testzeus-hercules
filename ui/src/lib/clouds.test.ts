@@ -13,7 +13,15 @@ import {
   defaultCloud,
   validateCloudRunForm,
 } from "./clouds";
-import { cloud } from "../test/cloudFixtures";
+import { cloud, hearthCloud } from "../test/cloudFixtures";
+
+describe("cloud run blockers", () => {
+  it("lets a farm on this machine run under the local egress policy, and no other cloud", () => {
+    expect(cloudRunBlocker(cloud(), "web", false)).toMatch(/egress policy is local/);
+    expect(cloudRunBlocker(hearthCloud({ connected: true, username: "https://farm.example.com" }), "web", false)).toMatch(/egress policy is local/);
+    expect(cloudRunBlocker(hearthCloud({ connected: true, username: "http://localhost:8080", local_policy_ok: true }), "web", false)).toBeNull();
+  });
+});
 
 describe("cloud labels", () => {
   it("makes a two-letter monogram from the name", () => {
@@ -21,12 +29,14 @@ describe("cloud labels", () => {
     expect(cloudMonogram("Sauce Labs")).toBe("SL");
     expect(cloudMonogram("TestMu AI")).toBe("TM");
     expect(cloudMonogram("acme")).toBe("AC");
+    expect(cloudMonogram("Hearth")).toBe("HE");
   });
 
   it("says who is connected and where the keys come from", () => {
     expect(connectionLabel(cloud())).toBe("Connected as alice");
     expect(connectionLabel(cloud({ source: "env" }))).toBe("Connected as alice · from environment");
     expect(connectionLabel(cloud({ connected: false, source: "none", username: null }))).toBe("Not connected");
+    expect(connectionLabel(hearthCloud({ connected: true, source: "env", username: "http://localhost:8080" }))).toBe("Connected to http://localhost:8080 · from environment");
   });
 });
 

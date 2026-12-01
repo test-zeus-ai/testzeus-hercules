@@ -35,6 +35,10 @@ ready to run. No uv? Use
 `pipx run testzeus-hercules`, or [install uv](https://docs.astral.sh/uv/getting-started/installation/)
 first. It needs Python 3.13 or newer, which uv downloads for you if needed.
 
+No browsers to host or pay for? Run your tests on your own farm: [Hearth](https://testzeus.com/hearth) is
+TestZeus's free, open-source browser and device farm for your Kubernetes cluster. See
+[Run on your own farm in two minutes](#run-on-your-own-farm-in-two-minutes).
+
 ### Or let your coding agent set it up
 
 Paste this into Claude Code, Codex, Cursor, GitHub Copilot or Gemini CLI, in your app's
@@ -253,11 +257,12 @@ server and setting.
   operation.
 - **Databases**: one read-only `SELECT` per step, with row and JSONPath checks.
 - **Mobile**: web apps on an emulated phone or tablet (Playwright device profiles), and
-  native Android and iOS apps through Appium, on a local emulator or device or on
-  BrowserStack, Sauce Labs and TestMu AI. See [Mobile testing](docs/guide/mobile-testing.md).
-- **Test clouds**: send a passed test to BrowserStack, Sauce Labs or TestMu AI and run it
-  in their browsers or on their real devices, from the tester UI or the command line. See
-  [Running tests on clouds](#running-tests-on-clouds).
+  native Android and iOS apps through Appium, on a local emulator or device, on your own
+  [Hearth](https://testzeus.com/hearth) farm, or on BrowserStack, Sauce Labs and TestMu AI.
+  See [Mobile testing](docs/guide/mobile-testing.md).
+- **Test clouds**: send a passed test to your own Hearth farm (free, self-hosted), or to
+  BrowserStack, Sauce Labs or TestMu AI, and run it in their browsers or on their devices,
+  from the tester UI or the command line. See [Running tests on clouds](#running-tests-on-clouds).
 - **Accessibility, visual and layout**: axe-core (bundled) and Hercules' own checks,
   visual baselines and layout checks across viewport widths. Each finding comes with a
   concrete fix that was applied in the page and checked again before it is reported.
@@ -324,7 +329,7 @@ To watch them all in a row, open the [Hercules learning playlist on YouTube](htt
 </td>
 <td width="50%" valign="top">
 <a href="https://github.com/user-attachments/assets/206c12eb-3813-43bb-a1fa-6e8348b436f3"><img src="docs/assets/videos/features/10-run-on-a-cloud.jpg" width="400" alt="Run a passed test on a cloud (1:53)"></a>
-<br><b>Run a passed test on a cloud.</b> Connect BrowserStack, Sauce Labs or TestMu AI and run any passed test on the cloud's browsers from its run page, or download it as a ready-made project for that cloud's CI.
+<br><b>Run a passed test on a cloud.</b> Connect your own Hearth farm (free, self-hosted), BrowserStack, Sauce Labs or TestMu AI and run any passed test on its browsers from its run page, or download it as a ready-made project for CI.
 </td>
 </tr>
 <tr>
@@ -445,21 +450,44 @@ See [Modes and privacy](docs/guide/modes-and-privacy.md) and
 
 ## Running tests on clouds
 
-Connect BrowserStack, Sauce Labs or TestMu AI (formerly LambdaTest) once, then run any passed
-test on it. Hercules exports the run as code, sends it to the cloud, follows it to the end and
-links to the cloud's session, with its video and logs.
+Connect [Hearth](https://testzeus.com/hearth) (the free farm you host yourself), BrowserStack,
+Sauce Labs or TestMu AI (formerly LambdaTest) once, then run any passed test on it. Hercules
+exports the run as code, sends it to the cloud, follows it to the end and links to the cloud's
+session, with its video and logs. Hearth comes first, and is the one we recommend: it is free,
+open source, runs on your own cluster and nothing leaves your network.
+
+### Run on your own farm in two minutes
+
+Hearth runs Playwright browsers (Chromium, Firefox, WebKit), Selenium, iOS simulators and Android
+emulators, with live view, take control and video recording.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/test-zeus-ai/testzeus-hearth/main/install.sh | sh
+hearth up local                # a local farm on kind, at http://localhost:8080; prints the key
+echo "$HEARTH_KEY" | hercules cloud connect hearth --url http://localhost:8080
+hercules cloud run <run-id> --cloud hearth
+```
+
+`hearth up local` prints the key (`hearth key` prints it again). On a real cluster, use the farm's address and your team's key
+instead; environment variables `HEARTH_URL`, `HEARTH_KEY` and the optional `HEARTH_POOL` work
+too. The farm's Playwright version (`major.minor`) must match Hercules's; see
+[Running tests on clouds](docs/guide/clouds.md#hearth-your-own-farm).
+
+### On any cloud
 
 1. Install the runner tools: `pip install 'testzeus-hercules[cloud]'` (and
    `npm i -g saucectl` for Sauce Labs web tests).
-2. In the tester UI, open **Integrations** and paste your cloud user name and access key.
+2. In the tester UI, open **Integrations** and connect a cloud: your Hearth farm's address and
+   key, or a paid cloud's user name and access key.
    Hercules checks them and saves them in `~/.hercules/clouds.env`, readable only by you.
-   Environment variables (`BROWSERSTACK_*`, `SAUCE_*`, `LT_*`) work too.
+   Environment variables (`HEARTH_*`, `BROWSERSTACK_*`, `SAUCE_*`, `LT_*`) work too.
 3. On a passed run, choose **Run on a cloud**, pick the cloud and the browser
    and OS (or the device), and run it. The run page shows the cloud run's status and links.
 
 From the command line:
 
 ```bash
+echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com
 echo "$BROWSERSTACK_ACCESS_KEY" | hercules cloud connect browserstack --username my_user
 hercules cloud run <run-id> --cloud browserstack --browser chrome --os windows
 hercules cloud bundle <run-id> --cloud saucelabs --out signin-sauce.zip   # the project, with .sauce/config.yml, for CI
@@ -467,11 +495,12 @@ hercules cloud bundle <run-id> --cloud saucelabs --out signin-sauce.zip   # the 
 
 | | Web tests | Native app tests |
 |---|---|---|
+| [Hearth](https://testzeus.com/hearth) (free, self-hosted) | Hercules runs the test in a browser on your farm | Your farm's simulators and emulators |
 | [BrowserStack](https://www.browserstack.com) | Hercules runs the test in a BrowserStack browser | BrowserStack devices |
 | [Sauce Labs](https://saucelabs.com) | `saucectl` runs it in Sauce's cloud | Sauce Labs devices |
 | [TestMu AI](https://www.testmuai.com) | Hercules runs the test in a TestMu browser | TestMu real devices |
 
-Access keys are never shown, logged or written into exported files. See
+Keys are never shown, logged or written into exported files. See
 [Running tests on clouds](docs/guide/clouds.md).
 
 ## Privacy and telemetry

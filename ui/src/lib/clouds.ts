@@ -25,21 +25,21 @@ export function cloudMonogram(name: string): string {
   return letters.toUpperCase();
 }
 
-/** "Connected as alice · from environment", "Connected as alice · saved in Hercules", "Not connected". */
-export function connectionLabel(cloud: Pick<Cloud, "connected" | "source" | "username">): string {
+/** "Connected as alice · from environment", "Connected to https://farm · saved in Hercules" (a farm), "Not connected". */
+export function connectionLabel(cloud: Pick<Cloud, "connected" | "source" | "username"> & { self_hosted?: boolean }): string {
   if (!cloud.connected) return "Not connected";
-  const who = cloud.username ? `Connected as ${cloud.username}` : "Connected";
+  const who = cloud.username ? `Connected ${cloud.self_hosted ? "to" : "as"} ${cloud.username}` : "Connected";
   return cloud.source === "env" ? `${who} · from environment` : who;
 }
 
 /** Why a test of this kind cannot run on the cloud from here, or null when it can. */
 export function cloudRunBlocker(cloud: Cloud, kind: CloudKind, egressAllows: boolean): string | null {
-  if (!egressAllows) return "The egress policy is local, so nothing may leave this machine.";
+  if (!egressAllows && !cloud.local_policy_ok) return "The egress policy is local, so nothing may leave this machine.";
   if (!cloud.connected) return cloud.problem ?? "Not connected yet.";
   return kind === "mobile" ? cloud.mobile_ready : cloud.web_ready;
 }
 
-/** The first cloud a test of this kind can run on, else the first cloud. */
+/** The first cloud a test of this kind can run on, else the first cloud (Hearth, the free self-hosted farm, is listed first). */
 export function defaultCloud(clouds: readonly Cloud[], kind: CloudKind, egressAllows: boolean): CloudId | null {
   return (clouds.find((cloud) => cloudRunBlocker(cloud, kind, egressAllows) === null) ?? clouds[0])?.id ?? null;
 }
@@ -90,6 +90,12 @@ export function cloudBundleUrl(runId: string, cloud: CloudId, form: CloudRunForm
   }
   return `/api/runs/${encodeURIComponent(runId)}/cloud-bundle?${params.toString()}`;
 }
+
+/** The clouds a person is steered to first: Hearth is free and runs on their own cluster. */
+export const RECOMMENDED_CLOUD: CloudId = "hearth";
+
+/** The operating systems a cloud offers for web tests (Hearth's farm runs Linux browsers only: nothing to choose). */
+export const cloudHasOsChoice = (cloud: Pick<Cloud, "self_hosted">): boolean => !cloud.self_hosted;
 
 const BROWSER_LABELS: Record<string, string> = { chrome: "Chrome", edge: "Edge", chromium: "Chromium", firefox: "Firefox", webkit: "WebKit", safari: "Safari" };
 const OS_LABELS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
