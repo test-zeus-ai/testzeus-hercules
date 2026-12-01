@@ -129,7 +129,7 @@ The project has `tests/test_<case>.py`, `conftest.py`, `requirements.txt` and a 
 
 ## The video: connect Hercules to Hearth
 
-[![Connect Hercules to Hearth (1:10)](../assets/videos/features/17-connect-to-hearth.jpg)](../assets/videos/features/17-connect-to-hearth.mp4)
+https://github.com/user-attachments/assets/692a9287-9ca3-4f2e-acc3-04e9f29134c6
 
 [Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) (1:10) does this from the terminal on a
 local farm: `hercules cloud connect`, `hercules cloud check`, a run, `hercules cloud run` with the

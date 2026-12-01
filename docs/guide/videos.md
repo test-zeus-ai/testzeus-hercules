@@ -359,9 +359,9 @@ Recorded with the demo shop from `bench/explore` (`uv run python bench/explore/a
 
 ## 17. Connect Hercules to Hearth
 
-[![Connect Hercules to Hearth (1:10)](../assets/videos/features/17-connect-to-hearth.jpg)](../assets/videos/features/17-connect-to-hearth.mp4)
+https://github.com/user-attachments/assets/692a9287-9ca3-4f2e-acc3-04e9f29134c6
 
-<sub>[Play or download the MP4](../assets/videos/features/17-connect-to-hearth.mp4)</sub>
+<sub>[Download the MP4](../assets/videos/features/17-connect-to-hearth.mp4)</sub>
 
 Connect Hercules to your own Hearth farm from the terminal, run a case, send the passed run to the farm and take the same test away as a project for CI. The video uses a local farm and the Swag Labs demo shop.
 
