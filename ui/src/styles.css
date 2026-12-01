@@ -1009,6 +1009,19 @@ textarea {
 }
 
 .tag-egress-local,
+.tag-recommended {
+  margin-left: var(--space-2);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: transparent;
+  font-weight: 500;
+}
+
+.cloud-card-title .tag-recommended {
+  margin-left: 0;
+  justify-self: start;
+}
+
 .tag-check-ok {
   background: var(--pass-soft);
   color: var(--pass);

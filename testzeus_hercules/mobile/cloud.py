@@ -1,5 +1,7 @@
 """Device cloud REST calls around a session: upload the app before it, report pass or fail after it.
 
+* Hearth: ``POST <farm>/api/apps`` with the file as the raw body and its name in ``x-filename`` (an ``.apk``, ``.zip`` or
+  ``.app.zip``) answers ``{"ref": "hearth:app:<sha256>", ...}``; a Hearth session needs no status call.
 * BrowserStack App Automate: ``POST <api>/upload`` (multipart ``file``) answers ``{"app_url": "bs://..."}``;
   ``PUT <api>/sessions/<id>.json`` with ``{"status": "passed"|"failed"}``.
 * Sauce Labs: ``POST <api>/v1/storage/upload`` (multipart ``payload``) answers ``{"item": {"id": ...}}``, used as
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import zipfile
 from pathlib import Path
 
@@ -57,6 +60,8 @@ async def upload_file(app_file: Path, provider: str, api_url: str, auth: tuple[s
     name, data = _payload(app_file)
     api = api_url.rstrip("/")
     form: dict[str, str] | None = None
+    if provider == "hearth":
+        return await _upload_hearth(name, data, api, auth, client_factory)
     if provider == "browserstack":
         url, files = f"{api}/upload", {"file": (name, data)}
     elif provider == "saucelabs":
@@ -87,6 +92,34 @@ async def upload_file(app_file: Path, provider: str, api_url: str, auth: tuple[s
     if provider == "testmu" and isinstance(reference, str) and reference.startswith("lt://"):
         return reference
     raise CloudError(f"{provider} did not say where the uploaded app is")
+
+
+_HEARTH_APP_NAME = re.compile(r"[A-Za-z0-9 ._-]{1,200}")
+
+
+async def _upload_hearth(name: str, data: bytes, api: str, auth: tuple[str, str], client_factory: ClientFactory) -> str:
+    if not name.lower().endswith((".apk", ".zip")):
+        raise CloudError("Hearth takes an .apk, a .zip, or an iOS simulator build as .app.zip; an .ipa or .aab runs on a real device cloud, not on Hearth's simulators and emulators")
+    if not _HEARTH_APP_NAME.fullmatch(name):
+        raise CloudError("Hearth app names use letters, digits, spaces, dots, dashes and underscores: rename the app file")
+    async with client_factory(
+        timeout=_UPLOAD_TIMEOUT_S, follow_redirects=False, headers={"Authorization": f"Bearer {auth[1]}", "x-filename": name, "Content-Type": "application/octet-stream"}
+    ) as client:
+        try:
+            response = await client.post(f"{api}/api/apps", content=data)
+        except httpx.HTTPError as exc:
+            raise CloudError(f"the app could not be uploaded to hearth ({type(exc).__name__})") from None
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if response.status_code >= 300 or not isinstance(body, dict):
+        reason = "the key was refused (HTTP 401)" if response.status_code == 401 else error_text(response, body)
+        raise CloudError(f"the app could not be uploaded to hearth: {reason}")
+    reference = body.get("ref")
+    if isinstance(reference, str) and reference.startswith("hearth:app:"):
+        return reference
+    raise CloudError("hearth did not say where the uploaded app is")
 
 
 async def report_status(target: DeviceTarget, session_id: str, passed: bool, client_factory: ClientFactory = httpx.AsyncClient) -> None:

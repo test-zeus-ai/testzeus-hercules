@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Hearth, the free self-hosted farm, is a built-in cloud**: [Hearth](https://testzeus.com/hearth) is
+  TestZeus's open-source farm for your own Kubernetes cluster (Playwright browsers, Selenium,
+  iOS simulators and Android emulators, with live view and video). It is the first cloud and the
+  recommended one. Connect it with `hercules cloud connect hearth --url https://FARM` (the key on
+  standard input) or on the Integrations screen, or set `HEARTH_URL`, `HEARTH_KEY` and the optional
+  `HEARTH_POOL`. Web runs connect to the farm's Playwright endpoint, native app runs use its Appium hub
+  (`"cloud": "hearth"`, apps uploaded to the farm as `hearth:app:<sha256>`), and `hercules cloud check`
+  warns when no pool of the farm runs this Hercules's Playwright version. Each session is named
+  after the case, and a cloud run links to its page on the farm (live view, video). A farm on this machine may be
+  used under the `local` egress policy. New guide: [Run your tests on Hearth](docs/guide/hearth.md),
+  with links to the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth).
+
 ## 2.0.2 (2026-11-30)
 
 - **`hercules mcp` runs on MCP SDK 2.x**: the server was ported to the SDK's new handler API

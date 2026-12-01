@@ -151,7 +151,7 @@ _CASE_FORMAT = """\
   the project; secrets are `{"secret": "ENV_NAME"}`, never values.
 - A native app case replaces `base_url` with `environment.mobile`, for example
   `{"platform": "android", "package": "com.android.settings", "activity": ".Settings"}` or an app file
-  (`"app": "apps/demo.apk"`); add `"cloud": "browserstack"` (or `saucelabs`, `testmu`) with `device` to run it on a
+  (`"app": "apps/demo.apk"`); add `"cloud": "hearth"` (or `browserstack`, `saucelabs`, `testmu`) with `device` to run it on a
   device cloud. It needs an Appium server, or a connected cloud.
 - `hercules_run` also accepts a plain-language `description`, one step per line. It becomes a draft that waits for
   `hercules_approve`; prefer writing the case yourself so it is saved in the repository.
@@ -182,7 +182,7 @@ _EXTRAS = """\
 - Keep a passed run as a test: call `hercules_export_code` with the `run_id` and `format` (`playwright-ts`,
   `playwright-py`, or `appium-py` for a native app run). Write the file where this repository keeps its tests, in
   its conventions, resolve the `notes` it lists, and run it with the repository's test command.
-- Device clouds: a passed run can run on BrowserStack, Sauce Labs or TestMu AI with
+- Device clouds: a passed run can run on Hearth (the free self-hosted farm), BrowserStack, Sauce Labs or TestMu AI with
   `hercules cloud run <run_id> --cloud <cloud>` once the user has connected the cloud (`hercules cloud list` shows
   which are). Never ask for or handle the cloud's access key yourself.
 """

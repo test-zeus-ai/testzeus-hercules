@@ -573,7 +573,7 @@ export interface SecuritySection {
 
 // Test clouds (`/api/clouds`, `/api/runs/{id}/cloud-runs`, `/api/cloud-runs/{id}`).
 
-export type CloudId = "browserstack" | "saucelabs" | "testmu";
+export type CloudId = "hearth" | "browserstack" | "saucelabs" | "testmu";
 
 export interface Cloud {
   id: CloudId;
@@ -603,6 +603,13 @@ export interface Cloud {
   signup_url: string;
   ci_runner: string;
   ci_config: string;
+  /** A farm you run yourself (Hearth): its "user name" is the farm's URL and its "access key" the team's key. */
+  self_hosted: boolean;
+  /** A farm on this machine may be used even when the egress policy is local: nothing leaves it. */
+  local_policy_ok: boolean;
+  /** What the "user name" is called ("user name", "farm URL") and the "access key" ("access key", "key"). */
+  identity_label: string;
+  secret_label: string;
 }
 
 export interface CloudsReport {

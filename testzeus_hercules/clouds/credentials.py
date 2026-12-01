@@ -1,5 +1,10 @@
 """Device cloud credentials: the environment first, else ``<hercules home>/clouds.env``.
 
+Hearth, TestZeus's free self-hosted farm, is the exception in name only: its "user name" is the farm's URL
+(``HEARTH_URL``), its "access key" the team's key (``HEARTH_KEY``) and its optional region is a pool name
+(``HEARTH_POOL``, any pool the farm has). The URL is checked on its way in (http or https, a host, no user name,
+password, query or fragment) and kept without a trailing slash.
+
 Each cloud's user name and access key live in the environment variables named in ``mobile.<cloud>``
 (``BROWSERSTACK_USERNAME``/``BROWSERSTACK_ACCESS_KEY``, ``SAUCE_USERNAME``/``SAUCE_ACCESS_KEY`` and
 ``LT_USERNAME``/``LT_ACCESS_KEY`` by default). When the environment does not hold them, the private file
@@ -13,6 +18,7 @@ of the environment mapping handed to a run, never to the process environment; no
 from __future__ import annotations
 
 import re
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,9 +36,12 @@ TESTMU_REGION_ENV = "LT_REGION"
 TESTMU_REGIONS = ("us", "eu", "ap")
 DEFAULT_TESTMU_REGION = "us"
 # The clouds with a region: the variable that names it (in the environment or clouds.env), its choices and default.
-REGION_ENV: dict[CloudId, str] = {"saucelabs": SAUCE_REGION_ENV, "testmu": TESTMU_REGION_ENV}
+HEARTH_POOL_ENV = "HEARTH_POOL"
+REGION_ENV: dict[CloudId, str] = {"hearth": HEARTH_POOL_ENV, "saucelabs": SAUCE_REGION_ENV, "testmu": TESTMU_REGION_ENV}
 REGIONS: dict[CloudId, tuple[str, ...]] = {"saucelabs": SAUCELABS_REGIONS, "testmu": TESTMU_REGIONS}
 DEFAULT_REGION: dict[CloudId, str] = {"saucelabs": DEFAULT_SAUCE_REGION, "testmu": DEFAULT_TESTMU_REGION}
+# A Hearth pool is a Kubernetes resource name.
+_POOL = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?")
 _MAX_FILE_BYTES = 16_384
 _MAX_VALUE = 512
 
@@ -79,6 +88,50 @@ def placeholder_problem(credentials: CloudCredentials) -> str | None:
     return f"the user name {username!r} looks like a placeholder; connect again with the user name from the cloud's account page"
 
 
+def farm_url(value: str) -> str:
+    """A Hearth farm's URL as it is kept: ``http(s)://host[:port][/path]`` without a trailing slash. :class:`CredentialError`
+    for anything else (the message never quotes a user name or password that was in it)."""
+    text = value.strip()
+    try:
+        parts = urllib.parse.urlsplit(text)
+        parts.port  # noqa: B018 - reading it raises for a bad port
+    except ValueError:
+        raise CredentialError("the farm URL is not a valid address; use http://host:port or https://host") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise CredentialError("the farm URL must start with http:// or https:// and name a host")
+    if parts.username is not None or parts.password is not None:
+        raise CredentialError("the farm URL must not hold a user name or password: the key is saved separately")
+    if parts.query or parts.fragment:
+        raise CredentialError("the farm URL must be the farm's address only, without a query or fragment")
+    return text.rstrip("/")
+
+
+def is_farm(cloud: CloudId) -> bool:
+    return cloud_info(cloud).self_hosted
+
+
+def farm_http_url(credentials: CloudCredentials) -> str:
+    """The farm's address of a Hearth credentials value (its "user name")."""
+    return (credentials.username or "").rstrip("/")
+
+
+def farm_ws_url(credentials: CloudCredentials) -> str:
+    """The farm's address with ``ws``/``wss`` in place of ``http``/``https``."""
+    base = farm_http_url(credentials)
+    return "ws" + base[len("http") :]
+
+
+def client_options(credentials: CloudCredentials) -> dict[str, object]:
+    """The httpx client options that authenticate to the cloud's REST API: HTTP Basic for the clouds, a bearer header for
+    a Hearth farm (its URL is the "user name", never sent as one)."""
+    if credentials.cloud == "hearth":
+        from testzeus_hercules.llm.providers import is_local_url
+
+        # A farm on this machine is never reached through an environment proxy.
+        return {"headers": {"Authorization": f"Bearer {credentials.access_key or ''}"}, "trust_env": not is_local_url(farm_http_url(credentials))}
+    return {"auth": credentials.auth}
+
+
 def clouds_file(home: Path) -> Path:
     return home / CLOUDS_FILENAME
 
@@ -99,7 +152,8 @@ def _region(cloud: CloudId, config: DeviceCloudSettings, env: Mapping[str, str],
     for value, source in ((env.get(name, ""), "env"), (stored.get(name, ""), "file"), (config.region or "", "config")):
         if value.strip():
             return value.strip().lower(), source  # type: ignore[return-value]
-    return DEFAULT_REGION[cloud], "default"
+    default = DEFAULT_REGION.get(cloud)
+    return (default, "default") if default else (None, None)
 
 
 _REGION_WHERE = f"choose it on the Integrations screen, with hercules cloud connect saucelabs --region, in {SAUCE_REGION_ENV}, or in mobile.saucelabs.region"
@@ -160,10 +214,15 @@ def _write(home: Path, values: Mapping[str, str]) -> Path:
 
 
 def _checked_region(cloud: CloudId, region: str) -> str:
+    cleaned = region.strip().lower()
+    if cloud == "hearth":
+        if not _POOL.fullmatch(cleaned):
+            raise CredentialError("a Hearth pool name uses lowercase letters, digits, dots and dashes")
+        return cleaned
     choices = REGIONS.get(cloud)
     if choices is None:
-        raise CredentialError("only Sauce Labs and TestMu AI have a region")
-    cleaned = region.strip().lower()
+        raise CredentialError("only Sauce Labs and TestMu AI have a region (a Hearth farm has a pool)")
+    cleaned = cleaned
     if cleaned not in choices:
         raise CredentialError(f"the {cloud_info(cloud).name} region must be one of {', '.join(choices)}")
     return cleaned
@@ -183,7 +242,9 @@ def save_credentials(cloud: CloudId, settings: Settings, username: str, access_k
 
     config = cloud_settings(settings, cloud)
     checked = _checked_region(cloud, region) if region is not None else None
-    cleaned = {config.username_env: _clean(username, "user name"), config.access_key_env: _clean(access_key, "access key")}
+    identity = cloud_info(cloud)
+    user = farm_url(_clean(username, identity.identity_label)) if identity.self_hosted else _clean(username, identity.identity_label)
+    cleaned = {config.username_env: user, config.access_key_env: _clean(access_key, identity.secret_label)}
     if checked is not None:
         cleaned[REGION_ENV[cloud]] = checked
     with EDIT_LOCK:
@@ -212,7 +273,9 @@ def remove_credentials(cloud: CloudId, settings: Settings) -> bool:
         removed = {name for name in (config.username_env, config.access_key_env) if name in values}
         if not removed:
             return False
-        remaining = {name: value for name, value in values.items() if name not in removed}
+        # A Hearth pool belongs to one farm: it goes with it (a Sauce Labs or TestMu AI region stays, it is the account's).
+        pool = REGION_ENV["hearth"] if cloud == "hearth" else None
+        remaining = {name: value for name, value in values.items() if name not in removed and name != pool}
         if remaining:
             _write(settings.home_dir, remaining)
         else:

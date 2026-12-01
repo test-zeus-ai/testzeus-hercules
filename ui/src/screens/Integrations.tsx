@@ -15,7 +15,7 @@ export function IntegrationsScreen() {
       <header className="page-head">
         <div>
           <h1 id="integrations-title">Integrations</h1>
-          <p className="page-sub">Connect a test cloud, then run any passed test on it from the run's page, or download it as a project for that cloud's CI.</p>
+          <p className="page-sub">Connect Hearth, the free farm you host yourself, or a paid test cloud, then run any passed test on it from the run's page, or download it as a project for CI.</p>
         </div>
       </header>
       {report.isError ? <p className="callout callout-fail">Could not read the clouds: {(report.error as Error).message}</p> : null}
@@ -34,7 +34,7 @@ export function IntegrationsScreen() {
             ))}
           </div>
           <p className="muted small cloud-footnote">
-            <Icon name="key" size={12} /> Keys are saved to <span className="mono" title={data.keys_file}>{shortPath(data.keys_file)}</span>, readable only by you; environment variables win over them. Access keys are never shown again or sent back to this page.
+            <Icon name="key" size={12} /> Keys are saved to <span className="mono" title={data.keys_file}>{shortPath(data.keys_file)}</span>, readable only by you; environment variables win over them. Keys are never shown again or sent back to this page.
           </p>
         </>
       ) : null}

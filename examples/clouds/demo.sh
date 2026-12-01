@@ -5,7 +5,8 @@
 #   examples/clouds/demo.sh testmu     # one cloud
 #
 # Needs: a configured model (hercules doctor), the cloud extra (pip install 'testzeus-hercules[cloud]'),
-# and at least one connected cloud (Integrations screen, or hercules cloud connect).
+# and at least one connected cloud (Integrations screen, or hercules cloud connect). Hearth, the free
+# self-hosted farm, is the easiest to try: hearth up local, then hercules cloud connect hearth --url http://localhost:8080.
 # The demo app is the public Swag Labs site, which cloud browsers can reach.
 set -euo pipefail
 

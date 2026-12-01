@@ -83,12 +83,12 @@ TestDataValue = Union[str, SecretRef]
 
 
 MobilePlatform = Literal["android", "ios"]
-CloudProvider = Literal["browserstack", "saucelabs", "testmu"]
+CloudProvider = Literal["hearth", "browserstack", "saucelabs", "testmu"]
 # Apps a file in the project may hold: Android packages, iOS simulator builds (a .app folder or a zip of one), iOS device builds.
 APP_SUFFIXES = (".apk", ".aab", ".app", ".ipa", ".zip")
-# An app already in a device cloud's storage: BrowserStack (bs://<id>), Sauce Labs (storage:<id>, storage:filename=<name>)
-# or TestMu AI, formerly LambdaTest (lt://<id>).
-CLOUD_APP_PATTERN = r"^(?:bs://[A-Za-z0-9_-]+|storage:(?:filename=)?[A-Za-z0-9._-]+|lt://[A-Za-z0-9_-]+)$"
+# An app already in a device cloud's storage: Hearth (hearth:app:<sha256>), BrowserStack (bs://<id>), Sauce Labs
+# (storage:<id>, storage:filename=<name>) or TestMu AI, formerly LambdaTest (lt://<id>).
+CLOUD_APP_PATTERN = r"^(?:hearth:app:[0-9a-f]{64}|bs://[A-Za-z0-9_-]+|storage:(?:filename=)?[A-Za-z0-9._-]+|lt://[A-Za-z0-9_-]+)$"
 _CLOUD_APP = re.compile(CLOUD_APP_PATTERN)
 # Capability names that look like credentials: device cloud credentials come from environment variables named in config.
 _CREDENTIAL_KEY = re.compile(r"(?:user(?:name)?|access[_-]?key|api[_-]?key|password|passwd|secret|token)$", re.IGNORECASE)
@@ -101,13 +101,13 @@ class MobileApp(_Model):
     """A native app to test on a device, through an Appium server: local (default) or a device cloud.
 
     The app is a file inside the project (``app``: an .apk, .aab, .app, .ipa or .zip), an app already in the device
-    cloud's storage (``bs://...``, ``storage:...``, ``lt://...``), or an app installed on the device (``package`` and ``activity`` on
+    cloud's storage (``hearth:app:...``, ``bs://...``, ``storage:...``, ``lt://...``), or an app installed on the device (``package`` and ``activity`` on
     Android, ``bundle_id`` on iOS). Device cloud credentials are never part of the case: they come from the environment
-    variables the project's config names (``mobile.browserstack`` / ``mobile.saucelabs`` / ``mobile.testmu``).
+    variables the project's config names (``mobile.hearth`` / ``mobile.browserstack`` / ``mobile.saucelabs`` / ``mobile.testmu``).
     """
 
     platform: MobilePlatform = Field(description="android (UiAutomator2) or ios (XCUITest)")
-    app: NonEmpty | None = Field(default=None, description="An app file inside the project (.apk, .aab, .app, .ipa, .zip), or a device cloud app id (bs://..., storage:..., lt://...)")
+    app: NonEmpty | None = Field(default=None, description="An app file inside the project (.apk, .aab, .app, .ipa, .zip), or a device cloud app id (hearth:app:..., bs://..., storage:..., lt://...)")
     package: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$")] | None = Field(
         default=None, description="Android: the installed app's package, e.g. com.android.settings"
     )
@@ -132,9 +132,9 @@ class MobileApp(_Model):
             return value
         path = value.replace("\\", "/")
         if "://" in path or path.startswith("/") or re.match(r"^[A-Za-z]:", path) or ".." in path.split("/"):
-            raise ValueError("app must be a path inside the project (relative, without '..') or a device cloud app id (bs://..., storage:..., lt://...)")
+            raise ValueError("app must be a path inside the project (relative, without '..') or a device cloud app id (hearth:app:..., bs://..., storage:..., lt://...)")
         if not path.rstrip("/").lower().endswith(APP_SUFFIXES):
-            raise ValueError(f"app must be an app file ({', '.join(APP_SUFFIXES)}) or a device cloud app id (bs://..., storage:..., lt://...)")
+            raise ValueError(f"app must be an app file ({', '.join(APP_SUFFIXES)}) or a device cloud app id (hearth:app:..., bs://..., storage:..., lt://...)")
         return value
 
     @field_validator("capabilities")
@@ -150,7 +150,7 @@ class MobileApp(_Model):
         found = sorted({key for key in keys(value) if _CREDENTIAL_KEY.search(key.split(":")[-1])})
         if found:
             raise ValueError(
-                f"capabilities may not hold credentials ({', '.join(found)}): name the environment variables that hold them in the project's config (mobile.browserstack / mobile.saucelabs / mobile.testmu)"
+                f"capabilities may not hold credentials ({', '.join(found)}): name the environment variables that hold them in the project's config (mobile.hearth / mobile.browserstack / mobile.saucelabs / mobile.testmu)"
             )
         own = sorted(_OWN_CAPABILITIES.intersection(value))
         if own:
@@ -168,7 +168,7 @@ class MobileApp(_Model):
         if self.app is None and self.package is None and self.bundle_id is None:
             raise ValueError("name the app: app (a file in the project or a device cloud app id), package (Android) or bundle_id (iOS)")
         if self.app is not None and _CLOUD_APP.match(self.app) and self.cloud is None:
-            raise ValueError("a device cloud app id (bs://..., storage:..., lt://...) needs cloud: browserstack, saucelabs or testmu")
+            raise ValueError("a device cloud app id (hearth:app:..., bs://..., storage:..., lt://...) needs cloud: hearth, browserstack, saucelabs or testmu")
         if self.cloud is not None and self.appium_url is not None:
             raise ValueError("cloud and appium_url do not go together: a device cloud has its own server (configure it in mobile.<provider>.hub_url)")
         if self.cloud is not None and self.app is None:

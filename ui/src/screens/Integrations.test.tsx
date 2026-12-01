@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudsReport } from "../lib/types";
-import { cloud, cloudDevices, cloudsReport } from "../test/cloudFixtures";
+import { cloud, cloudDevices, cloudsReport, hearthCloud } from "../test/cloudFixtures";
 import { IntegrationsScreen } from "./Integrations";
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -70,6 +70,50 @@ describe("IntegrationsScreen", () => {
     expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ username: "carol", access_key: "s3cret-key" });
     expect(key.value).toBe("");
     expect(document.body.textContent).not.toContain("s3cret-key");
+  });
+
+  it("offers Hearth first as the free self-hosted choice and connects it with a URL, a key and a pool", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/clouds/hearth" && init?.method === "PUT") {
+        return respond({ ...hearthCloud({ connected: true, source: "file", username: "http://localhost:8080" }), check: { ok: true, message: "connected to Hearth at http://localhost:8080 as team default" }, note: null });
+      }
+      if (url === "/api/clouds") return respond(report);
+      return respond({ error: "not found" }, 404);
+    });
+    report = cloudsReport({ clouds: [hearthCloud(), ...cloudsReport().clouds] });
+    renderScreen();
+    const headings = (await screen.findAllByRole("heading", { level: 2 })).map((heading) => heading.textContent);
+    expect(headings[0]).toBe("Hearth");
+    const hearth = await card("Hearth");
+    expect(hearth.getByText(/Recommended · free, self-hosted/)).toBeTruthy();
+    expect(hearth.getByRole("link", { name: /open the hearth farm/i })).toBeTruthy();
+    expect(hearth.getByRole("link", { name: /install hearth/i })).toBeTruthy();
+    expect(hearth.queryByText(/sign up/i)).toBeNull();
+    const key = hearth.getByLabelText(/^Key/) as HTMLInputElement;
+    expect(key.type).toBe("password");
+    fireEvent.click(hearth.getByRole("button", { name: "Connect Hearth" }));
+    expect(hearth.getByText("Enter the farm's address.")).toBeTruthy();
+    fireEvent.change(hearth.getByLabelText(/Farm URL/), { target: { value: "hearth.example.com" } });
+    fireEvent.change(key, { target: { value: "hth_s3cret" } });
+    fireEvent.click(hearth.getByRole("button", { name: "Connect Hearth" }));
+    expect(hearth.getByText("Start with http:// or https://.")).toBeTruthy();
+    fireEvent.change(hearth.getByLabelText(/Farm URL/), { target: { value: " http://localhost:8080 " } });
+    fireEvent.change(hearth.getByLabelText(/Pool/), { target: { value: "chromium" } });
+    fireEvent.click(hearth.getByRole("button", { name: "Connect Hearth" }));
+    await waitFor(() => expect(hearth.getByRole("status").textContent).toMatch(/Saved\. connected to Hearth at http:\/\/localhost:8080/));
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PUT");
+    expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ username: "http://localhost:8080", access_key: "hth_s3cret", region: "chromium" });
+    expect(key.value).toBe("");
+    expect(document.body.textContent).not.toContain("hth_s3cret");
+  });
+
+  it("says a connected farm by its address and its pool", async () => {
+    report = cloudsReport({ clouds: [hearthCloud({ connected: true, source: "file", username: "https://hearth.example.com", region: "gpu", region_source: "file" })] });
+    renderScreen();
+    const hearth = await card("Hearth");
+    expect(hearth.getByText("Connected to https://hearth.example.com")).toBeTruthy();
+    expect(hearth.getByText("Pool gpu")).toBeTruthy();
+    expect(hearth.getByRole("link", { name: /open the hearth farm/i }).getAttribute("href")).toBe("https://testzeus.com/hearth");
   });
 
   it("shows why connecting failed and keeps nothing secret in the page", async () => {

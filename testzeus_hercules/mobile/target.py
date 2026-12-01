@@ -11,7 +11,8 @@
   Integrations screen; see :mod:`testzeus_hercules.clouds.credentials`), never from the case.
 
 :func:`capabilities` builds the W3C ``alwaysMatch`` capabilities: ``appium:``-prefixed for a local server and
-Sauce Labs, ``bstack:options`` for BrowserStack, ``lt:options`` for TestMu AI (formerly LambdaTest).
+Sauce Labs and Hearth (the free self-hosted farm, with ``hearth:options`` for a pool), ``bstack:options`` for
+BrowserStack, ``lt:options`` for TestMu AI (formerly LambdaTest).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from testzeus_hercules.cases.models import CLOUD_APP_PATTERN, MobileApp
 from testzeus_hercules.clouds.credentials import (
     DEFAULT_SAUCE_REGION,
     SAUCELABS_REGIONS,
+    farm_http_url,
     find_credentials,
 )
 from testzeus_hercules.kernel.settings import DeviceCloudSettings, Settings
@@ -38,6 +40,8 @@ BROWSERSTACK_API = "https://api-cloud.browserstack.com/app-automate"
 # TestMu AI (formerly LambdaTest) real devices: the Appium hub and the app upload API (hosts are still lambdatest.com).
 TESTMU_HUB = "https://mobile-hub.lambdatest.com/wd/hub"
 TESTMU_API = "https://manual-api.lambdatest.com"
+# Hearth ignores the user name of HTTP basic auth; the key is the password.
+HEARTH_BASIC_USER = "hearth"
 _CLOUD_APP = re.compile(CLOUD_APP_PATTERN)
 
 
@@ -82,10 +86,12 @@ def resolve_target(app: MobileApp, settings: Settings, env: Mapping[str, str], p
                 "egress.local_hosts, or allow remote endpoints with egress.policy: hybrid-text (or hybrid)"
             )
         return DeviceTarget(app=app, hub_url=hub, provider="local", is_local=local, app_file=app_file)
-    if policy == "local":
-        raise TargetError(f"egress policy 'local' forbids the device cloud {app.cloud}: it is a remote service. Allow it with egress.policy: hybrid-text (or hybrid), or use a local Appium server")
     cloud: DeviceCloudSettings = getattr(settings.mobile, app.cloud)
     found = find_credentials(app.cloud, settings, env)
+    # A Hearth farm on this machine (or in egress.local_hosts) is not a remote service: nothing leaves it.
+    own_farm = app.cloud == "hearth" and found.found and is_local_url(farm_http_url(found), local_hosts)
+    if policy == "local" and not own_farm:
+        raise TargetError(f"egress policy 'local' forbids the device cloud {app.cloud}: it is a remote service. Allow it with egress.policy: hybrid-text (or hybrid), or use a local Appium server")
     if found.auth is None:
         missing = [name for name, value in ((cloud.username_env, env.get(cloud.username_env, "").strip()), (cloud.access_key_env, env.get(cloud.access_key_env, "").strip())) if not value]
         problem = f" ({found.problem})" if found.problem else ""
@@ -93,13 +99,15 @@ def resolve_target(app: MobileApp, settings: Settings, env: Mapping[str, str], p
             f"the {app.cloud} credentials are missing: set the environment variable(s) {', '.join(missing or (cloud.username_env, cloud.access_key_env))} "
             f"(named in mobile.{app.cloud} of the project's config), or save them from the UI's Integrations screen (kept in {settings.home_dir / 'clouds.env'}){problem}"
         )
-    hub, api, region = cloud_endpoints(app.cloud, settings, found.region)
+    farm = farm_http_url(found) if app.cloud == "hearth" else None
+    hub, api, region = cloud_endpoints(app.cloud, settings, found.region, farm=farm)
     return DeviceTarget(
         app=app,
         hub_url=hub,
         provider=app.cloud,
         is_local=is_local_url(hub, local_hosts),
-        auth=found.auth,
+        # A Hearth farm takes the key as the password of HTTP basic auth; its user name is ignored.
+        auth=(HEARTH_BASIC_USER, found.access_key or "") if app.cloud == "hearth" else found.auth,
         api_url=api,
         app_file=app_file,
         region=region,
@@ -107,12 +115,18 @@ def resolve_target(app: MobileApp, settings: Settings, env: Mapping[str, str], p
     )
 
 
-def cloud_endpoints(provider: str, settings: Settings, region: str | None = None) -> tuple[str, str, str | None]:
+def cloud_endpoints(provider: str, settings: Settings, region: str | None = None, *, farm: str | None = None) -> tuple[str, str, str | None]:
     """The device cloud's Appium hub, REST API (app upload, session status) and region: the configured ones
+    (a Hearth farm's: ``<farm>/wd/hub`` and ``<farm>``, the pool as its "region"; ``farm`` is its address)
     (``mobile.<provider>.hub_url`` / ``api_url``; the Sauce Labs ``region`` found with the credentials, else
     ``mobile.saucelabs.region``), else the cloud's defaults. :class:`TargetError` for an unknown Sauce Labs region (it
     becomes part of host names that receive the credentials)."""
     cloud: DeviceCloudSettings = getattr(settings.mobile, provider)
+    if provider == "hearth":
+        if not farm and not (cloud.hub_url and cloud.api_url):
+            raise TargetError("Hearth needs the farm's address: set HEARTH_URL (or connect it on the Integrations screen)")
+        base = (farm or "").rstrip("/")
+        return (cloud.hub_url or f"{base}/wd/hub").rstrip("/"), (cloud.api_url or base).rstrip("/"), region
     if provider == "browserstack":
         return (cloud.hub_url or BROWSERSTACK_HUB).rstrip("/"), (cloud.api_url or BROWSERSTACK_API).rstrip("/"), None
     if provider == "testmu":
@@ -199,6 +213,9 @@ def capabilities(target: DeviceTarget, *, app_ref: str | None = None, run_name: 
             caps["appium:platformVersion"] = app.platform_version
         if target.provider == "saucelabs":
             caps["sauce:options"] = {"name": run_name or "hercules", "build": "hercules"}
+        if target.provider == "hearth":
+            # The farm lists the session under this name; the pool is the user's choice, when they made one.
+            caps["hearth:options"] = {"name": run_name or "hercules", **({"pool": target.region} if target.region else {})}
     for key, value in app.capabilities.items():
         if isinstance(value, dict) and isinstance(caps.get(key), dict):
             caps[key] = {**caps[key], **value}
