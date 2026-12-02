@@ -9,7 +9,7 @@
 [![PyPI](https://img.shields.io/pypi/v/testzeus-hercules.svg)](https://pypi.org/project/testzeus-hercules/)
 [![Python versions](https://img.shields.io/pypi/pyversions/testzeus-hercules.svg)](https://pypi.org/project/testzeus-hercules/)
 [![PyPI Total Downloads](https://static.pepy.tech/badge/testzeus-hercules)](https://pepy.tech/projects/testzeus-hercules)
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![YouTube playlist](https://img.shields.io/badge/YouTube-learning%20playlist-red?logo=youtube)](https://www.youtube.com/playlist?list=PLLWMTprCe0jo)
 
 Hercules is an open-source QA engine by [TestZeus](https://testzeus.com). You write test steps in plain
@@ -587,6 +587,6 @@ or [see plans and pricing](https://testzeus.com/pricing?utm_source=hercules&utm_
 
 ## License
 
-Hercules is licensed under the GNU Affero General Public License v3.0. See
+Hercules is licensed under the Apache License, Version 2.0. See
 [LICENSE](LICENSE). Bundled third-party code is listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

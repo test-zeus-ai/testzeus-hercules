@@ -3,7 +3,7 @@
 Contributions of every size are welcome: bug reports, docs fixes, test cases that break
 Hercules, and code. Open an issue first for larger changes so we can agree on the
 approach. By contributing you agree that your work is licensed under the
-[AGPL-3.0](LICENSE).
+[Apache License 2.0](LICENSE).
 
 Read [Architecture](docs/guide/architecture.md) before you change the engine.
 

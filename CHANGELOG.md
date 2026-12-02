@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
+  Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
+  Releases made before this change stay under the licence they shipped with.
+
 ## 2.0.3 (2026-12-01)
 
 - **Hearth, the free self-hosted farm, is a built-in cloud**: [Hearth](https://testzeus.com/hearth) is
