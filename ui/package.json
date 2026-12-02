@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.0.0",
   "description": "Local tester UI for the Hercules daemon (built into testzeus_hercules/ui/static)",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

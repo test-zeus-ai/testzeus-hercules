@@ -5,7 +5,7 @@ description = "An open-source QA engine by TestZeus: plain-language end-to-end t
 authors = [{ name = "Shriyansh Agnihotri", email = "shriyansh@testzeus.com" }]
 requires-python = ">=3.13,<3.16"
 readme = "README.md"
-license = "AGPL-3.0-only"
+license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "testzeus_hercules/quality/vendor/axe/LICENSE*"]
 keywords = [
     "end-to-end testing",
