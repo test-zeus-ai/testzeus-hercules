@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A failure category for a case that does not match the app**: a run whose case asks for a field,
+  page or behaviour the app does not have is now classified `case_mismatch`, not `test_fragility`
+  (MANUAL_TESTING_FINDINGS #8). `test_fragility` now means an unstable test: an ambiguous or changed
+  label, an unclear step, or timing. The category is still the model's pick; reports, JUnit and the
+  run-result schema carry the new value.
+
 - **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
   Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
   Releases made before this change stay under the licence they shipped with.

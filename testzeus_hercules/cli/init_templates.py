@@ -164,6 +164,7 @@ _TRIAGE = """\
 |---|---|---|
 | `product_bug` | The app did not do what the step expects | Fix the product code, then re-run |
 | `contract_violation` | An API or page broke a stated rule | Fix the code that broke it |
+| `case_mismatch` | The case asks for a field, page or behaviour the app does not have | Fix the case, or raise the gap as a requirement; do not change the app to fit the case |
 | `test_fragility` | The case names a label or path that is ambiguous or changed on purpose | Fix the case: quote the current visible label |
 | `test_data` | The data the case relies on is missing or wrong | Fix `test_data`, the seed, or the environment |
 | `environment` | The app, the browser or the model server was not reachable | Check the base URL and `hercules_check_env`; do not change code |
