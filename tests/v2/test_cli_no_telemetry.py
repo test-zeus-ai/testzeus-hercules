@@ -1,5 +1,6 @@
 """The global --no-telemetry flag."""
 
+import argparse
 import io
 import os
 from pathlib import Path
@@ -19,6 +20,32 @@ def test_flag_is_accepted_before_or_after_the_command(argv: list[str]) -> None:
     args = cli_main.build_parser().parse_args(argv)
 
     assert args.no_telemetry is True
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["cloud", "check", "saucelabs", "--no-telemetry"],
+        ["cloud", "--no-telemetry", "list"],
+        ["explore", "sessions", "--no-telemetry"],
+        ["import", "openapi", "spec.yaml", "--no-telemetry"],
+    ],
+)
+def test_flag_is_accepted_after_a_commands_action(argv: list[str]) -> None:
+    args = cli_main.build_parser().parse_args(argv)
+
+    assert args.no_telemetry is True
+
+
+def test_every_action_of_every_command_accepts_the_flag() -> None:
+    def walk(parser: argparse.ArgumentParser, path: list[str]) -> None:
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, child in action.choices.items():
+                    assert any("--no-telemetry" in option.option_strings for option in child._actions), " ".join([*path, name])
+                    walk(child, [*path, name])
+
+    walk(cli_main.build_parser(), ["hercules"])
 
 
 def test_flag_defaults_to_off() -> None:
