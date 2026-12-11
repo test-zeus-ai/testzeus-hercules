@@ -3,6 +3,8 @@
 import asyncio
 from pathlib import Path
 
+import httpx
+
 from testzeus_hercules.kernel.settings import LLMSettings
 from testzeus_hercules.llm.aliases import GEMMA_4_26B_A4B, GEMMA_4_E4B
 from testzeus_hercules.llm.capabilities import Capabilities, CapabilityCache
@@ -157,6 +159,34 @@ def test_server_without_tool_calling_fails() -> None:
     tools = _check(report, "tool_calling")
     assert tools.status == "fail"
     assert report.capabilities is not None and report.capabilities.supports_tools is False
+
+
+def test_account_refusal_shows_the_servers_message_not_an_upgrade_hint() -> None:
+    message = "Add usage credits or subscribe to use cloud models: https://ollama.com/plans"
+    report = _probe(FakeServer(kind="ollama", responder=lambda body: httpx.Response(402, json={"error": message})))
+
+    tools = _check(report, "tool_calling")
+    assert tools.status == "fail"
+    assert "HTTP 402" in tools.detail and "Add usage credits" in tools.detail
+    assert "upgrade Ollama" not in (tools.fix or "")
+    assert "credits" in (tools.fix or "")
+
+
+def test_openai_shaped_refusal_message_is_read_and_clipped() -> None:
+    long = "Invalid API key. " * 40
+    report = _probe(FakeServer(kind="ollama", responder=lambda body: httpx.Response(401, json={"error": {"message": long, "type": "invalid_request_error"}})))
+
+    detail = _check(report, "tool_calling").detail
+    assert "HTTP 401: Invalid API key." in detail
+    assert len(detail) < 300
+
+
+def test_feature_rejection_keeps_the_provider_hint() -> None:
+    report = _probe(FakeServer(kind="ollama", responder=lambda body: httpx.Response(400, json={"error": "registry.ollama.ai/library/old does not support tools"})))
+
+    tools = _check(report, "tool_calling")
+    assert "does not support tools" in tools.detail
+    assert "upgrade Ollama" in (tools.fix or "")
 
 
 def test_unreachable_server_fails_and_skips_everything_else() -> None:
