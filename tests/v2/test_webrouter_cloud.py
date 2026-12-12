@@ -10,8 +10,10 @@ import asyncio
 import io
 import os
 import signal
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from pathlib import Path
@@ -555,9 +557,18 @@ def pytest_sessionfinish(session):
 """
 
 
-def _local_project(tmp_path: Path, test_code: str) -> tuple[Path, dict[str, str], Path, Path]:
-    project, temp, marks = tmp_path / "project", tmp_path / "tmp", tmp_path / "marks"
-    for folder in (project / "tests", temp, marks, tmp_path / "home"):
+@pytest.fixture
+def short_temp() -> Any:
+    # Chromium puts its singleton socket under TMPDIR, and a Unix socket path holds about 107 bytes: under pytest's
+    # long tmp_path the browser aborts on Linux before DevTools listens. So the browser gets a short TMPDIR of its own.
+    temp = Path(tempfile.mkdtemp(prefix="wr-", dir="/tmp"))
+    yield temp
+    shutil.rmtree(temp, ignore_errors=True)
+
+
+def _local_project(tmp_path: Path, temp: Path, test_code: str) -> tuple[Path, dict[str, str], Path, Path]:
+    project, marks = tmp_path / "project", tmp_path / "marks"
+    for folder in (project / "tests", marks, tmp_path / "home"):
         folder.mkdir(parents=True)
     (project / "conftest.py").write_text(connect_conftest("webrouter", WebOptions(), NAMES, "hercules-e2e"), encoding="utf-8")
     (project / "tests" / "test_e2e.py").write_text(test_code, encoding="utf-8")
@@ -588,8 +599,8 @@ def _assert_released(temp: Path, marks: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and process listing")
-def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path) -> None:
-    project, env, temp, marks = _local_project(tmp_path, PASSING_THEN_FAILING)
+def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path, short_temp: Path) -> None:
+    project, env, temp, marks = _local_project(tmp_path, short_temp, PASSING_THEN_FAILING)
 
     finished = subprocess.run(_command(), cwd=project, env=env, capture_output=True, text=True, timeout=180)
 
@@ -600,8 +611,8 @@ def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and process listing")
-def test_a_stopped_test_releases_its_webrouter_session(tmp_path: Path) -> None:
-    project, env, temp, marks = _local_project(tmp_path, STOPPED_MID_TEST)
+def test_a_stopped_test_releases_its_webrouter_session(tmp_path: Path, short_temp: Path) -> None:
+    project, env, temp, marks = _local_project(tmp_path, short_temp, STOPPED_MID_TEST)
     process = subprocess.Popen(_command(), cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         deadline = time.monotonic() + 120

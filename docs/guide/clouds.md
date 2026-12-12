@@ -127,10 +127,9 @@ What to expect:
 - **No launch options.** WebRouter opens the browser itself, so a run that used a proxy, Chromium
   switches (`args`) or other launch options in its browser options is refused rather than run
   without them.
-- **The `local` backend keeps Chromium's sandbox on.** On Ubuntu 24.04 and later, AppArmor stops
-  the sandbox from starting unless `kernel.apparmor_restrict_unprivileged_userns` is `0` (or the
-  browser has an AppArmor profile), and the session fails with "did not start listening for
-  DevTools".
+- **Keep `TMPDIR` short for `local` on Linux.** Chromium puts a socket under `TMPDIR`, and with a
+  long `TMPDIR` it exits before the session opens ("did not start listening for DevTools").
+  `/tmp` is fine.
 - **`--os` does not apply.** The `local` backend runs this machine's Chromium, so the run records
   this machine's OS; a cloud backend picks its own, so none is recorded.
 - **Session links depend on the backend.** Hercules shows a session link only when the backend
