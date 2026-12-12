@@ -37,8 +37,15 @@ jobs:
           python-version: "3.13"
       - name: Every locked package, with hashes
         run: uv export --locked --all-extras --all-groups --no-emit-project -o requirements.txt
+      # Ignored until a fixed release exists (every orjson through 3.13.0 is affected), tracked in #237:
+      # orjson is only a transitive dependency (langsmith, langgraph-sdk), which Hercules never calls itself.
+      # Remove these flags once the lock has a fixed orjson.
       - name: pip-audit
-        run: uvx --from 'pip-audit>=2.9,<3' pip-audit -r requirements.txt --require-hashes --disable-pip --progress-spinner off
+        run: >-
+          uvx --from 'pip-audit>=2.9,<3' pip-audit -r requirements.txt --require-hashes --disable-pip --progress-spinner off
+          --ignore-vuln PYSEC-2026-4403
+          --ignore-vuln PYSEC-2026-4405
+          --ignore-vuln PYSEC-2026-4406
 
   ui:
     runs-on: ubuntu-latest

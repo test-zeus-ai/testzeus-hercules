@@ -189,6 +189,33 @@ def test_feature_rejection_keeps_the_provider_hint() -> None:
     assert "upgrade Ollama" in (tools.fix or "")
 
 
+def test_a_refusal_that_echoes_the_api_key_does_not_print_it() -> None:
+    echoed = "Invalid API key: hercules-local. Check your key at https://example.invalid/keys"
+    report = _probe(FakeServer(kind="ollama", responder=lambda body: httpx.Response(401, json={"error": {"message": echoed}})))
+
+    detail = _check(report, "tool_calling").detail
+    assert "hercules-local" not in detail
+    assert "HTTP 401: Invalid API key:" in detail
+
+
+def test_a_refusal_that_echoes_a_gateway_header_does_not_print_it() -> None:
+    from dataclasses import replace
+
+    from testzeus_hercules.llm.feature_probes import ChatProbe
+
+    secret = "gw-team-secret-0123456789"
+    endpoint = replace(_endpoint("ollama", "http://gateway.test/v1"), api_key="sk-live-abcdefghijklmnop", headers={"X-Gateway-Key": secret})
+    transport = httpx.MockTransport(lambda request: httpx.Response(403, text=f"forbidden: header X-Gateway-Key={secret} and key sk-live-abcdefghijklmnop not allowed"))
+
+    async def run() -> str:
+        async with httpx.AsyncClient(transport=transport) as client:
+            return (await ChatProbe(client, endpoint, "m", 5.0).send([{"role": "user", "content": "hi"}], max_tokens=1)).describe_error()
+
+    described = asyncio.run(run())
+    assert secret not in described and "sk-live-abcdefghijklmnop" not in described
+    assert described.startswith("HTTP 403: forbidden")
+
+
 def test_unreachable_server_fails_and_skips_everything_else() -> None:
     server = FakeServer(reachable=False)
 
