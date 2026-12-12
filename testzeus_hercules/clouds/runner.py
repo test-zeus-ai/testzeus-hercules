@@ -151,8 +151,11 @@ def forbidden_variables(settings: Settings) -> set[str]:
 
 
 def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> None:
-    """Stop the test and everything it started (its own process group on POSIX)."""
-    if process.returncode is not None:
+    """Stop the test and everything it started (its own process group on POSIX).
+
+    A kill reaches the whole group even after the test itself has ended, so a helper that ignored SIGTERM goes too.
+    """
+    if process.returncode is not None and not (kill and os.name == "posix"):
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         if os.name == "posix":
@@ -161,6 +164,16 @@ def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> No
             process.kill()
         else:
             process.terminate()
+
+
+def _web_os(cloud: CloudId, credentials: CloudCredentials, web: WebOptions) -> str | None:
+    """The operating system a web run's browser runs on, as far as Hercules knows it (None: the backend's choice)."""
+    if cloud_info(cloud).self_hosted:
+        return "linux"
+    if cloud == "webrouter":
+        # --os does not apply: the local backend runs this machine's Chromium, a cloud backend picks its own.
+        return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux") if credentials.username == "local" else None
+    return web.os
 
 
 def webrouter_missing() -> str | None:
@@ -285,7 +298,7 @@ class CloudRuns:
         if unset:
             raise CloudRunError(f"the exported test needs these environment variables, which the daemon does not have: {', '.join(unset)}; set them and restart the daemon")
         chosen = bundle.web or web
-        options = {"browser": chosen.browser, "os": "linux" if info.self_hosted else chosen.os} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
+        options = {"browser": chosen.browser, "os": _web_os(cloud, credentials, chosen)} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
         record = CloudRunRecord(
             id=uuid.uuid4().hex[:12],
             run_id=result.run_id,
@@ -466,18 +479,20 @@ class CloudRuns:
                     tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
         finally:
             # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
-            # asked to stop first, so its fixtures can end the cloud session it holds, then killed after a grace period.
+            # asked to stop first, so its fixtures can end the cloud session it holds. After it ends, or after a grace
+            # period, whatever is left of its process group is killed.
             if process.returncode is None:
                 _terminate(process)
                 try:
                     await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
                 except asyncio.TimeoutError:
-                    _terminate(process, kill=True)
-                    with contextlib.suppress(Exception):
-                        await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
+                    pass
                 except asyncio.CancelledError:
                     _terminate(process, kill=True)
                     raise
+                _terminate(process, kill=True)
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
         return process.returncode if process.returncode is not None else -1, "".join(tail)
 
 

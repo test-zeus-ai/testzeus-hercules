@@ -120,6 +120,8 @@ What to expect:
 
 - **Chromium only.** Use `--browser chrome` or `chromium` (the same Chromium). Edge, Firefox and
   WebKit are refused.
+- **`--os` does not apply.** The `local` backend runs this machine's Chromium, so the run records
+  this machine's OS; a cloud backend picks its own, so none is recorded.
 - **Session links depend on the backend.** Hercules shows a session link only when the backend
   offers a watch-only page for the session. The session's CDP and control addresses are
   credentials, so they are never printed or recorded.

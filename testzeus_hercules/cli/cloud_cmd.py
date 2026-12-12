@@ -83,7 +83,7 @@ def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentPars
         action.add_argument("run", metavar="RUN", help="a run id (from .hercules/runs) or a run folder")
         action.add_argument("--cloud", required=True, choices=CLOUD_CHOICES, help=_CLOUD_HELP)
         action.add_argument("--browser", choices=("chrome", "edge", "chromium", "firefox", "webkit"), default=None, help="web runs: the browser (default: the run's own; chrome for a Chromium run)")
-        action.add_argument("--os", dest="os_name", choices=("windows", "macos"), default="windows", help="web runs: the operating system (default windows)")
+        action.add_argument("--os", dest="os_name", choices=("windows", "macos"), default="windows", help="web runs on BrowserStack, Sauce Labs or TestMu AI: the operating system (default windows)")
         action.add_argument("--device", type=_matching(r"[A-Za-z0-9 ._()+-]{1,80}", "a device name"), default=None, help="native app runs: the device name (default: the run's)")
         action.add_argument("--platform-version", type=_matching(r"[A-Za-z0-9._-]{1,20}", "an OS version"), default=None, help="native app runs: the OS version (default: the run's)")
         action.add_argument("--allow-failed", action="store_true", help="use a run that did not pass, up to its last passed step")

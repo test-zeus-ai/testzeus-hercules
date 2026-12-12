@@ -241,6 +241,20 @@ def test_a_run_needs_the_webrouter_extra(tmp_path: Path, monkeypatch: pytest.Mon
         runs.prepare(web_result(), "webrouter", WebOptions(), MobileOptions())
 
 
+def test_a_run_records_the_os_its_browser_really_runs_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    env = {item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env}
+    settings = _settings(tmp_path)
+
+    def recorded(backend: dict[str, str], os_name: str) -> Any:
+        runs = CloudRuns(tmp_path / "cloud-runs", settings, {**env, **backend}, settings.project_dir)
+        return runs.prepare(web_result(), "webrouter", WebOptions("chromium", os_name), MobileOptions())[0].options["os"]  # type: ignore[arg-type]
+
+    host = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    assert recorded({BACKEND_ENV: "local"}, "windows") == host, "the local backend runs this machine's Chromium, whatever --os says"
+    assert recorded({BACKEND_ENV: "steel", KEY_ENV: KEY}, "macos") is None, "a cloud backend picks its own OS"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 def test_a_run_past_its_time_limit_is_asked_to_stop_before_it_is_killed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stopped = tmp_path / "stopped"
@@ -267,6 +281,44 @@ def test_a_run_past_its_time_limit_is_asked_to_stop_before_it_is_killed(tmp_path
 
     assert record is not None and record.status == "failed"
     assert stopped.read_text().strip() == "teardown", "the test gets SIGTERM first, so its fixtures can release the session"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_stopped_run_leaves_no_process_that_ignored_sigterm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pid_file = tmp_path / "helper.pid"
+    script = tmp_path / "python"
+    # The test ends on SIGTERM, but a helper it started ignores SIGTERM and would outlive the run.
+    script.write_text(
+        f"#!/bin/sh\n(trap '' TERM; echo $$ > /dev/null; exec /bin/sh -c 'echo $$ > {pid_file}; trap \"\" TERM; while :; do /bin/sleep 1; done') &\n"
+        "trap 'exit 143' TERM\necho started\n/bin/sleep 30 &\nwait\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    monkeypatch.setattr(runner_module, "RUN_TIMEOUT_S", 1)
+    env = {"PATH": "/usr/bin:/bin", BACKEND_ENV: "local"}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    async def go() -> None:
+        record = runs.start(web_result(), "webrouter", WebOptions(), MobileOptions())
+        for _ in range(300):
+            await asyncio.sleep(0.05)
+            if not runs.is_active(record.id):
+                return
+
+    asyncio.run(go())
+    helper = int(pid_file.read_text().strip())
+    for _ in range(40):
+        try:
+            os.kill(helper, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    os.kill(helper, signal.SIGKILL)
+    pytest.fail("a process of the stopped run that ignored SIGTERM was left running")
 
 
 # --------------------------------------------------------------------------- end to end, offline: the local backend
