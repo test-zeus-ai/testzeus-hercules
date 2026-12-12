@@ -103,7 +103,10 @@ machine: no key, no account, nothing billed. The cloud backends (`steel`, `brows
 The `local` backend sends nothing to a cloud, so it also runs under the `local` egress policy.
 See the [WebRouter documentation](https://docs.webrouter.net/browser) for what each backend offers.
 
-WebRouter has its own extra, not part of `cloud`:
+WebRouter is opt-in only. It is not in the default install, the `cloud` extra or the Docker image, and
+Hercules never imports it itself, so you get it only by installing its own extra. That extra and the
+exported project's `requirements.txt` allow only the WebRouter releases Hercules was reviewed with
+(`>=0.17,<0.19`); a newer release is picked up only once a Hercules release raises that bound.
 
 ```bash
 pip install 'testzeus-hercules[webrouter]'
@@ -124,6 +127,10 @@ What to expect:
 - **No launch options.** WebRouter opens the browser itself, so a run that used a proxy, Chromium
   switches (`args`) or other launch options in its browser options is refused rather than run
   without them.
+- **The `local` backend keeps Chromium's sandbox on.** On Ubuntu 24.04 and later, AppArmor stops
+  the sandbox from starting unless `kernel.apparmor_restrict_unprivileged_userns` is `0` (or the
+  browser has an AppArmor profile), and the session fails with "did not start listening for
+  DevTools".
 - **`--os` does not apply.** The `local` backend runs this machine's Chromium, so the run records
   this machine's OS; a cloud backend picks its own, so none is recorded.
 - **Session links depend on the backend.** Hercules shows a session link only when the backend
