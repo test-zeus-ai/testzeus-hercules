@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.0.0",
   "description": "Local tester UI for the Hercules daemon (built into testzeus_hercules/ui/static)",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,12 +12,12 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "5.3.0",
-    "@fontsource/inter": "5.3.0",
-    "@fontsource/jetbrains-mono": "5.3.0",
-    "@fontsource/manrope": "5.3.0",
-    "@fontsource/silkscreen": "5.3.0",
-    "@tanstack/react-query": "5.108.3",
+    "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@fontsource/inter": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@fontsource/manrope": "5.3.2",
+    "@fontsource/silkscreen": "5.3.1",
+    "@tanstack/react-query": "5.108.6",
     "@yusufceng1z/ding": "0.0.9",
     "@yusufceng1z/ding-react": "0.0.9",
     "react": "19.3.1",
@@ -27,12 +27,12 @@
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }
