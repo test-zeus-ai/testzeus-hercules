@@ -401,6 +401,24 @@ def test_a_stopped_runs_output_is_read_while_its_teardown_runs(tmp_path: Path, m
     assert released.exists(), "the teardown blocked on a full pipe and was killed before it released the session"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell script stands in for the test")
+def test_no_test_starts_when_its_log_cannot_be_written(tmp_path: Path) -> None:
+    started = tmp_path / "started"
+    script = tmp_path / "test.sh"
+    script.write_text(f"#!/bin/sh\necho $$ > {started}\n/bin/sleep 30\n", encoding="utf-8")
+    script.chmod(0o755)
+    unwritable = tmp_path / "output.log"
+    unwritable.mkdir()  # a folder where the log should be: opening it fails
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, {}, settings.project_dir)
+
+    with pytest.raises(OSError):
+        asyncio.run(runs._execute("r1", [str(script)], tmp_path, {"PATH": "/usr/bin:/bin"}, unwritable, []))
+
+    time.sleep(0.3)
+    assert not started.exists(), "the test started although its run could not be tracked"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 def test_a_stopped_run_leaves_no_process_that_ignored_sigterm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pid_file = tmp_path / "helper.pid"

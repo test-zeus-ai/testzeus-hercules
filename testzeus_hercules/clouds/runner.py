@@ -443,23 +443,27 @@ class CloudRuns:
         return HerculesPaths.from_settings(self.settings).runs_dir
 
     async def _execute(self, cloud_run_id: str, command: list[str], cwd: Path, env: Mapping[str, str], log_path: Path, masks: list[str]) -> tuple[int, str]:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=cwd,
-            env=dict(env),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            stdin=asyncio.subprocess.DEVNULL,
-            limit=LINE_LIMIT,
-            start_new_session=os.name == "posix",
-        )
+        # The log is opened before the test starts: once it runs, nothing may fail before the stop guard below.
+        log = log_path.open("w", encoding="utf-8")
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=cwd,
+                env=dict(env),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                stdin=asyncio.subprocess.DEVNULL,
+                limit=LINE_LIMIT,
+                start_new_session=os.name == "posix",
+            )
+        except BaseException:
+            log.close()
+            raise
         self._processes[cloud_run_id] = process
         tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
         written, timed_out = 0, False
         stdout = process.stdout
-        if stdout is None:
-            raise CloudRunError("the test's output could not be read")
-        log = log_path.open("w", encoding="utf-8")
+        assert stdout is not None  # stdout=PIPE above
 
         async def pump() -> None:
             nonlocal written
