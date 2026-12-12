@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from testzeus_hercules.act.redact import redact_text
 from testzeus_hercules.llm.capabilities import ImageMode
 from testzeus_hercules.llm.client import CACHE_HIT_HEADER, NO_CACHE_BODY
 from testzeus_hercules.llm.checks import CheckResult
@@ -115,7 +116,7 @@ class ChatProbe:
         except httpx.HTTPError as exc:
             return ChatReply(0, None, exc.__class__.__name__)
         if response.status_code >= 400:
-            return ChatReply(response.status_code, None, _server_message(response))
+            return ChatReply(response.status_code, None, _server_message(response, _endpoint_secrets(self._endpoint)))
         try:
             payload = response.json()
             choice = payload["choices"][0]
@@ -136,8 +137,17 @@ _ACCOUNT_FIX = "the server refused this account: act on its message (check the A
 _MESSAGE_CLIP = 200
 
 
-def _server_message(response: httpx.Response) -> str | None:
-    """The error message a server sent with a refusal (OpenAI and Ollama shapes, else plain text), on one clipped line."""
+def _endpoint_secrets(endpoint: Endpoint) -> list[str]:
+    """The values a server could echo back in a refusal: the API key and every extra header value (``llm.headers``)."""
+    return [value for value in (endpoint.api_key, *endpoint.headers.values()) if value]
+
+
+def _server_message(response: httpx.Response, secrets: list[str]) -> str | None:
+    """The error message a server sent with a refusal (OpenAI and Ollama shapes, else plain text), on one clipped line.
+
+    A gateway may echo the key or a header it was sent ("Invalid API key: sk-..."), and doctor output is meant to be
+    shared, so known secrets, URL credentials and ``password=`` values are masked before the message is clipped.
+    """
     try:
         payload = response.json()
     except ValueError:
@@ -147,7 +157,7 @@ def _server_message(response: httpx.Response) -> str | None:
         payload = error.get("message") if isinstance(error, dict) else error if error is not None else payload.get("message")
     if not isinstance(payload, str):
         return None
-    flat = " ".join(payload.split())
+    flat = " ".join(redact_text(payload, secrets).split())
     if not flat:
         return None
     return flat if len(flat) <= _MESSAGE_CLIP else flat[: _MESSAGE_CLIP - 1] + "…"
