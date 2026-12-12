@@ -455,7 +455,7 @@ class CloudRuns:
         )
         self._processes[cloud_run_id] = process
         tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
-        written = 0
+        written, timed_out = 0, False
         stdout = process.stdout
         if stdout is None:
             raise CloudRunError("the test's output could not be read")
@@ -482,6 +482,7 @@ class CloudRuns:
                 try:
                     await asyncio.wait_for(asyncio.gather(pump(), process.wait()), timeout=RUN_TIMEOUT_S)
                 except asyncio.TimeoutError:
+                    timed_out = True
                     tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
         finally:
             # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
@@ -499,7 +500,9 @@ class CloudRuns:
                 _terminate(process, kill=True)
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
-        return process.returncode if process.returncode is not None else -1, "".join(tail)
+        # A run past its time limit fails, even when the test ended cleanly on SIGTERM.
+        code = process.returncode if process.returncode is not None else -1
+        return (code or -1) if timed_out else code, "".join(tail)
 
 
 def _session_url(output: str) -> str | None:

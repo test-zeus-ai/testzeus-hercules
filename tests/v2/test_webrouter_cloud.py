@@ -327,6 +327,32 @@ def test_a_run_past_its_time_limit_is_asked_to_stop_before_it_is_killed(tmp_path
     assert stopped.read_text().strip() == "teardown", "the test gets SIGTERM first, so its fixtures can release the session"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_a_run_past_its_time_limit_fails_even_if_it_exits_cleanly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = tmp_path / "python"
+    script.write_text("#!/bin/sh\ntrap 'exit 0' TERM\necho started\n/bin/sleep 30 &\nwait\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    monkeypatch.setattr(runner_module, "RUN_TIMEOUT_S", 1)
+    env = {"PATH": "/usr/bin:/bin", BACKEND_ENV: "local"}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    async def go() -> Any:
+        record = runs.start(web_result(), "webrouter", WebOptions(), MobileOptions())
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            if not runs.is_active(record.id):
+                break
+        return runs.get(record.id)
+
+    record = asyncio.run(go())
+
+    assert record is not None and record.status == "failed", "the run did not finish in time, whatever its exit code"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 def test_a_stopped_run_leaves_no_process_that_ignored_sigterm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pid_file = tmp_path / "helper.pid"
