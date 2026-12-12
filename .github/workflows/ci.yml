@@ -67,6 +67,16 @@ jobs:
       - name: Allow Chromium's sandbox
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: DEBUG chromium launch
+        if: runner.os == 'Linux'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone || true
+          C=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome | tail -1)
+          ls -l "$(dirname $C)/chrome_sandbox" "$(dirname $C)/chrome-sandbox" 2>&1 || true
+          D=$(mktemp -d)
+          env -i PATH=$PATH HOME=$D TMPDIR=$D timeout 8 "$C" --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --no-first-run --no-default-browser-check --user-data-dir=$D/p --headless=new about:blank 2>&1 | head -15 || true
+          echo "--- with full env"
+          timeout 8 "$C" --remote-debugging-port=0 --no-first-run --user-data-dir=$D/q --headless=new about:blank 2>&1 | head -8 || true
       - name: Offline test suite
         run: uv run pytest -q -m "not live" --junit-xml=test-results.xml tests/v2
       - name: Keep the test report
