@@ -92,10 +92,20 @@ def build_parser() -> argparse.ArgumentParser:
     add_export_command(commands)
     add_scan_command(commands)
     add_cloud_command(commands)
-    for subcommand in commands.choices.values():
-        # Also accepted after the command (``hercules run --no-telemetry CASE``); SUPPRESS keeps the top-level value.
-        subcommand.add_argument("--no-telemetry", action="store_true", default=argparse.SUPPRESS, help=_NO_TELEMETRY_HELP)
+    _accept_no_telemetry_after(commands)
     return parser
+
+
+def _accept_no_telemetry_after(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Also accept --no-telemetry after a command or a command's action (``hercules cloud check saucelabs --no-telemetry``).
+
+    SUPPRESS keeps the top-level value when the flag is not given there.
+    """
+    for subcommand in commands.choices.values():
+        subcommand.add_argument("--no-telemetry", action="store_true", default=argparse.SUPPRESS, help=_NO_TELEMETRY_HELP)
+        for action in subcommand._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                _accept_no_telemetry_after(action)
 
 
 _NO_TELEMETRY_HELP = "send no usage telemetry from this command or anything it starts (same as HERCULES_TELEMETRY=0)"

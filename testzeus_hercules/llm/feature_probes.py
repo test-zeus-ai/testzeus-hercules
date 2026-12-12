@@ -84,7 +84,14 @@ class ChatReply:
         return reasoned or self.finish_reason == "length"
 
     def describe_error(self) -> str:
+        if self.status_code and self.error:
+            return f"HTTP {self.status_code}: {self.error}"
         return f"HTTP {self.status_code}" if self.status_code else (self.error or "request failed")
+
+    @property
+    def refused_account(self) -> bool:
+        """True when the server refused the account (key, credits, plan or rate limit), not the request's features."""
+        return self.status_code in _ACCOUNT_STATUSES
 
 
 class ChatProbe:
@@ -108,7 +115,7 @@ class ChatProbe:
         except httpx.HTTPError as exc:
             return ChatReply(0, None, exc.__class__.__name__)
         if response.status_code >= 400:
-            return ChatReply(response.status_code, None)
+            return ChatReply(response.status_code, None, _server_message(response))
         try:
             payload = response.json()
             choice = payload["choices"][0]
@@ -121,6 +128,29 @@ class ChatProbe:
         cached = CACHE_HIT_HEADER in response.headers
         self.cache_hits += cached
         return ChatReply(response.status_code, message, None, finish if isinstance(finish, str) else None, _reasoning_tokens(payload), cached)
+
+
+# Statuses that say the account was refused: a feature hint (upgrade the server, change the model) would mislead.
+_ACCOUNT_STATUSES = frozenset({401, 402, 403, 429})
+_ACCOUNT_FIX = "the server refused this account: act on its message (check the API key, add credits or change the plan, or wait out the rate limit), then run `hercules doctor --no-cache`"
+_MESSAGE_CLIP = 200
+
+
+def _server_message(response: httpx.Response) -> str | None:
+    """The error message a server sent with a refusal (OpenAI and Ollama shapes, else plain text), on one clipped line."""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = response.text
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        payload = error.get("message") if isinstance(error, dict) else error if error is not None else payload.get("message")
+    if not isinstance(payload, str):
+        return None
+    flat = " ".join(payload.split())
+    if not flat:
+        return None
+    return flat if len(flat) <= _MESSAGE_CLIP else flat[: _MESSAGE_CLIP - 1] + "…"
 
 
 def _reasoning_tokens(payload: Any) -> int:
@@ -155,7 +185,8 @@ def _called_tools(message: dict[str, Any]) -> list[str]:
 async def probe_tool_calling(chat: ChatProbe, provider: str) -> tuple[CheckResult, bool]:
     reply = await chat.send([{"role": "user", "content": _TOOL_PROMPT}], max_tokens=_TOOL_MAX_TOKENS, tools=_TOOLS)
     if not reply.ok:
-        return CheckResult(name="tool_calling", status="fail", detail=f"tool request rejected ({reply.describe_error()})", fix=_tool_fix(provider)), False
+        fix = _ACCOUNT_FIX if reply.refused_account else _tool_fix(provider)
+        return CheckResult(name="tool_calling", status="fail", detail=f"tool request rejected ({reply.describe_error()})", fix=fix), False
     if reply.reasoned_without_answer:
         return _reasoning_check("tool_calling"), False
     called = [name for name in _called_tools(reply.message or {}) if name in _TOOL_NAMES]
@@ -206,7 +237,8 @@ async def probe_images(chat: ChatProbe, provider: str) -> tuple[CheckResult, Ima
         ]
         reply = await chat.send([{"role": "user", "content": content}], max_tokens=_IMAGE_MAX_TOKENS)
         if not reply.ok:
-            return CheckResult(name="images", status="warn", detail=f"image input rejected ({reply.describe_error()}); running without screenshots", fix=_image_fix(provider)), "none"
+            fix = _ACCOUNT_FIX if reply.refused_account else _image_fix(provider)
+            return CheckResult(name="images", status="warn", detail=f"image input rejected ({reply.describe_error()}); running without screenshots", fix=fix), "none"
         if reply.reasoned_without_answer:
             return _reasoning_check("images"), "none"
         answers[colour] = _text(reply.message or {}).strip().lower()
