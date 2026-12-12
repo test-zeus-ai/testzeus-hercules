@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-12)
 
 - **A run's browser can be a remote Chromium over CDP, such as Browser Use**: set
   `HERCULES_CDP_ENDPOINT` (or v1's `CDP_ENDPOINT_URL`) to a CDP address, for example
