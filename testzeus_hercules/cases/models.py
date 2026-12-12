@@ -62,7 +62,7 @@ CaseStatus = Literal["draft", "ready", "known_bug"]
 RunStatus = Literal["queued", "running", "needs_approval", "needs_plan_approval", "passed", "failed", "error", "cancelled"]
 VerdictSource = Literal["ledger", "decider", "llm", "none"]
 StepStatus = Literal["passed", "failed", "error", "skipped", "blocked", "unverified"]
-FailureCategory = Literal["environment", "contract_violation", "test_fragility", "product_bug", "test_data", "unclassified"]
+FailureCategory = Literal["environment", "contract_violation", "case_mismatch", "test_fragility", "product_bug", "test_data", "unclassified"]
 EgressPolicy = Literal["local", "hybrid", "hybrid-text"]
 
 

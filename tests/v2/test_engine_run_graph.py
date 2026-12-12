@@ -339,6 +339,28 @@ def test_a_failed_run_is_classified_by_the_decider_with_a_factual_summary(tmp_pa
     assert "failure" in [purpose for _, purpose in h.decider.calls]
 
 
+def test_a_case_that_asks_for_something_the_app_lacks_can_be_classified_case_mismatch(tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ElementTree
+
+    h = Harness(tmp_path, decider=LabelDecider(category="case_mismatch"))
+
+    result = h.run(login_case(expected="Goodbye"))
+
+    assert result.failure is not None and result.failure.category == "case_mismatch"
+    assert "failure: case_mismatch (0.90)" in (ElementTree.parse(h.run_dir / "junit.xml").getroot().findtext("system-out") or "")
+
+
+def test_the_classifier_offers_every_category_and_tells_a_mismatch_from_fragility() -> None:
+    from typing import get_args
+
+    from testzeus_hercules.cases.models import FailureCategory
+    from testzeus_hercules.engine.failure import CATEGORIES
+
+    assert set(CATEGORIES) == set(get_args(FailureCategory)) - {"unclassified"}
+    assert "does not have" in CATEGORIES["case_mismatch"]
+    assert "does not offer" not in CATEGORIES["test_fragility"] and "does not have" not in CATEGORIES["test_fragility"]
+
+
 def test_an_unsure_classification_is_unclassified_and_a_pass_has_none(tmp_path: Path) -> None:
     from testzeus_hercules.decide.backends.stub import StubDecider
 
