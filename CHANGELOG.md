@@ -1,12 +1,30 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-12)
 
 - **A failure category for a case that does not match the app**: a run whose case asks for a field,
   page or behaviour the app does not have is now classified `case_mismatch`, not `test_fragility`
   (MANUAL_TESTING_FINDINGS #8). `test_fragility` now means an unstable test: an ambiguous or changed
   label, an unclear step, or timing. The category is still the model's pick; reports, JUnit and the
   run-result schema carry the new value.
+
+- **`--no-telemetry` works after a command's action**: `hercules cloud check saucelabs --no-telemetry`
+  and the same flag after any action of `cloud`, `explore` and `import` failed with "unrecognized
+  arguments". The flag is now accepted after any command or action (MANUAL_TESTING_FINDINGS #7).
+
+- **`hercules doctor` shows why a model server refused the account**: when the server answers
+  401, 402, 403 or 429 (a wrong key, no credits, the plan, or a rate limit), the tool-calling and
+  images checks now show the server's own message (clipped to one line) and suggest an account fix,
+  not an upgrade of the model server. A server that rejects the feature itself still gets the
+  upgrade hint (MANUAL_TESTING_FINDINGS #2).
+
+- **Dependency updates**: `playwright` 1.65.3 (its driver's `cross-spawn` security fix),
+  `langchain-core` 1.9.2, `langgraph` 1.2.25, `httpx` 0.29.0 (the core range now allows `<0.30`),
+  `uvicorn` 0.55.0, `sqlalchemy` 2.1.10, `pypdf` 7.3.0, `jsonpath-ng` 1.17.0 (range now `<1.18`),
+  `Appium-Python-Client` 6.7.0, and `black` 26.12.0 and `coverage` 7.18.0 for development. The
+  tester UI moves to `vite` 8.4.1, `vitest` 5.1.2, `@tanstack/react-query` 5.108.6 and patch
+  releases of its fonts. CI uses `astral-sh/setup-uv` 10.4.2, `actions/setup-node` 7.2.0 and
+  `softprops/action-gh-release` 3.0.5.
 
 - **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
   Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
