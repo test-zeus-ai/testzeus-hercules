@@ -10,8 +10,10 @@ import asyncio
 import io
 import os
 import signal
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from pathlib import Path
@@ -555,9 +557,18 @@ def pytest_sessionfinish(session):
 """
 
 
-def _local_project(tmp_path: Path, test_code: str) -> tuple[Path, dict[str, str], Path, Path]:
-    project, temp, marks = tmp_path / "project", tmp_path / "tmp", tmp_path / "marks"
-    for folder in (project / "tests", temp, marks, tmp_path / "home"):
+@pytest.fixture
+def short_temp() -> Any:
+    # Chromium puts its singleton socket under TMPDIR, and a Unix socket path holds about 107 bytes: under pytest's
+    # long tmp_path the browser aborts on Linux before DevTools listens. So the browser gets a short TMPDIR of its own.
+    temp = Path(tempfile.mkdtemp(prefix="wr-", dir="/tmp"))
+    yield temp
+    shutil.rmtree(temp, ignore_errors=True)
+
+
+def _local_project(tmp_path: Path, temp: Path, test_code: str) -> tuple[Path, dict[str, str], Path, Path]:
+    project, marks = tmp_path / "project", tmp_path / "marks"
+    for folder in (project / "tests", marks, tmp_path / "home"):
         folder.mkdir(parents=True)
     (project / "conftest.py").write_text(connect_conftest("webrouter", WebOptions(), NAMES, "hercules-e2e"), encoding="utf-8")
     (project / "tests" / "test_e2e.py").write_text(test_code, encoding="utf-8")
@@ -588,8 +599,8 @@ def _assert_released(temp: Path, marks: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and process listing")
-def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path) -> None:
-    project, env, temp, marks = _local_project(tmp_path, PASSING_THEN_FAILING)
+def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path, short_temp: Path) -> None:
+    project, env, temp, marks = _local_project(tmp_path, short_temp, PASSING_THEN_FAILING)
 
     finished = subprocess.run(_command(), cwd=project, env=env, capture_output=True, text=True, timeout=180)
 
@@ -600,8 +611,8 @@ def test_a_failing_test_releases_its_webrouter_session(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and process listing")
-def test_a_stopped_test_releases_its_webrouter_session(tmp_path: Path) -> None:
-    project, env, temp, marks = _local_project(tmp_path, STOPPED_MID_TEST)
+def test_a_stopped_test_releases_its_webrouter_session(tmp_path: Path, short_temp: Path) -> None:
+    project, env, temp, marks = _local_project(tmp_path, short_temp, STOPPED_MID_TEST)
     process = subprocess.Popen(_command(), cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         deadline = time.monotonic() + 120
@@ -620,3 +631,138 @@ def test_a_stopped_test_releases_its_webrouter_session(tmp_path: Path) -> None:
 
     assert process.returncode != 0 and "KeyboardInterrupt" in output, output
     _assert_released(temp, marks)
+
+
+# --------------------------------------------------------------------------- hardening from the 2.1.0 release review
+
+
+def _start_and_wait(runs: CloudRuns, cancel_after: float | None = None) -> Any:
+    async def go() -> Any:
+        record = runs.start(web_result(), "webrouter", WebOptions(), MobileOptions())
+        if cancel_after is not None:
+            await asyncio.sleep(cancel_after)
+            await runs.cancel(record.id)
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            if not runs.is_active(record.id):
+                break
+        return record
+
+    return asyncio.run(go())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_a_cancelled_run_whose_teardown_hangs_is_killed_after_the_grace_period(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pid_file = tmp_path / "test.pid"
+    script = tmp_path / "python"
+    # A teardown that never returns (the backend does not answer the release): the test ignores SIGTERM.
+    script.write_text(f"#!/bin/sh\necho $$ > {pid_file}\ntrap '' TERM\nwhile :; do /bin/sleep 0.1; done\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    monkeypatch.setattr(runner_module, "STOP_GRACE_S", 0.3)
+    env = {"PATH": "/usr/bin:/bin", BACKEND_ENV: "local"}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    record = _start_and_wait(runs, cancel_after=0.5)
+
+    test = int(pid_file.read_text().strip())
+    for _ in range(40):
+        try:
+            os.kill(test, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(test, signal.SIGKILL)
+        pytest.fail("a cancelled run whose teardown hung kept running past the grace period")
+    final = runs.get(record.id)
+    assert final is not None and final.status == "cancelled"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell script stands in for Python")
+@pytest.mark.parametrize(("backend", "kept"), [({BACKEND_ENV: "local"}, False), ({BACKEND_ENV: "steel", KEY_ENV: KEY}, True)])
+def test_the_local_backend_never_gets_the_playwright_server_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: dict[str, str], kept: bool) -> None:
+    seen = tmp_path / "env"
+    script = tmp_path / "python"
+    script.write_text(f"#!/bin/sh\n/usr/bin/env > {seen}\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    env = {"PATH": "/usr/bin:/bin", "HERCULES_CLOUD_WS_ENDPOINT": "ws://elsewhere.test:3000/", **backend}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    _start_and_wait(runs)
+
+    assert ("HERCULES_CLOUD_WS_ENDPOINT=ws://elsewhere.test:3000/" in seen.read_text()) is kept
+
+
+@pytest.mark.parametrize(
+    ("printed", "kept"),
+    [
+        ("https://live.backend.test/sessions/abc", "https://live.backend.test/sessions/abc"),
+        ("http://127.0.0.1:8080/farm/run/1", "http://127.0.0.1:8080/farm/run/1"),
+        ("javascript:alert(document.cookie)", None),
+        ("data:text/html,<script>1</script>", None),
+        ("https://user:pass@live.backend.test/s", None),
+        ("wss://cdp.backend.test/session?token=x", None),
+        ("https://", None),
+    ],
+)
+def test_only_a_plain_web_link_is_kept_as_a_session_link(printed: str, kept: str | None) -> None:
+    assert runner_module._session_url(f"{runner_module.SESSION_MARKER}{printed}\n") == kept
+
+
+def test_a_backend_that_is_not_a_webrouter_browser_backend_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    env = {BACKEND_ENV: "auto", KEY_ENV: KEY}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    with pytest.raises(CloudRunError, match="must name a WebRouter browser backend"):
+        runs.prepare(web_result(), "webrouter", WebOptions(), MobileOptions())
+
+
+def test_the_conftest_hands_the_key_only_to_a_known_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = types.ModuleType("web_router")
+    fake.WebRouter = lambda **kwargs: pytest.fail("a router was built for an unknown backend")  # type: ignore[attr-defined]
+    conftest = _conftest_module(monkeypatch, fake)
+    monkeypatch.setenv(BACKEND_ENV, "auto")
+    monkeypatch.setenv(KEY_ENV, KEY)
+
+    with pytest.raises(RuntimeError, match="must be one of"):
+        conftest["_router"]()
+
+
+def test_a_session_that_fails_to_open_names_no_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    conftest = _conftest_module(monkeypatch, types.ModuleType("web_router"))
+
+    class Router:
+        def open_browser(self, **kwargs: Any) -> None:
+            raise RuntimeError("POST https://api.backend.test/v1/sessions?apiKey=k-SECRET failed: 402\nbody: {connectUrl: wss://x?signingKey=SIGN}")
+
+    with pytest.raises(RuntimeError) as raised:
+        conftest["_open"](Router(), "browserbase")
+
+    assert "k-SECRET" not in str(raised.value) and "SIGN" not in str(raised.value) and "could not open a browserbase browser session" in str(raised.value)
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+
+
+def test_the_exported_requirements_cap_webrouter_at_the_reviewed_release() -> None:
+    from testzeus_hercules.clouds.bundle import WEBROUTER_BELOW_VERSION
+
+    requirements = web_bundle(web_result(), "webrouter", WebOptions()).files["requirements.txt"]
+
+    assert f"webrouter>={WEBROUTER_MIN_VERSION},<{WEBROUTER_BELOW_VERSION}\n" in requirements
+    extra = next(
+        item
+        for item in __import__("tomllib").loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())["project"]["optional-dependencies"]["webrouter"]
+        if item.startswith("webrouter")
+    )
+    assert extra == f"webrouter>={WEBROUTER_MIN_VERSION},<{WEBROUTER_BELOW_VERSION}"
+    assert "webrouter" not in web_bundle(web_result(), "browserstack", WebOptions()).files["requirements.txt"]

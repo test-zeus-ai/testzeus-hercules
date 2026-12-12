@@ -30,6 +30,7 @@
 - **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
   Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
   Releases made before this change stay under the licence they shipped with.
+
 - **WebRouter as a cloud for web tests (command line)**: `hercules cloud run <run> --cloud webrouter` runs
   a passed web run in a Chromium session opened through [WebRouter](https://github.com/Nimbleway/webrouter),
   on its `local` backend (a Chromium on your machine, no key) or a cloud backend (Steel, Browserbase,
@@ -37,8 +38,22 @@
   it with `hercules cloud connect webrouter --backend local`, or set `WEBROUTER_BROWSER` and
   `WEBROUTER_BROWSER_KEY`. The exported `conftest.py` connects over CDP and releases the session when the
   run ends, passed, failed or stopped. `hercules cloud check webrouter` opens no session. Chromium only.
+  WebRouter is **opt-in only**: it is not part of the default install, the `cloud` extra or the Docker image,
+  and Hercules never imports it itself. The extra and the exported `requirements.txt` allow only the reviewed
+  releases (`webrouter>=0.17,<0.19`). The backend must be one of the six above, so the key is never handed
+  to another provider. Session links are kept only when they are plain `http(s)` links without credentials,
+  and errors from opening or connecting to a session never show its addresses. The `local` backend ignores
+  `HERCULES_CLOUD_WS_ENDPOINT`, so a run allowed under the `local` egress policy stays on this machine.
+
 - **A cloud run stopped at its time limit is asked to stop first**: the test gets SIGTERM and 5 seconds to
-  end its cloud session before it is killed, as when a run is cancelled.
+  end its cloud session before it is killed. A cancelled run now gets the same: SIGTERM, 5 seconds, then
+  its whole process group is killed, so a teardown that hangs cannot keep a billed session open.
+
+- **Known advisories in `orjson`, which Hercules does not use itself**: `orjson` comes in only through
+  `langsmith` and `langgraph-sdk`. It has three advisories (PYSEC-2026-4403, -4405, -4406) that affect
+  every release up to 3.13.0, and no fixed version exists yet. Hercules never calls `orjson`, and
+  LangSmith tracing, its main user, stays off unless you set `LANGSMITH_TRACING`. The dependency audit
+  ignores exactly these three IDs until a fix ships ([#237](https://github.com/test-zeus-ai/testzeus-hercules/issues/237)).
 
 ## 2.0.3 (2026-12-01)
 

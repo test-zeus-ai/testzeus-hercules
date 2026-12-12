@@ -35,7 +35,7 @@ from typing import Literal
 from testzeus_hercules.cases.browser_options import BrowserOptions, engine_of
 from testzeus_hercules.cases.models import RunResult
 from testzeus_hercules.clouds.credentials import HEARTH_POOL_ENV
-from testzeus_hercules.clouds.registry import CloudId, cloud_info
+from testzeus_hercules.clouds.registry import WEBROUTER_BACKENDS, CloudId, cloud_info
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.common import EnvVar, ExportError, ExportResult, safe_id, uploads_download
 
@@ -58,6 +58,8 @@ WS_ENDPOINT_ENV = "HERCULES_CLOUD_WS_ENDPOINT"
 SESSION_MARKER = "HERCULES_CLOUD_SESSION_URL="
 # The oldest WebRouter the WebRouter conftest works with.
 WEBROUTER_MIN_VERSION = "0.17"
+# The newest WebRouter minor release that was reviewed: a later one is opted into by raising this, never picked up silently.
+WEBROUTER_BELOW_VERSION = "0.19"
 # The longest a WebRouter backend keeps a session: the runner's own limit for a cloud run (30 minutes), so a session
 # the test could not release (the process was killed) still ends on its own.
 WEBROUTER_SESSION_TIMEOUT_S = 30 * 60
@@ -177,7 +179,8 @@ def web_bundle(
         **auth,
         exported.filename: exported.code,
         "conftest.py": connect_conftest(cloud, options, names, build_label(result)),
-        "requirements.txt": f"pytest>=8\npytest-playwright>=0.5\nplaywright=={playwright_version()}\n" + (f"webrouter>={WEBROUTER_MIN_VERSION}\n" if cloud == "webrouter" else ""),
+        "requirements.txt": f"pytest>=8\npytest-playwright>=0.5\nplaywright=={playwright_version()}\n"
+        + (f"webrouter>={WEBROUTER_MIN_VERSION},<{WEBROUTER_BELOW_VERSION}\n" if cloud == "webrouter" else ""),
     }
     if cloud == "browserstack":
         files["browserstack.yml"] = _browserstack_yml(options, names, build_label(result))
@@ -325,6 +328,7 @@ import signal
 
 # WebRouter's backends run Chromium only.
 ENGINE = "chromium"
+BACKENDS = {WEBROUTER_BACKENDS!r}
 # The longest the backend keeps the session, so one this test could not release (the process was killed) still ends.
 SESSION_TIMEOUT_S = {WEBROUTER_SESSION_TIMEOUT_S}
 WEBROUTER_MISSING = (
@@ -342,6 +346,9 @@ def _router():
     except ImportError:
         raise RuntimeError(WEBROUTER_MISSING) from None
     backend = os.environ.get("{user}", "").strip() or "local"
+    if backend not in BACKENDS:
+        # The key goes to the backend named here: never to one this project was not made for.
+        raise RuntimeError(f"{user} must be one of {{', '.join(BACKENDS)}}, not {{backend!r}}")
     key = os.environ.get("{key}", "").strip()
     config = {{}}
     if backend == "local":
@@ -369,6 +376,15 @@ def _connect(playwright, backend: str, cdp_url: str):
         first = (str(error).strip().splitlines() or [type(error).__name__])[0]
         # A new error without the original (from None): Playwright's own message and call log name the address.
         raise RuntimeError(f"could not connect to the {{backend}} session's browser over CDP: " + _ADDRESS.sub("<address>", first)) from None
+
+
+def _open(router, backend: str):
+    __tracebackhide__ = True  # as in _connect: the backend's answer can name the session's addresses
+    try:
+        return router.open_browser(provider=backend, timeout=SESSION_TIMEOUT_S)
+    except Exception as error:
+        first = (str(error).strip().splitlines() or [type(error).__name__])[0]
+        raise RuntimeError(f"could not open a {{backend}} browser session: " + _ADDRESS.sub("<address>", first)) from None
 
 
 def _session_link() -> str:
@@ -437,10 +453,10 @@ def browser(playwright, launch_browser):
         yield browser
         browser.close()
         return
-    signal.signal(signal.SIGTERM, _interrupt)
     backend, router = _router()
+    previous = signal.signal(signal.SIGTERM, _interrupt)
     try:
-        with router.open_browser(provider=backend, timeout=SESSION_TIMEOUT_S) as session:
+        with _open(router, backend) as session:
             _LINK = session.live_view_url or ""
             browser = _connect(playwright, backend, session.cdp_url)
             try:
@@ -451,7 +467,10 @@ def browser(playwright, launch_browser):
                 except Exception:  # the session is released below either way
                     pass
     finally:
-        router.close()
+        try:
+            router.close()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 '''
     else:
         browser_fixture = f'''
