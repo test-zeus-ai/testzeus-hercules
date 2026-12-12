@@ -32,7 +32,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Literal
 
-from testzeus_hercules.cases.browser_options import engine_of
+from testzeus_hercules.cases.browser_options import BrowserOptions, engine_of
 from testzeus_hercules.cases.models import RunResult
 from testzeus_hercules.clouds.credentials import HEARTH_POOL_ENV
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
@@ -133,6 +133,14 @@ def credential_env(cloud: CloudId) -> tuple[str, str]:
     return config.username_env, config.access_key_env
 
 
+def _webrouter_lost_launch_options(options: BrowserOptions | None) -> list[str]:
+    """The run's browser launch options a WebRouter session cannot take (it opens the browser itself)."""
+    if options is None:
+        return []
+    lost = [name for name, value in (("proxy", options.proxy), ("args", options.args), ("firefox_user_prefs", options.firefox_user_prefs)) if value]
+    return lost + sorted(options.launch_extra)
+
+
 def web_bundle(
     result: RunResult,
     cloud: CloudId,
@@ -152,6 +160,10 @@ def web_bundle(
         raise ExportError("Hearth runs Playwright in Chromium, Firefox or WebKit, not Edge; choose chrome (the same Chromium), chromium, firefox or webkit")
     if cloud == "webrouter" and options.browser not in ("chrome", "chromium"):
         raise ExportError(f"WebRouter runs Chromium only, not {options.browser}; choose chrome or chromium (the same Chromium)")
+    if cloud == "webrouter" and result.automation is not None and (lost := _webrouter_lost_launch_options(result.automation.browser_options)):
+        raise ExportError(
+            f"WebRouter opens its own browser, so the run's launch options ({', '.join(lost)}) cannot be passed on; " "run it without them, or on a cloud that launches the browser itself"
+        )
     names = credentials or credential_env(cloud)
     auth = {**_auth_files(result, project_dir), **_upload_files(result, project_dir)}
     if cloud_info(cloud).web_mode == "saucectl":

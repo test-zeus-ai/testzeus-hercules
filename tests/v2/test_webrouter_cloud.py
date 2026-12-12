@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from tests.v2.engine_fixtures.browser import require_chromium
 from tests.v2.test_export_render import result as web_result
 
+from testzeus_hercules.cases.browser_options import BrowserOptions, ProxySettings
 from testzeus_hercules.cli import cloud_cmd
 from testzeus_hercules.cli.main import build_parser
 from testzeus_hercules.clouds import check as check_module
@@ -188,6 +189,23 @@ def test_webrouter_runs_chromium_only(browser: str) -> None:
         web_bundle(web_result(), "webrouter", WebOptions(browser))  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(
+    ("options", "named"),
+    [
+        (BrowserOptions(proxy=ProxySettings(server="http://proxy.test:3128")), "proxy"),
+        (BrowserOptions(args=["--lang=de"]), "args"),
+        (BrowserOptions(launch_extra={"timeout": 60000}), "timeout"),
+    ],
+)
+def test_launch_options_webrouter_cannot_take_are_refused_not_dropped(options: BrowserOptions, named: str) -> None:
+    run = web_result()
+    assert run.automation is not None
+    run = run.model_copy(update={"automation": run.automation.model_copy(update={"browser_options": options})})
+
+    with pytest.raises(ExportError, match=f"launch options \\({named}\\)"):
+        web_bundle(run, "webrouter", WebOptions())
+
+
 def _conftest_module(monkeypatch: pytest.MonkeyPatch, web_router: Any) -> dict[str, Any]:
     monkeypatch.setitem(sys.modules, "web_router", web_router)
     namespace: dict[str, Any] = {"__name__": "webrouter_conftest"}
@@ -351,6 +369,36 @@ def test_a_run_past_its_time_limit_fails_even_if_it_exits_cleanly(tmp_path: Path
     record = asyncio.run(go())
 
     assert record is not None and record.status == "failed", "the run did not finish in time, whatever its exit code"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_a_stopped_runs_output_is_read_while_its_teardown_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    released = tmp_path / "released"
+    script = tmp_path / "python"
+    # On SIGTERM the test's teardown prints 4 MB before it releases its session: far more than a pipe holds.
+    script.write_text(
+        f"#!/bin/sh\ntrap '/usr/bin/yes teardown | /usr/bin/head -c 4194304; echo done > {released}; exit 143' TERM\necho started\n/bin/sleep 30 &\nwait\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    monkeypatch.setattr(runner_module, "RUN_TIMEOUT_S", 1)
+    env = {"PATH": "/usr/bin:/bin", BACKEND_ENV: "local"}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    async def go() -> None:
+        record = runs.start(web_result(), "webrouter", WebOptions(), MobileOptions())
+        for _ in range(300):
+            await asyncio.sleep(0.05)
+            if not runs.is_active(record.id):
+                return
+
+    asyncio.run(go())
+
+    assert released.exists(), "the teardown blocked on a full pipe and was killed before it released the session"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")

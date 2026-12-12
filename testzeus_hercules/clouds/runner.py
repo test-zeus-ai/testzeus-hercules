@@ -459,47 +459,60 @@ class CloudRuns:
         stdout = process.stdout
         if stdout is None:
             raise CloudRunError("the test's output could not be read")
+        log = log_path.open("w", encoding="utf-8")
+
+        async def pump() -> None:
+            nonlocal written
+            while raw := await stdout.readline():
+                line = redact(_ANSI.sub("", raw.decode("utf-8", errors="replace")), masks)
+                tail.append(line)
+                if written < MAX_LOG_BYTES:
+                    log.write(line)
+                    log.flush()
+                    written += len(line.encode("utf-8"))
+                    if written >= MAX_LOG_BYTES:
+                        log.write("\n[output truncated: the log keeps the first 2 MB]\n")
+                if SESSION_MARKER in line or _SAUCE_JOB.search(line):
+                    record = self.get(cloud_run_id)
+                    if record is not None and record.session_url is None:
+                        record.session_url = _session_url(line)
+                        self._write(record)
+
+        # The output is read until the test is gone, through the stop below too: a test whose teardown prints a lot
+        # must not block on a full pipe while it releases its cloud session.
+        reader = asyncio.ensure_future(pump())
+        waiter = asyncio.ensure_future(process.wait())
         try:
-            with log_path.open("w", encoding="utf-8") as log:
-
-                async def pump() -> None:
-                    nonlocal written
-                    while raw := await stdout.readline():
-                        line = redact(_ANSI.sub("", raw.decode("utf-8", errors="replace")), masks)
-                        tail.append(line)
-                        if written < MAX_LOG_BYTES:
-                            log.write(line)
-                            log.flush()
-                            written += len(line.encode("utf-8"))
-                            if written >= MAX_LOG_BYTES:
-                                log.write("\n[output truncated: the log keeps the first 2 MB]\n")
-                        if SESSION_MARKER in line or _SAUCE_JOB.search(line):
-                            record = self.get(cloud_run_id)
-                            if record is not None and record.session_url is None:
-                                record.session_url = _session_url(line)
-                                self._write(record)
-
-                try:
-                    await asyncio.wait_for(asyncio.gather(pump(), process.wait()), timeout=RUN_TIMEOUT_S)
-                except asyncio.TimeoutError:
-                    timed_out = True
-                    tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
+            await asyncio.wait({reader, waiter}, timeout=RUN_TIMEOUT_S, return_when=asyncio.FIRST_EXCEPTION)
+            if reader.done() and reader.exception() is not None:
+                raise reader.exception()  # type: ignore[misc]
+            if not waiter.done():
+                timed_out = True
+                tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
         finally:
             # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
             # asked to stop first, so its fixtures can end the cloud session it holds. After it ends, or after a grace
             # period, whatever is left of its process group is killed.
-            if process.returncode is None:
-                _terminate(process)
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
-                except asyncio.TimeoutError:
-                    pass
-                except asyncio.CancelledError:
+            try:
+                if process.returncode is None:
+                    _terminate(process)
+                    try:
+                        await asyncio.wait_for(asyncio.shield(waiter), timeout=STOP_GRACE_S)
+                    except asyncio.TimeoutError:
+                        pass
+                    except asyncio.CancelledError:
+                        _terminate(process, kill=True)
+                        raise
                     _terminate(process, kill=True)
-                    raise
-                _terminate(process, kill=True)
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(asyncio.shield(waiter), timeout=STOP_GRACE_S)
+                # The rest of the output, now that nothing is left to write it.
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
+                    await asyncio.wait_for(asyncio.shield(reader), timeout=STOP_GRACE_S)
+            finally:
+                for task in (reader, waiter):
+                    task.cancel()
+                log.close()
         # A run past its time limit fails, even when the test ended cleanly on SIGTERM.
         code = process.returncode if process.returncode is not None else -1
         return (code or -1) if timed_out else code, "".join(tail)

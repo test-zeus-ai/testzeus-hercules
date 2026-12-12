@@ -121,6 +121,9 @@ What to expect:
 
 - **Chromium only.** Use `--browser chrome` or `chromium` (the same Chromium). Edge, Firefox and
   WebKit are refused.
+- **No launch options.** WebRouter opens the browser itself, so a run that used a proxy, Chromium
+  switches (`args`) or other launch options in its browser options is refused rather than run
+  without them.
 - **`--os` does not apply.** The `local` backend runs this machine's Chromium, so the run records
   this machine's OS; a cloud backend picks its own, so none is recorded.
 - **Session links depend on the backend.** Hercules shows a session link only when the backend
