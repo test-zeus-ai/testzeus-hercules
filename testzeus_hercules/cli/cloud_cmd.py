@@ -232,7 +232,7 @@ def _connect(cloud: "CloudId", username: str, region: str | None, settings: "Set
 
 
 def _check(cloud: "CloudId", settings: "Settings", env: Mapping[str, str], out: TextIO, *, launch: bool = False) -> int:
-    from testzeus_hercules.clouds.check import CheckResult, check_credentials, check_local_webrouter
+    from testzeus_hercules.clouds.check import CheckResult, check_credentials
     from testzeus_hercules.clouds.credentials import find_credentials, placeholder_problem
 
     found = find_credentials(cloud, settings, env)
@@ -241,7 +241,9 @@ def _check(cloud: "CloudId", settings: "Settings", env: Mapping[str, str], out: 
     else:
         result = asyncio.run(check_credentials(cloud, found, settings))
         if launch and result.ok:
-            result = check_local_webrouter(env.get("CHROME_PATH"))
+            from testzeus_hercules.clouds.runner import check_local_webrouter
+
+            result = asyncio.run(check_local_webrouter(found, settings, env))
     from testzeus_hercules.cli.style import Style
 
     style = Style.for_stream(out, env)

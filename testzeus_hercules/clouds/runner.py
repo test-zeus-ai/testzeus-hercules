@@ -28,6 +28,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import urllib.parse
 import uuid
 from dataclasses import asdict, dataclass
@@ -45,9 +46,11 @@ from testzeus_hercules.clouds.bundle import (
     Bundle,
     MobileOptions,
     WebOptions,
+    connect_conftest,
     mobile_bundle,
     web_bundle,
 )
+from testzeus_hercules.clouds.check import CheckResult
 from testzeus_hercules.clouds.credentials import (
     DEFAULT_SAUCE_REGION,
     HEARTH_POOL_ENV,
@@ -197,6 +200,28 @@ def requirements(kind: str, mode: str) -> str | None:
     if importlib.util.find_spec("pytest") is None or importlib.util.find_spec(module) is None:
         return f"running the exported test needs pytest and {'pytest-playwright' if kind == 'web' else 'the Appium Python client'}: {CLOUD_EXTRA_HINT}"
     return None
+
+
+async def check_local_webrouter(credentials: CloudCredentials, settings: Settings, env: Mapping[str, str]) -> CheckResult:
+    """Run a minimal exported test so that only the child process imports WebRouter."""
+    if requirements("web", "connect"):
+        return CheckResult(False, f"the local browser check needs pytest and pytest-playwright: {WEBROUTER_EXTRA_HINT}")
+    check_env = child_environment(env, keep=("CHROME_PATH", *BROWSER_KEEP), prefixes=("PLAYWRIGHT_",))
+    check_env.update({credentials.username_env: "local", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTHONDONTWRITEBYTECODE": "1"})
+    names = (credentials.username_env, credentials.access_key_env)
+    try:
+        with tempfile.TemporaryDirectory(prefix="hercules-check-") as folder:
+            project = Path(folder)
+            (project / "conftest.py").write_text(connect_conftest("webrouter", WebOptions(), names, "local check"), encoding="utf-8")
+            (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+            (project / "test_browser.py").write_text("def test_local_browser(browser):\n    assert browser.is_connected()\n", encoding="utf-8")
+            command = [sys.executable, "-m", "pytest", "-q", "-c", "pytest.ini", "--confcutdir=.", "--tb=no", "-p", "no:cacheprovider", "-p", "pytest_playwright.pytest_playwright"]
+            code, _ = await CloudRuns(project, settings, env, project)._execute("local-check", command, project, check_env, project / "output.log", [], timeout_s=45)
+    except OSError:
+        return CheckResult(False, "could not start the exported local browser check")
+    if code:
+        return CheckResult(False, "could not launch local Chromium and connect over CDP; check that Chrome or Chromium can start and verify CHROME_PATH if set")
+    return CheckResult(True, "WebRouter launched local Chromium and Playwright connected over CDP")
 
 
 class CloudRuns:
@@ -452,7 +477,7 @@ class CloudRuns:
 
         return HerculesPaths.from_settings(self.settings).runs_dir
 
-    async def _execute(self, cloud_run_id: str, command: list[str], cwd: Path, env: Mapping[str, str], log_path: Path, masks: list[str]) -> tuple[int, str]:
+    async def _execute(self, cloud_run_id: str, command: list[str], cwd: Path, env: Mapping[str, str], log_path: Path, masks: list[str], *, timeout_s: float | None = None) -> tuple[int, str]:
         # The log is opened before the test starts: once it runs, nothing may fail before the stop guard below.
         log = log_path.open("w", encoding="utf-8")
         try:
@@ -497,12 +522,14 @@ class CloudRuns:
         reader = asyncio.ensure_future(pump())
         waiter = asyncio.ensure_future(process.wait())
         try:
-            await asyncio.wait({reader, waiter}, timeout=RUN_TIMEOUT_S, return_when=asyncio.FIRST_EXCEPTION)
+            timeout = RUN_TIMEOUT_S if timeout_s is None else timeout_s
+            await asyncio.wait({reader, waiter}, timeout=timeout, return_when=asyncio.FIRST_EXCEPTION)
             if reader.done() and reader.exception() is not None:
                 raise reader.exception()  # type: ignore[misc]
             if not waiter.done():
                 timed_out = True
-                tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
+                wait = f"{timeout // 60:g} minutes" if timeout >= 60 else f"{timeout:g} seconds"
+                tail.append(f"\nstopped after {wait}\n")
         finally:
             # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
             # asked to stop first, so its fixtures can end the cloud session it holds. After it ends, or after a grace

@@ -169,25 +169,3 @@ def _check_webrouter(credentials: CloudCredentials) -> CheckResult:
     if credentials.username == "local":
         return CheckResult(True, "WebRouter will launch a Chromium on this machine (the local backend needs no key)")
     return CheckResult(True, f"WebRouter will use the {credentials.username} backend with the key in {credentials.access_key_env}; it is not verified here, so no billed session starts")
-
-
-def check_local_webrouter(executable_path: str | None) -> CheckResult:
-    """Launch a temporary local Chromium and verify that Playwright can attach."""
-    try:
-        from playwright.sync_api import sync_playwright
-        from web_router import WebRouter
-    except ImportError:
-        return CheckResult(False, "WebRouter or Playwright could not be imported: pip install 'testzeus-hercules[webrouter]'")
-
-    config = {"local": {"executable_path": executable_path}} if executable_path else None
-    failure = "could not start local Chromium through WebRouter; install Chrome or Chromium and check CHROME_PATH if set"
-    try:
-        with WebRouter(use_environment=False, provider_config=config) as router, router.open_browser("local", timeout=30) as session:
-            failure = "Playwright could not connect to local Chromium over CDP"
-            with sync_playwright() as playwright:
-                playwright.chromium.connect_over_cdp(session.cdp_url, timeout=CHECK_TIMEOUT_S * 1000)
-                failure = "could not close the local Chromium check cleanly"
-    except Exception:
-        # Playwright errors can include the CDP address, which grants control of the session.
-        return CheckResult(False, failure)
-    return CheckResult(True, "WebRouter launched local Chromium and Playwright connected over CDP")

@@ -16,7 +16,6 @@ import sys
 import tempfile
 import time
 import types
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -166,7 +165,7 @@ def test_connect_takes_a_backend_and_a_key_only_a_cloud_backend_needs(tmp_path: 
 @pytest.mark.parametrize("cloud, backend", [("webrouter", "steel"), ("browserstack", None)])
 def test_launch_refuses_hosted_backends_before_any_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cloud: str, backend: str | None) -> None:
     monkeypatch.setattr(check_module, "check_credentials", _no_network)
-    monkeypatch.setattr(check_module, "check_local_webrouter", _no_network)
+    monkeypatch.setattr(runner_module, "check_local_webrouter", _no_network)
     env = {BACKEND_ENV: backend, KEY_ENV: KEY} if backend else {}
 
     code, out, _ = _cli(["cloud", "check", cloud, "--launch"], tmp_path, env=env)
@@ -175,51 +174,24 @@ def test_launch_refuses_hosted_backends_before_any_check(tmp_path: Path, monkeyp
     assert KEY not in out
 
 
-@pytest.mark.parametrize("cdp_fails", [False, True])
-def test_launch_checks_cdp_and_releases_the_local_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cdp_fails: bool) -> None:
-    import playwright.sync_api
-    import web_router
-
-    cdp = "ws://127.0.0.1:12345/devtools/browser/private"
-    executable = "/example/chromium"
-    events = []
-
-    @contextmanager
-    def open_browser(provider, *, timeout):
-        assert provider == "local" and timeout == 30
-        try:
-            yield types.SimpleNamespace(cdp_url=cdp)
-        finally:
-            events.append("released")
-
-    @contextmanager
-    def router(**options):
-        assert options == {"use_environment": False, "provider_config": {"local": {"executable_path": executable}}}
-        try:
-            yield types.SimpleNamespace(open_browser=open_browser)
-        finally:
-            events.append("router closed")
-
-    def connect(endpoint, *, timeout):
-        assert endpoint == cdp and timeout == 15000
-        events.append("CDP attempted")
-        if cdp_fails:
-            raise RuntimeError(cdp)
-
-    @contextmanager
-    def fake_playwright():
-        yield types.SimpleNamespace(chromium=types.SimpleNamespace(connect_over_cdp=connect))
-
-    monkeypatch.setattr(web_router, "WebRouter", router)
-    monkeypatch.setattr(playwright.sync_api, "sync_playwright", fake_playwright)
-    env = {BACKEND_ENV: "local", "CHROME_PATH": executable}
+@pytest.mark.parametrize("bad_executable", [False, True])
+def test_launch_checks_cdp_and_releases_the_local_session(tmp_path: Path, short_temp: Path, bad_executable: bool) -> None:
+    env = {
+        BACKEND_ENV: "local",
+        "CHROME_PATH": str(tmp_path / "missing-browser") if bad_executable else require_chromium(),
+        "HOME": str(tmp_path),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "TMPDIR": str(short_temp),
+        "PW_TEST_CONNECT_WS_ENDPOINT": "ws://127.0.0.1:0/unused",
+        KEY_ENV: KEY,
+    }
 
     code, out, _ = _cli(["cloud", "check", "webrouter", "--launch"], tmp_path, env=env)
 
-    assert code == int(cdp_fails)
-    assert ("could not connect to local Chromium over CDP" if cdp_fails else "Playwright connected over CDP") in out
-    assert cdp not in out
-    assert events == ["CDP attempted", "released", "router closed"]
+    assert code == int(bad_executable)
+    assert ("could not launch local Chromium" if bad_executable else "Playwright connected over CDP") in out
+    assert KEY not in out
+    assert list(short_temp.glob("web-router-local-*")) == []
 
 
 def test_cloud_list_shows_webrouter_as_web_only(tmp_path: Path) -> None:
