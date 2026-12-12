@@ -1,0 +1,191 @@
+# Changelog
+
+## 2.1.0 (2026-12-12)
+
+- **A failure category for a case that does not match the app**: a run whose case asks for a field,
+  page or behaviour the app does not have is now classified `case_mismatch`, not `test_fragility`
+  (MANUAL_TESTING_FINDINGS #8). `test_fragility` now means an unstable test: an ambiguous or changed
+  label, an unclear step, or timing. The category is still the model's pick; reports, JUnit and the
+  run-result schema carry the new value.
+
+- **`--no-telemetry` works after a command's action**: `hercules cloud check saucelabs --no-telemetry`
+  and the same flag after any action of `cloud`, `explore` and `import` failed with "unrecognized
+  arguments". The flag is now accepted after any command or action (MANUAL_TESTING_FINDINGS #7).
+
+- **`hercules doctor` shows why a model server refused the account**: when the server answers
+  401, 402, 403 or 429 (a wrong key, no credits, the plan, or a rate limit), the tool-calling and
+  images checks now show the server's own message (clipped to one line) and suggest an account fix,
+  not an upgrade of the model server. A server that rejects the feature itself still gets the
+  upgrade hint (MANUAL_TESTING_FINDINGS #2). The API key and any `llm.headers` value a server echoes
+  back in that message are masked, so doctor output stays safe to share.
+
+- **Dependency updates**: `playwright` 1.65.3 (its driver's `cross-spawn` security fix),
+  `langchain-core` 1.9.2, `langgraph` 1.2.25, `httpx` 0.29.0 (the core range now allows `<0.30`),
+  `uvicorn` 0.55.0, `sqlalchemy` 2.1.10, `pypdf` 7.3.0, `jsonpath-ng` 1.17.0 (range now `<1.18`),
+  `Appium-Python-Client` 6.7.0, and `black` 26.12.0 and `coverage` 7.18.0 for development. The
+  tester UI moves to `vite` 8.4.1, `vitest` 5.1.2, `@tanstack/react-query` 5.108.6 and patch
+  releases of its fonts. CI uses `astral-sh/setup-uv` 10.4.2, `actions/setup-node` 7.2.0 and
+  `softprops/action-gh-release` 3.0.5.
+
+- **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
+  Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
+  Releases made before this change stay under the licence they shipped with.
+
+- **WebRouter as a cloud for web tests (command line)**: `hercules cloud run <run> --cloud webrouter` runs
+  a passed web run in a Chromium session opened through [WebRouter](https://github.com/Nimbleway/webrouter),
+  on its `local` backend (a Chromium on your machine, no key) or a cloud backend (Steel, Browserbase,
+  Hyperbrowser, Anchor, Kernel). Install it with `pip install 'testzeus-hercules[webrouter]'` and connect
+  it with `hercules cloud connect webrouter --backend local`, or set `WEBROUTER_BROWSER` and
+  `WEBROUTER_BROWSER_KEY`. The exported `conftest.py` connects over CDP and releases the session when the
+  run ends, passed, failed or stopped. `hercules cloud check webrouter` opens no session. Chromium only.
+  WebRouter is **opt-in only**: it is not part of the default install, the `cloud` extra or the Docker image,
+  and Hercules never imports it itself. The extra and the exported `requirements.txt` allow only the reviewed
+  releases (`webrouter>=0.17,<0.19`). The backend must be one of the six above, so the key is never handed
+  to another provider. Session links are kept only when they are plain `http(s)` links without credentials,
+  and errors from opening or connecting to a session never show its addresses. The `local` backend ignores
+  `HERCULES_CLOUD_WS_ENDPOINT`, so a run allowed under the `local` egress policy stays on this machine.
+
+- **A cloud run stopped at its time limit is asked to stop first**: the test gets SIGTERM and 5 seconds to
+  end its cloud session before it is killed. A cancelled run now gets the same: SIGTERM, 5 seconds, then
+  its whole process group is killed, so a teardown that hangs cannot keep a billed session open.
+
+- **Known advisories in `orjson`, which Hercules does not use itself**: `orjson` comes in only through
+  `langsmith` and `langgraph-sdk`. It has three advisories (PYSEC-2026-4403, -4405, -4406) that affect
+  every release up to 3.13.0, and no fixed version exists yet. Hercules never calls `orjson`, and
+  LangSmith tracing, its main user, stays off unless you set `LANGSMITH_TRACING`. The dependency audit
+  ignores exactly these three IDs until a fix ships ([#237](https://github.com/test-zeus-ai/testzeus-hercules/issues/237)).
+
+## 2.0.3 (2026-12-01)
+
+- **Hearth, the free self-hosted farm, is a built-in cloud**: [Hearth](https://testzeus.com/hearth) is
+  TestZeus's open-source farm for your own Kubernetes cluster (Playwright browsers, Selenium,
+  iOS simulators and Android emulators, with live view and video). It is the first cloud and the
+  recommended one. Connect it with `hercules cloud connect hearth --url https://FARM` (the key on
+  standard input) or on the Integrations screen, or set `HEARTH_URL`, `HEARTH_KEY` and the optional
+  `HEARTH_POOL`. Web runs connect to the farm's Playwright endpoint, native app runs use its Appium hub
+  (`"cloud": "hearth"`, apps uploaded to the farm as `hearth:app:<sha256>`), and `hercules cloud check`
+  warns when no pool of the farm runs this Hercules's Playwright version. Each session is named
+  after the case, and a cloud run links to its page on the farm (live view, video). A farm on this machine may be
+  used under the `local` egress policy. New guide: [Run your tests on Hearth](docs/guide/hearth.md),
+  with links to the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth).
+
+## 2.0.2 (2026-11-30)
+
+- **`hercules mcp` runs on MCP SDK 2.x**: the server was ported to the SDK's new handler API
+  (`mcp>=2.3.0,<3`). Tools, resources, progress and elicitation behave as before, and tool
+  arguments are still checked against each tool's schema.
+- **Dependency updates**: `PyYAML` 6.0.4, `Appium-Python-Client` 6.x (the `cloud` extra now
+  allows `<7`), `isort` 9 and `twine` 7 for development, and the tester UI's
+  `@tanstack/react-query` 5.108.3 and `ding` 0.0.9. CI uses `astral-sh/setup-uv` 10.4.0.
+
+## 2.0.1 (2026-11-23)
+
+- **API and SQL steps work in the default install**: JSONPath and OpenAPI checking are core
+  dependencies now. In 2.0.0 they were in the `api` extra, so `headers`, `json_path` and
+  `openapi` checks and `save` values failed with `jsonpath_ng is not installed` after a plain
+  `pip install` or `uvx testzeus-hercules`. The `api` extra stays as an empty alias.
+- **`hercules explore reverify` runs plans as made**: a kept case whose plan had lint errors
+  waited for a plan review nobody could answer and was reported inconclusive without running.
+
+## 2.0.0 (2026-11-23)
+
+Hercules v2 replaces v1: a new engine, command line, configuration and test format.
+See [Migrating from v1](docs/guide/migrating-from-v1.md).
+
+- **Command line**: `hercules` with `setup`, `doctor`, `run`, `plan`, `serve`, `ui`, `mcp`,
+  `init`, `import`, `export` and `version`.
+- **Models**: any OpenAI-compatible endpoint: a local server (Ollama, mlx-vlm, mlx-lm,
+  LM Studio, llama.cpp, vLLM), a hosted API or a LiteLLM proxy. Extra request fields,
+  headers and cache control per endpoint; `hercules doctor` measures what the endpoint
+  supports. Hardware tiers pick a local model and budgets from the machine's memory.
+- **Modes**: hybrid (the default when an OpenRouter key is configured: the LLM reads the
+  steps, JEV makes the decisions, with zero data retention requested and a per-decision
+  fallback to the LLM) and pure (the LLM does everything, or a local Clef server
+  decides). Egress policies `local`, `hybrid-text` and `hybrid`.
+- **No coded deciders**: every step reading and every decision comes from a model;
+  code only executes structured payloads and checks what the page shows.
+- **Engine**: LangGraph run and step graphs; Set-of-Mark perception over frames and
+  shadow roots; page settling; a confidence gate; bounded recovery and re-reading;
+  strict verdicts with an assertion ledger (unverified fails).
+- **Daemon and UI**: `hercules serve` (loopback, token, SQLite queue, one worker process
+  per run), a React tester UI with live screencast, pause, step, skip, retry, approvals,
+  edit and take over, checkpoints and resume after a crash.
+- **Environment tools for coding agents**: the MCP server gains `hercules_list_environments`,
+  `hercules_get_environment`, `hercules_create_environment`, `hercules_update_environment` (an
+  edit made meanwhile in the UI is read again, not overwritten) and
+  `hercules_delete_environment` (refused while saved cases run in it, unless the user
+  confirms). Secret values never go through them: an environment names its secrets, and their
+  values stay in the tester UI or the shell.
+- **Folder tools for coding agents**: the MCP server gains `hercules_list_folders`,
+  `hercules_get_folder`, `hercules_create_folder`, `hercules_update_folder` (rename or move),
+  `hercules_delete_folder` and `hercules_run_folder` (every ready case of a folder as one
+  batch, like the UI's folder run); `hercules_list_runs` takes `batch` to follow it.
+- **Notifications in the UI**: a toast when a run ends (one per folder run), when a run waits
+  for an approval (it stays until the run moves on) and when an Explore session ends; while the
+  page is in the background, a desktop notification and a count in the tab title. All on, with
+  a chime, by default; `ui.notifications` in config.yaml turns any of them off. Runs started
+  with `hercules run` do not go through the UI.
+- **Case folders**: cases in folders under `.hercules/cases/` (up to 8 deep), shown as a
+  tree on the Cases screen with make, rename, move and delete, and **Run folder**, which
+  queues one run per case as a batch.
+- **Coding agents**: `hercules mcp` and `hercules init --agent claude|codex|cursor`.
+- **Tests beyond the UI**: structured API and read-only SQL steps; accessibility, visual
+  baseline and layout checks with fixes verified in the page (axe-core bundled).
+- **Importers**: v1 projects, OpenAPI 3.x specs and requirement documents.
+- **Security scans**: `hercules scan` and `security` steps run the nuclei scanner (an
+  optional external tool; `hercules scan --install` downloads a pinned, checksum-checked
+  release) against the app under test only: its base URL, or an OpenAPI spec's operations
+  sent to it. Intrusive, denial-of-service and fuzzing templates need an explicit opt-in.
+  Findings at or above `fail_on` fail the step; they are evidence, counted in `run.json`
+  (`security`), JUnit and the UI. Credentials are masked in the command, the output and
+  the findings. `hercules doctor` reports the scanner. Replaces the v1 security tools.
+- **Export as code**: a passed run becomes a Playwright Test (TypeScript) or pytest-playwright
+  (Python) file, or a framework-neutral automation spec (`RunResult.automation`): the actions
+  it took, locators proven unique on the live page (frames and shadow DOM included), values
+  with secrets as environment references, its checks, API and SQL calls. `hercules export`,
+  the `hercules_export_code` MCP tool, `GET /api/runs/{id}/export` and an "Export as code"
+  button in the UI. Checks a model judged and steps that cannot be written faithfully are
+  kept as TODO comments and listed for review.
+- **Plan phase**: before the browser starts, the case becomes an explicit plan
+  (`plan.json`, schema `cases/schemas/plan.schema.json`): per step its actions, success
+  criteria (author: the case's words; inferred: the model's expectation) with a check form
+  evaluated on the settled page, needs and risk flags. The plan comes from the same
+  whole-case reading (one structured call per part, cached); the decider audits its
+  coverage and gaps are read again; lint reports the model's findings (stray brackets,
+  markup in values, ambiguous references) and facts (missing secrets, credentials in URLs,
+  unresolved placeholders, query steps with no connection, unconfirmed risky steps).
+  Strict mode (`--strict`, `plan.strict`) stops a run with lint errors before the browser
+  starts. Review: `plan_review: ask` (the default for drafts) waits in
+  `needs_plan_approval`; approve, edit or reject in the UI or with `hercules_approve`;
+  approved plans are reused until the case or the model changes. During the run author
+  criteria fail their step, unmet inferred ones drive a recovery and are then warnings, and
+  every plan change is recorded as an amendment. `hercules plan`, `hercules run --plan`,
+  the `hercules_plan` MCP tool, `POST /api/plans`, `GET /api/runs/{id}/plan` and
+  `/plan/diff`, a Plan tab in the UI; exports assert author criteria and note inferred
+  ones. The daemon's `steps_done` counts finished steps.
+- **Evidence**: screenshots, Set-of-Mark images, observations, decisions, step readings,
+  console and network logs, `junit.xml` and `run.json` per run.
+- **Test clouds**: BrowserStack, Sauce Labs and TestMu AI (formerly LambdaTest). Connect them
+  on the tester UI's Integrations screen or with `hercules cloud connect` (keys saved in
+  `~/.hercules/clouds.env`, mode 600; environment variables win). Run a passed run's exported
+  test on a cloud from the run page or with `hercules cloud run`: web tests in the cloud's
+  browsers (Sauce Labs through `saucectl`), native app tests on its devices, with the
+  session's status and link on the run page. `hercules cloud bundle` and the UI's download
+  write the test as a project with the cloud's CI configuration (`browserstack.yml`,
+  `.sauce/config.yml`, `hyperexecute.yaml`). Native app runs on TestMu AI. The `cloud` extra
+  installs the runner tools.
+- **Telemetry**: anonymous events sent to PostHog (no person profiles, no GeoIP), on by
+  default. Opt out with `--no-telemetry` on any command, `HERCULES_TELEMETRY=0`,
+  `DO_NOT_TRACK=1` or `hercules setup --telemetry off`.
+- **Install in one line**: `uvx testzeus-hercules` installs the `hercules` command, the
+  browsers you choose and runs setup; a prompt in the docs lets a coding agent do the same.
+  Python 3.13 to 3.15.
+- **Browsers**: Chromium, Chrome, Edge, Firefox and WebKit, with Playwright's launch and
+  context options (locale, time zone, signed-in state, headers, proxy, ...) in environments,
+  exported code and cloud runs. Mobile web on Playwright device profiles; native Android and
+  iOS apps through Appium.
+- **Exploratory testing**: `hercules explore`, time-boxed bug hunts with reproduced findings.
+- **Packaging and releases**: SPDX licence metadata; releases from version tags only, after the
+  packages are checked and installed on every supported Python and the test suite passes;
+  PyPI trusted publishing with attestations; the Docker image for amd64 and arm64 on Docker
+  Hub (`testzeus/hercules`) with SBOM and provenance. CI runs the tests on every pull request.
