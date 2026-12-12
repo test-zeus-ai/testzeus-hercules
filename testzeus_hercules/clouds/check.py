@@ -6,6 +6,8 @@
 * TestMu AI: ``GET https://api.lambdatest.com/automation/api/v1/builds?limit=1``
 * Hearth: ``GET <farm>/api/me`` with the key as a bearer token (it answers the team and its session limit); when a pool
   is set, ``GET <farm>/api/pools`` must list it
+* WebRouter: no call at all. Its backends bill a browser session from the moment it opens, so the check only says which
+  backend is set and whether the ``webrouter`` extra is installed; the backend checks its key when a run opens a session
 
 The answer says only whether the cloud accepted the credentials; it never contains them.
 """
@@ -13,6 +15,7 @@ The answer says only whether the cloud accepted the credentials; it never contai
 from __future__ import annotations
 
 import urllib.parse
+import importlib.util
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -123,6 +126,8 @@ def _version_note(pools: list[dict[str, Any]]) -> str:
 async def check_credentials(cloud: CloudId, credentials: CloudCredentials, settings: Settings, client_factory: ClientFactory = httpx.AsyncClient) -> CheckResult:
     """Whether ``cloud`` accepts ``credentials``."""
     name = cloud_info(cloud).name
+    if cloud == "webrouter":
+        return _check_webrouter(credentials)
     if credentials.auth is None:
         return CheckResult(False, f"no {name} credentials: set {credentials.username_env} and {credentials.access_key_env}, or connect {name} in the tester UI")
     try:
@@ -150,3 +155,17 @@ async def check_credentials(cloud: CloudId, credentials: CloudCredentials, setti
     if response.status_code >= 400:
         return CheckResult(False, f"{name} answered HTTP {response.status_code}")
     return CheckResult(True, f"connected to {name} as {credentials.username}")
+
+
+def _check_webrouter(credentials: CloudCredentials) -> CheckResult:
+    """What can be known about WebRouter without opening a session, which its cloud backends bill for."""
+    if not credentials.found:
+        return CheckResult(
+            False,
+            f"no WebRouter backend: set {credentials.username_env} (local needs no key; steel, browserbase, hyperbrowser, anchor or kernel also need {credentials.access_key_env})",
+        )
+    if importlib.util.find_spec("web_router") is None:
+        return CheckResult(False, "WebRouter is not installed: pip install 'testzeus-hercules[webrouter]'")
+    if credentials.username == "local":
+        return CheckResult(True, "WebRouter will launch a Chromium on this machine (the local backend needs no key)")
+    return CheckResult(True, f"WebRouter will use the {credentials.username} backend with the key in {credentials.access_key_env}; it is not verified here, so no billed session starts")

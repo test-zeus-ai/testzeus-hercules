@@ -501,6 +501,7 @@ hercules cloud bundle <run-id> --cloud saucelabs --out signin-sauce.zip   # the 
 | [BrowserStack](https://www.browserstack.com) | Hercules runs the test in a BrowserStack browser | BrowserStack devices |
 | [Sauce Labs](https://saucelabs.com) | `saucectl` runs it in Sauce's cloud | Sauce Labs devices |
 | [TestMu AI](https://www.testmuai.com) | Hercules runs the test in a TestMu browser | TestMu real devices |
+| [WebRouter](https://github.com/Nimbleway/webrouter) (`pip install 'testzeus-hercules[webrouter]'`) | Hercules runs the test in Chromium on a WebRouter backend: `local` (no key) or a cloud backend | Not supported |
 
 Keys are never shown, logged or written into exported files. See
 [Running tests on clouds](docs/guide/clouds.md).

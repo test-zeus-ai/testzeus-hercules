@@ -5,6 +5,10 @@ Hearth, TestZeus's free self-hosted farm, is the exception in name only: its "us
 (``HEARTH_POOL``, any pool the farm has). The URL is checked on its way in (http or https, a host, no user name,
 password, query or fragment) and kept without a trailing slash.
 
+WebRouter's "user name" is its browser backend (``WEBROUTER_BROWSER``: ``local``, ``steel``, ``browserbase``,
+``hyperbrowser``, ``anchor`` or ``kernel``) and its "access key" that backend's key (``WEBROUTER_BROWSER_KEY``); the
+``local`` backend, a Chromium on this machine, needs no key.
+
 Each cloud's user name and access key live in the environment variables named in ``mobile.<cloud>``
 (``BROWSERSTACK_USERNAME``/``BROWSERSTACK_ACCESS_KEY``, ``SAUCE_USERNAME``/``SAUCE_ACCESS_KEY`` and
 ``LT_USERNAME``/``LT_ACCESS_KEY`` by default). When the environment does not hold them, the private file
@@ -24,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from testzeus_hercules.clouds.registry import CLOUD_IDS, CloudId, cloud_info
+from testzeus_hercules.clouds.registry import CLOUD_IDS, WEBROUTER_BACKENDS, CloudId, cloud_info
 from testzeus_hercules.kernel.private_env import EDIT_LOCK, read_private_env, write_private_env
 from testzeus_hercules.kernel.settings import DeviceCloudSettings, Settings
 
@@ -69,7 +73,7 @@ class CloudCredentials:
 
     @property
     def found(self) -> bool:
-        return bool(self.username and self.access_key)
+        return bool(self.username and (self.access_key or needs_no_key(self.cloud, self.username)))
 
     @property
     def auth(self) -> tuple[str, str] | None:
@@ -78,6 +82,11 @@ class CloudCredentials:
 
 # User names copied from a docs example instead of the real one: YOUR_USERNAME, <username>, ${USER}, changeme.
 _PLACEHOLDER = re.compile(r"(your[_ -]?\w*|<[^>]*>|\$\{?\w+\}?|x{3,}|changeme|change[_-]me|username|user[_-]?name|example\w*|placeholder)", re.IGNORECASE)
+
+
+def needs_no_key(cloud: CloudId, username: str | None) -> bool:
+    """Whether ``username`` works without an access key on ``cloud`` (WebRouter's local backend)."""
+    return bool(username) and username in cloud_info(cloud).keyless
 
 
 def placeholder_problem(credentials: CloudCredentials) -> str | None:
@@ -183,11 +192,11 @@ def find_credentials(cloud: CloudId, settings: Settings, env: Mapping[str, str])
     stored, problem = read_clouds_file(settings.home_dir)
     region, region_source = _region(cloud, config, env, stored)
     username, key = (env.get(names[0], "").strip(), env.get(names[1], "").strip())
-    if username and key:
-        return CloudCredentials(cloud, *names, source="env", username=username, access_key=key, region=region, region_source=region_source)
+    if username and (key or needs_no_key(cloud, username)):
+        return CloudCredentials(cloud, *names, source="env", username=username, access_key=key or None, region=region, region_source=region_source)
     username, key = (stored.get(names[0], ""), stored.get(names[1], ""))
-    if username and key:
-        return CloudCredentials(cloud, *names, source="file", username=username, access_key=key, region=region, region_source=region_source)
+    if username and (key or needs_no_key(cloud, username)):
+        return CloudCredentials(cloud, *names, source="file", username=username, access_key=key or None, region=region, region_source=region_source)
     return CloudCredentials(cloud, *names, source="none", problem=problem, region=region, region_source=region_source)
 
 
@@ -196,9 +205,10 @@ def with_cloud_credentials(env: Mapping[str, str], settings: Settings) -> dict[s
     merged = dict(env)
     for cloud in CLOUD_IDS:
         found = find_credentials(cloud, settings, env)
-        if found.source == "file" and found.username and found.access_key:
+        if found.source == "file" and found.found and found.username:
             merged[found.username_env] = found.username
-            merged[found.access_key_env] = found.access_key
+            if found.access_key:
+                merged[found.access_key_env] = found.access_key
     return merged
 
 
@@ -244,11 +254,17 @@ def save_credentials(cloud: CloudId, settings: Settings, username: str, access_k
     checked = _checked_region(cloud, region) if region is not None else None
     identity = cloud_info(cloud)
     user = farm_url(_clean(username, identity.identity_label)) if identity.self_hosted else _clean(username, identity.identity_label)
-    cleaned = {config.username_env: user, config.access_key_env: _clean(access_key, identity.secret_label)}
+    if cloud == "webrouter" and user not in WEBROUTER_BACKENDS:
+        raise CredentialError(f"the WebRouter backend must be one of {', '.join(WEBROUTER_BACKENDS)}")
+    cleaned = {config.username_env: user}
+    if access_key.strip() or not needs_no_key(cloud, user):
+        cleaned[config.access_key_env] = _clean(access_key, identity.secret_label)
     if checked is not None:
         cleaned[REGION_ENV[cloud]] = checked
     with EDIT_LOCK:
-        path = _write(settings.home_dir, {**_saved_values(settings), **cleaned})
+        # A backend saved without a key drops the key saved for the one before it.
+        kept = {name: value for name, value in _saved_values(settings).items() if name != config.access_key_env or name in cleaned}
+        path = _write(settings.home_dir, {**kept, **cleaned})
         forget_catalog(settings.home_dir, cloud)
         return path
 

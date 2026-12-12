@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -45,7 +45,7 @@ from testzeus_hercules.clouds.credentials import (
     save_region,
 )
 from testzeus_hercules.clouds.devices import DeviceCatalog, DeviceFetchError, fetch_devices, load_catalog, save_catalog
-from testzeus_hercules.clouds.registry import CLOUD_IDS, CLOUDS, CloudId
+from testzeus_hercules.clouds.registry import APP_CLOUD_IDS, CLOUDS, CloudId
 from testzeus_hercules.clouds.runner import CloudRunError, CloudRuns, requirements
 from testzeus_hercules.llm.providers import is_local_url
 
@@ -82,6 +82,14 @@ class CloudRunCreate(BaseModel):
     platform_version: str | None = Field(default=None, pattern=_VERSION)
     allow_failed: bool = False
 
+    @field_validator("cloud")
+    @classmethod
+    def _in_app(cls, cloud: CloudId) -> CloudId:
+        # A cloud without its own card on the Integrations screen runs from the command line only.
+        if cloud not in APP_CLOUD_IDS:
+            raise ValueError(f"{CLOUDS[cloud].name} runs from the command line only: hercules cloud run RUN --cloud {cloud}")
+        return cloud
+
 
 def _api_error(status: int, message: str) -> Exception:
     from testzeus_hercules.daemon.app import ApiError
@@ -91,8 +99,8 @@ def _api_error(status: int, message: str) -> Exception:
 
 def _cloud(request: Request) -> CloudId:
     cloud = request.path_params["cloud"]
-    if cloud not in CLOUD_IDS:
-        raise _api_error(404, f"unknown cloud {cloud!r}; use one of {', '.join(CLOUD_IDS)}")
+    if cloud not in APP_CLOUD_IDS:
+        raise _api_error(404, f"unknown cloud {cloud!r}; use one of {', '.join(APP_CLOUD_IDS)}")
     return cloud  # type: ignore[no-any-return]
 
 
@@ -135,7 +143,7 @@ async def list_clouds(request: Request, daemon: Daemon) -> Response:
     settings = daemon.config.settings
     return JSONResponse(
         {
-            "clouds": [cloud_view(daemon, cloud) for cloud in CLOUD_IDS],
+            "clouds": [cloud_view(daemon, cloud) for cloud in APP_CLOUD_IDS],
             "keys_file": str(clouds_file(settings.home_dir)),
             "egress_allows": settings.egress.policy != "local",
             "browsers": list(BROWSERS),
