@@ -236,6 +236,14 @@ class TestMuSettings(DeviceCloudSettings):
     access_key_env: str = Field(default="LT_ACCESS_KEY", pattern=_ENV_VAR_NAME)
 
 
+class WebRouterSettings(DeviceCloudSettings):
+    """WebRouter (web tests only): the variables hold the browser backend (``local``, ``steel``, ``browserbase``,
+    ``hyperbrowser``, ``anchor`` or ``kernel``) and that backend's key (none for ``local``)."""
+
+    username_env: str = Field(default="WEBROUTER_BROWSER", pattern=_ENV_VAR_NAME)
+    access_key_env: str = Field(default="WEBROUTER_BROWSER_KEY", pattern=_ENV_VAR_NAME)
+
+
 class MobileSettings(_Section):
     """Native app tests (see docs/guide/mobile-testing.md): the local Appium server cases use unless they name another
     (``appium_url``) or a device cloud, how long a device session may take to start, and the device clouds. The device
@@ -248,6 +256,7 @@ class MobileSettings(_Section):
     browserstack: DeviceCloudSettings = Field(default_factory=DeviceCloudSettings)
     saucelabs: SauceLabsSettings = Field(default_factory=SauceLabsSettings)
     testmu: TestMuSettings = Field(default_factory=TestMuSettings)
+    webrouter: WebRouterSettings = Field(default_factory=WebRouterSettings)
 
 
 _SECTIONS: Mapping[str, type[_Section]] = MappingProxyType(

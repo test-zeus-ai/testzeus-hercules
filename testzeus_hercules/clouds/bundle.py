@@ -7,6 +7,11 @@ Web runs on Hearth, BrowserStack and TestMu AI (``connect``): the pytest-playwri
 A Hearth conftest connects to ``<HEARTH_URL>/playwright/<engine>`` with the key as a bearer header (and ``?pool=`` when
 ``HEARTH_POOL`` is set).
 
+Web runs on WebRouter (``connect``) use the same project with a ``browser`` fixture that opens a session on the WebRouter
+backend in ``WEBROUTER_BROWSER`` (``local`` launches a Chromium on this machine, with no key) and connects to it over
+CDP. The session is released when the test run ends, passed, failed or stopped (the runner's SIGTERM ends the run as an
+interrupt, so the fixture's teardown still runs). WebRouter runs Chromium only.
+
 Web runs on Sauce Labs (``saucectl``): the Playwright Test (TypeScript) export, ``package.json``,
 ``playwright.config.ts``, ``.sauce/config.yml`` and a README; ``saucectl run`` uploads the project and runs it
 in Sauce's cloud.
@@ -51,6 +56,11 @@ BUILD_ENV = "HERCULES_CLOUD_BUILD"
 WS_ENDPOINT_ENV = "HERCULES_CLOUD_WS_ENDPOINT"
 # The connect conftest prints this marker with the cloud's session link, for the Hercules runner to pick up.
 SESSION_MARKER = "HERCULES_CLOUD_SESSION_URL="
+# The oldest WebRouter the WebRouter conftest works with.
+WEBROUTER_MIN_VERSION = "0.17"
+# The longest a WebRouter backend keeps a session: the runner's own limit for a cloud run (30 minutes), so a session
+# the test could not release (the process was killed) still ends on its own.
+WEBROUTER_SESSION_TIMEOUT_S = 30 * 60
 
 _BROWSERSTACK_BROWSER = {"chrome": "chrome", "edge": "edge", "chromium": "playwright-chromium", "firefox": "playwright-firefox", "webkit": "playwright-webkit"}
 _BROWSERSTACK_OS = {"windows": ("Windows", "11"), "macos": ("OS X", "Sonoma")}
@@ -140,6 +150,8 @@ def web_bundle(
     options = options.for_run(result)
     if cloud == "hearth" and options.browser == "edge":
         raise ExportError("Hearth runs Playwright in Chromium, Firefox or WebKit, not Edge; choose chrome (the same Chromium), chromium, firefox or webkit")
+    if cloud == "webrouter" and options.browser not in ("chrome", "chromium"):
+        raise ExportError(f"WebRouter runs Chromium only, not {options.browser}; choose chrome or chromium (the same Chromium)")
     names = credentials or credential_env(cloud)
     auth = {**_auth_files(result, project_dir), **_upload_files(result, project_dir)}
     if cloud_info(cloud).web_mode == "saucectl":
@@ -153,7 +165,7 @@ def web_bundle(
         **auth,
         exported.filename: exported.code,
         "conftest.py": connect_conftest(cloud, options, names, build_label(result)),
-        "requirements.txt": f"pytest>=8\npytest-playwright>=0.5\nplaywright=={playwright_version()}\n",
+        "requirements.txt": f"pytest>=8\npytest-playwright>=0.5\nplaywright=={playwright_version()}\n" + (f"webrouter>={WEBROUTER_MIN_VERSION}\n" if cloud == "webrouter" else ""),
     }
     if cloud == "browserstack":
         files["browserstack.yml"] = _browserstack_yml(options, names, build_label(result))
@@ -203,12 +215,19 @@ def connect_conftest(cloud: CloudId, options: WebOptions, names: tuple[str, str]
     """A conftest.py that runs this folder's Playwright tests in the cloud's browser."""
     name = cloud_info(cloud).name
     user, key = names
-    header = f'''"""Runs this folder's Playwright tests in a {name} browser.
-
-Needs {user} and {key} in the environment{" (the farm's address and the team's key; HEARTH_POOL names a pool)" if cloud == "hearth" else ""}. Choose the browser and OS with {BROWSER_ENV}
+    if cloud == "webrouter":
+        needs = f"""Needs {user} in the environment: the WebRouter browser backend (local, steel, browserbase, hyperbrowser, anchor or
+kernel; default local, a Chromium on this machine), and {key}, that backend's key (not for local). WebRouter
+runs Chromium only. The session is released when the tests end, pass, fail or are stopped. Set {CONNECT_ENV}=0
+to use a browser pytest-playwright launches, or {WS_ENDPOINT_ENV} to the address of a Playwright server."""
+    else:
+        needs = f"""Needs {user} and {key} in the environment{" (the farm's address and the team's key; HEARTH_POOL names a pool)" if cloud == "hearth" else ""}. Choose the browser and OS with {BROWSER_ENV}
 (chrome, edge, chromium, firefox or webkit) and {OS_ENV} (windows or macos). Set {CONNECT_ENV}=0 to use a local browser
 (or the one a cloud runner such as the BrowserStack SDK or HyperExecute provides), or {WS_ENDPOINT_ENV}
-to the address of another Playwright server.
+to the address of another Playwright server."""
+    header = f'''"""Runs this folder's Playwright tests in a {name} browser.
+
+{needs}
 """
 
 from __future__ import annotations
@@ -288,6 +307,54 @@ def _status_script(passed: bool, reason: str) -> str:
 
 DETAILS_SCRIPT = "browserstack_executor: " + json.dumps({{"action": "getSessionDetails"}})
 """
+    elif cloud == "webrouter":
+        endpoint = f"""
+import signal
+
+# WebRouter's backends run Chromium only.
+ENGINE = "chromium"
+# The longest the backend keeps the session, so one this test could not release (the process was killed) still ends.
+SESSION_TIMEOUT_S = {WEBROUTER_SESSION_TIMEOUT_S}
+WEBROUTER_MISSING = (
+    "this project opens its browser through WebRouter, which is not installed: "
+    "pip install -r requirements.txt, or pip install 'testzeus-hercules[webrouter]'"
+)
+# The session's watch-only page, when the backend has one (never its CDP or control address: those are credentials).
+_LINK = ""
+
+
+def _router():
+    \"\"\"The backend named in {user} and a WebRouter that takes its key from {key} only, never from other variables.\"\"\"
+    try:
+        from web_router import WebRouter
+    except ImportError:
+        raise RuntimeError(WEBROUTER_MISSING) from None
+    backend = os.environ.get("{user}", "").strip() or "local"
+    key = os.environ.get("{key}", "").strip()
+    config = {{}}
+    if backend == "local":
+        if os.environ.get("CHROME_PATH"):
+            config["local"] = {{"executable_path": os.environ["CHROME_PATH"]}}
+    elif key:
+        config[backend] = {{"api_key": key}}
+    return backend, WebRouter(provider_config=config or None, use_environment=False)
+
+
+def _interrupt(signum, frame):
+    # The Hercules runner stops a test with SIGTERM: end it as an interrupt, so pytest still tears the session down.
+    raise KeyboardInterrupt
+
+
+def _session_link() -> str:
+    return _LINK
+
+
+def _status_script(passed: bool, reason: str) -> str:
+    return ""
+
+
+DETAILS_SCRIPT = ""
+"""
     else:
         endpoint = f"""
 
@@ -317,7 +384,7 @@ def _status_script(passed: bool, reason: str) -> str:
 
 DETAILS_SCRIPT = "lambdatest_action: " + json.dumps({{"action": "getTestDetails"}})
 """
-    if cloud != "hearth":
+    if cloud not in ("hearth", "webrouter"):
         endpoint += """
 
 def _connect_options() -> dict:
@@ -327,7 +394,41 @@ def _connect_options() -> dict:
 def _session_link() -> str:
     return ""
 """
-    fixtures = f'''
+    if cloud == "webrouter":
+        browser_fixture = f'''
+
+@pytest.fixture(scope="session")
+def browser(playwright, launch_browser):
+    """A browser on the WebRouter backend (one session per test run), released however the run ends; a local one when {CONNECT_ENV}=0."""
+    global _LINK
+    if not CONNECT:
+        browser = launch_browser()
+        yield browser
+        browser.close()
+        return
+    if WS_ENDPOINT:
+        browser = playwright.chromium.connect(WS_ENDPOINT)
+        yield browser
+        browser.close()
+        return
+    signal.signal(signal.SIGTERM, _interrupt)
+    backend, router = _router()
+    try:
+        with router.open_browser(provider=backend, timeout=SESSION_TIMEOUT_S) as session:
+            _LINK = session.live_view_url or ""
+            browser = playwright.chromium.connect_over_cdp(session.cdp_url)
+            try:
+                yield browser
+            finally:
+                try:
+                    browser.close()
+                except Exception:  # the session is released below either way
+                    pass
+    finally:
+        router.close()
+'''
+    else:
+        browser_fixture = f'''
 
 @pytest.fixture(scope="session")
 def browser(playwright, launch_browser):
@@ -340,7 +441,8 @@ def browser(playwright, launch_browser):
     browser = getattr(playwright, ENGINE).connect(WS_ENDPOINT or _endpoint(BUILD), **_connect_options())
     yield browser
     browser.close()
-
+'''
+    fixtures = f'''
 
 def pytest_configure(config):
     """Without --browser, run the tests in the cloud browser's engine (a test marked only_browser needs it)."""
@@ -381,7 +483,7 @@ def _cloud_session(request):
     except Exception:
         pass
 '''
-    return header + endpoint + fixtures
+    return header + endpoint + browser_fixture + fixtures
 
 
 def _browserstack_yml(options: WebOptions, names: tuple[str, str], build: str) -> str:
@@ -471,9 +573,45 @@ def _hearth_readme(exported: ExportResult, names: tuple[str, str]) -> str:
     )
 
 
+def _webrouter_readme(exported: ExportResult, names: tuple[str, str]) -> str:
+    return "\n".join(
+        [
+            f"# {exported.case_id} on WebRouter",
+            "",
+            f"Exported by Hercules from run {exported.run_id}. `conftest.py` opens a Chromium session through WebRouter",
+            "(https://github.com/Nimbleway/webrouter, docs: https://docs.webrouter.net/browser) and connects Playwright to it over CDP.",
+            "",
+            "## Run it",
+            "",
+            "```bash",
+            "pip install -r requirements.txt",
+            f"export {names[0]}=local   # a Chromium on this machine: no key, nothing billed",
+            "pytest tests",
+            "```",
+            "",
+            f"For a cloud backend set `{names[0]}` to steel, browserbase, hyperbrowser, anchor or kernel and `{names[1]}` to its key.",
+            "Cloud backends bill a session from the moment it opens. The test releases the session when it ends, whether it passed,",
+            f"failed or was stopped, and the backend ends it on its own after {WEBROUTER_SESSION_TIMEOUT_S // 60} minutes.",
+            "",
+            "WebRouter runs Chromium only. Whether the run prints a session link depends on the backend: one is printed only when the",
+            "backend offers a watch-only page.",
+            "",
+            "## Environment",
+            "",
+            f"- `{names[0]}`: the browser backend (default `local`)",
+            f"- `{names[1]}`: the backend's key (not for `local`)",
+            "- `CHROME_PATH`: the Chromium the `local` backend launches, when it is not installed in the usual places",
+            *_env_lines(exported.env),
+            "",
+        ]
+    )
+
+
 def _web_readme(cloud: CloudId, exported: ExportResult, names: tuple[str, str]) -> str:
     if cloud == "hearth":
         return _hearth_readme(exported, names)
+    if cloud == "webrouter":
+        return _webrouter_readme(exported, names)
     info = cloud_info(cloud)
     ci = (
         "pip install browserstack-sdk\nHERCULES_CLOUD_CONNECT=0 browserstack-sdk pytest tests"

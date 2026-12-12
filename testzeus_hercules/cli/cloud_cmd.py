@@ -28,10 +28,13 @@ if TYPE_CHECKING:
     from testzeus_hercules.clouds.runner import CloudRunRecord
     from testzeus_hercules.kernel.settings import Settings
 
-CLOUD_CHOICES = ("hearth", "browserstack", "saucelabs", "testmu")
+CLOUD_CHOICES = ("hearth", "browserstack", "saucelabs", "testmu", "webrouter")
+DEVICE_CLOUD_CHOICES = ("hearth", "browserstack", "saucelabs", "testmu")
+WEBROUTER_BACKEND_CHOICES = ("local", "steel", "browserbase", "hyperbrowser", "anchor", "kernel")
 SAUCELABS_REGION_CHOICES = ("us-west-1", "us-east-4", "eu-central-1")
 TESTMU_REGION_CHOICES = ("us", "eu", "ap")
-_CLOUD_HELP = "hearth (the free self-hosted farm), browserstack, saucelabs or testmu (TestMu AI, formerly LambdaTest)"
+_CLOUD_HELP = "hearth (the free self-hosted farm), browserstack, saucelabs, testmu (TestMu AI, formerly LambdaTest) or webrouter (web tests in Chromium, local or on a cloud backend)"
+_DEVICE_CLOUD_HELP = "hearth (the free self-hosted farm), browserstack, saucelabs or testmu (TestMu AI, formerly LambdaTest)"
 
 
 def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -49,13 +52,16 @@ def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentPars
         description=(
             "Save a cloud's user name and access key and check them. The key is read from standard input, never an argument: "
             'echo "$KEY" | hercules cloud connect testmu --username NAME. '
-            'For Hearth give the farm\'s address instead of a user name: echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com'
+            'For Hearth give the farm\'s address instead of a user name: echo "$HEARTH_KEY" | hercules cloud connect hearth --url https://hearth.example.com. '
+            "For WebRouter give the browser backend instead: hercules cloud connect webrouter --backend local < /dev/null "
+            '(no key), or echo "$STEEL_API_KEY" | hercules cloud connect webrouter --backend steel'
         ),
     )
     connect.add_argument("cloud", choices=CLOUD_CHOICES, help=_CLOUD_HELP)
     connect.add_argument("--username", default=None, help="the cloud user name (from its account page, not an example); not for Hearth")
     connect.add_argument("--url", default=None, help="Hearth: the farm's address, for example https://hearth.example.com or http://localhost:8080")
     connect.add_argument("--pool", default=None, help="Hearth: use this pool instead of the farm's default for the engine or device")
+    connect.add_argument("--backend", choices=WEBROUTER_BACKEND_CHOICES, default=None, help="WebRouter: the browser backend (local needs no key)")
     connect.add_argument(
         "--region",
         choices=SAUCELABS_REGION_CHOICES + TESTMU_REGION_CHOICES,
@@ -67,7 +73,7 @@ def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentPars
         help="the mobile devices and desktop browsers a connected cloud offers the account",
         description="Show the mobile devices and desktop browsers a connected cloud offers the account. The list is fetched once and kept until the cloud is disconnected.",
     )
-    devices.add_argument("cloud", choices=CLOUD_CHOICES, help=_CLOUD_HELP)
+    devices.add_argument("cloud", choices=DEVICE_CLOUD_CHOICES, help=_DEVICE_CLOUD_HELP)
     devices.add_argument("--refresh", action="store_true", help="fetch the list from the cloud again")
     devices.add_argument("--json", action="store_true", help="print JSON")
     for name, text in (("check", "check that the cloud accepts the current credentials"), ("disconnect", "remove the saved credentials of a cloud")):
@@ -131,6 +137,17 @@ def run_cloud_command(args: argparse.Namespace, *, env: Mapping[str, str] | None
 
 def _identity(args: argparse.Namespace, err: TextIO) -> tuple[str | None, str | None]:
     """The cloud's "user name" (a Hearth farm's URL) and its region (a Hearth pool), or ``(None, None)`` after saying what is wrong."""
+    if args.cloud == "webrouter":
+        if args.username or args.url or args.pool or args.region:
+            err.write("hercules: error: WebRouter takes --backend, not --username, --url, --pool or --region\n")
+            return None, None
+        if not args.backend:
+            err.write(f"hercules: error: give the browser backend with --backend ({', '.join(WEBROUTER_BACKEND_CHOICES)})\n")
+            return None, None
+        return args.backend, None
+    if args.backend:
+        err.write("hercules: error: --backend is for WebRouter only\n")
+        return None, None
     if args.cloud == "hearth":
         if args.username or args.region:
             err.write("hercules: error: Hearth takes --url (the farm's address) and --pool, not --username or --region\n")
@@ -151,7 +168,7 @@ def _identity(args: argparse.Namespace, err: TextIO) -> tuple[str | None, str | 
 def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json: bool) -> int:
     from testzeus_hercules.clouds.credentials import find_credentials, placeholder_problem
     from testzeus_hercules.clouds.registry import CLOUD_IDS, CLOUDS
-    from testzeus_hercules.clouds.runner import requirements
+    from testzeus_hercules.clouds.runner import requirements, webrouter_missing
     from testzeus_hercules.cli.style import Style
 
     rows: list[dict[str, Any]] = []
@@ -165,8 +182,8 @@ def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json:
                 "connected": found.found,
                 "source": found.source,
                 "username": found.username,
-                "web": requirements("web", info.web_mode) or ("ready" if found.found else "not connected"),
-                "native": requirements("mobile", "appium") or ("ready" if found.found else "not connected"),
+                "web": requirements("web", info.web_mode) or (webrouter_missing() if cloud == "webrouter" else None) or ("ready" if found.found else "not connected"),
+                "native": (requirements("mobile", "appium") or ("ready" if found.found else "not connected")) if info.mobile else "not supported",
                 "problem": placeholder_problem(found) or found.problem,
             }
         )
@@ -176,7 +193,7 @@ def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json:
     style = Style.for_stream(out, env)
     for row in rows:
         where = {"env": "from the environment", "file": "from ~/.hercules/clouds.env", "none": "not connected"}[row["source"]]
-        user = (f" to {row['username']}" if row["cloud"] == "hearth" else f" as {row['username']}") if row["username"] else ""
+        user = ({"hearth": f" to {row['username']}", "webrouter": f" with the {row['username']} backend"}.get(row["cloud"], f" as {row['username']}")) if row["username"] else ""
         state = style.ok(f"connected {where}{user}") if row["connected"] else style.dim(where)
         name = f"{row['name']:<13}"
         out.write(f"{style.bold(name)} {state}\n")
@@ -192,14 +209,14 @@ def _list(settings: "Settings", env: Mapping[str, str], out: TextIO, *, as_json:
 def _readiness(text: str, style: Any) -> str:
     if text == "ready":
         return style.ok(text)
-    return style.dim(text) if text == "not connected" else style.warn(text)
+    return style.dim(text) if text in ("not connected", "not supported") else style.warn(text)
 
 
 def _connect(cloud: "CloudId", username: str, region: str | None, settings: "Settings", env: Mapping[str, str], stdin: TextIO, out: TextIO, err: TextIO) -> int:
-    from testzeus_hercules.clouds.credentials import CredentialError, save_credentials
+    from testzeus_hercules.clouds.credentials import CredentialError, needs_no_key, save_credentials
 
     key = stdin.readline().strip()
-    if not key:
+    if not key and not needs_no_key(cloud, username):
         err.write('hercules: error: pipe the access key on standard input, for example: echo "$KEY" | hercules cloud connect ...\n')
         return 2
     try:

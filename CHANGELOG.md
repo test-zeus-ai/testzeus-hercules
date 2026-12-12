@@ -5,6 +5,15 @@
 - **Hercules is now licensed under Apache 2.0**: the licence changes from AGPL-3.0 to the
   Apache License, Version 2.0, for the package, the UI package and the Docker image labels.
   Releases made before this change stay under the licence they shipped with.
+- **WebRouter as a cloud for web tests (command line)**: `hercules cloud run <run> --cloud webrouter` runs
+  a passed web run in a Chromium session opened through [WebRouter](https://github.com/Nimbleway/webrouter),
+  on its `local` backend (a Chromium on your machine, no key) or a cloud backend (Steel, Browserbase,
+  Hyperbrowser, Anchor, Kernel). Install it with `pip install 'testzeus-hercules[webrouter]'` and connect
+  it with `hercules cloud connect webrouter --backend local`, or set `WEBROUTER_BROWSER` and
+  `WEBROUTER_BROWSER_KEY`. The exported `conftest.py` connects over CDP and releases the session when the
+  run ends, passed, failed or stopped. `hercules cloud check webrouter` opens no session. Chromium only.
+- **A cloud run stopped at its time limit is asked to stop first**: the test gets SIGTERM and 5 seconds to
+  end its cloud session before it is killed, as when a run is cancelled.
 
 ## 2.0.3 (2026-12-01)
 

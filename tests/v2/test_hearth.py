@@ -558,7 +558,7 @@ def test_cloud_list_names_hearth_first_with_the_farm(tmp_path: Path) -> None:
     assert "hercules cloud connect hearth --url" in out
     code, rows, _ = _cli(["cloud", "list", "--json"], tmp_path, env={"HEARTH_URL": FARM, "HEARTH_KEY": KEY})
     listed = json.loads(rows)
-    assert [row["cloud"] for row in listed] == ["hearth", "browserstack", "saucelabs", "testmu"]
+    assert [row["cloud"] for row in listed] == ["hearth", "browserstack", "saucelabs", "testmu", "webrouter"]
     assert (listed[0]["connected"], listed[0]["username"], KEY in rows) == (True, FARM, False)
     code, text, _ = _cli(["cloud", "list"], tmp_path, env={"HEARTH_URL": FARM, "HEARTH_KEY": KEY})
     assert f"connected from the environment to {FARM}" in text

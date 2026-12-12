@@ -5,6 +5,8 @@ A cloud run writes its project (see :mod:`testzeus_hercules.clouds.bundle`) to
 
 * web on Hearth, BrowserStack or TestMu AI: ``python -m pytest`` with the connect conftest (needs ``pytest-playwright``,
   in the ``cloud`` extra);
+* web on WebRouter: the same, with a conftest that opens a WebRouter browser session and connects to it over CDP
+  (also needs the ``webrouter`` extra);
 * web on Sauce Labs: ``saucectl run`` (needs ``saucectl`` on the PATH);
 * native app: the app file is uploaded to the cloud first when the run used one, then ``python -m pytest`` runs the
   Appium test (needs ``Appium-Python-Client``, in the ``cloud`` extra).
@@ -64,6 +66,7 @@ RUN_TIMEOUT_S = 30 * 60
 LOG_TAIL_CHARS = 20_000
 MAX_LOG_BYTES = 2_000_000
 CLOUD_EXTRA_HINT = "pip install 'testzeus-hercules[cloud]'"
+WEBROUTER_EXTRA_HINT = "pip install 'testzeus-hercules[webrouter]'"
 _ID = re.compile(r"^[a-f0-9]{12}$")
 _SAUCE_JOB = re.compile(r"https://app\.(?:[a-z0-9-]+\.)?saucelabs\.com/tests/[0-9a-f]{16,}")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -111,8 +114,8 @@ def _now() -> str:
 
 
 def _masks(credentials: CloudCredentials) -> list[str]:
-    # A Hearth farm's address is not a secret (it is how the test and its log name the farm); only its key is.
-    values = [value for value in (credentials.access_key, None if credentials.cloud == "hearth" else credentials.username) if value]
+    # A Hearth farm's address or a WebRouter backend's name is not a secret (it is how the test and its log name it); only the key is.
+    values = [value for value in (credentials.access_key, credentials.username if cloud_info(credentials.cloud).identity_secret else None) if value]
     forms: list[str] = []
     for value in values:
         escaped = json.dumps(value)[1:-1]
@@ -158,6 +161,13 @@ def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> No
             process.kill()
         else:
             process.terminate()
+
+
+def webrouter_missing() -> str | None:
+    """Why a web test cannot run in a WebRouter browser here (None: it can)."""
+    if importlib.util.find_spec("web_router") is None:
+        return f"running the exported test in a WebRouter browser needs WebRouter: {WEBROUTER_EXTRA_HINT}"
+    return None
 
 
 def requirements(kind: str, mode: str) -> str | None:
@@ -260,7 +270,7 @@ class CloudRuns:
         if not credentials.found:
             raise CloudRunError(f"{info.name} is not connected: connect it on the Integrations screen, or set {credentials.username_env} and {credentials.access_key_env}")
         bundle = self.bundle(result, cloud, web, mobile)
-        missing = requirements(bundle.kind, bundle.mode)
+        missing = requirements(bundle.kind, bundle.mode) or (webrouter_missing() if cloud == "webrouter" else None)
         if missing:
             raise CloudRunError(missing)
         forbidden = forbidden_variables(self.settings)
@@ -349,7 +359,9 @@ class CloudRuns:
         log_path = self._dir(record.id) / "output.log"
         try:
             # Only what Python, Playwright and saucectl need, and the variables the export declares: never the daemon's whole environment.
-            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *(item.name for item in bundle.env))
+            # CHROME_PATH: the Chromium WebRouter's local backend launches, when it is not in the usual places.
+            local_browser = ("CHROME_PATH",) if record.cloud == "webrouter" else ()
+            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *local_browser, *(item.name for item in bundle.env))
             env = child_environment(self.env, keep=keep, prefixes=("PLAYWRIGHT_",))
             env.update({credentials.username_env: credentials.username or "", credentials.access_key_env: credentials.access_key or "", "PYTHONDONTWRITEBYTECODE": "1"})
             if bundle.kind == "web" and bundle.mode == "connect":
@@ -453,11 +465,19 @@ class CloudRuns:
                 except asyncio.TimeoutError:
                     tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
         finally:
-            # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run.
+            # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
+            # asked to stop first, so its fixtures can end the cloud session it holds, then killed after a grace period.
             if process.returncode is None:
-                _terminate(process, kill=True)
-                with contextlib.suppress(Exception):
+                _terminate(process)
+                try:
                     await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
+                except asyncio.TimeoutError:
+                    _terminate(process, kill=True)
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
+                except asyncio.CancelledError:
+                    _terminate(process, kill=True)
+                    raise
         return process.returncode if process.returncode is not None else -1, "".join(tail)
 
 
