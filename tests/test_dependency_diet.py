@@ -47,3 +47,38 @@ def test_unstructured_is_never_imported_anywhere() -> None:
     offenders = [str(path.relative_to(ROOT)) for path in (ROOT / "testzeus_hercules").rglob("*.py") if "unstructured" in path.read_text(encoding="utf-8")]
 
     assert offenders == []
+
+
+# Third-party browser-session SDKs are opt-in only: a user installs them by name, never through the default install,
+# another extra or the Docker image, so a future problem in one of them reaches only the people who chose it.
+OPT_IN_ONLY = {"webrouter": "web_router"}
+
+
+@pytest.mark.parametrize("package", sorted(OPT_IN_ONLY))
+def test_an_opt_in_package_is_only_in_its_own_extra(package: str) -> None:
+    core = {_name(requirement) for requirement in PYPROJECT["project"]["dependencies"]}
+    holders = {extra for extra, requirements in PYPROJECT["project"].get("optional-dependencies", {}).items() if package in {_name(requirement) for requirement in requirements}}
+
+    assert package not in core
+    assert holders == {package}
+
+
+@pytest.mark.parametrize("package", sorted(OPT_IN_ONLY))
+def test_the_docker_image_does_not_install_an_opt_in_package(package: str) -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert "--all-extras" not in dockerfile
+    assert f"--extra {package}" not in dockerfile and f"[{package}]" not in dockerfile
+
+
+@pytest.mark.parametrize("module", sorted(OPT_IN_ONLY.values()))
+def test_hercules_never_imports_an_opt_in_package_itself(module: str) -> None:
+    # Only the exported project's conftest (text Hercules writes, not code it runs) imports it.
+    offenders = []
+    for path in (ROOT / "testzeus_hercules").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            if any(name == module or name.startswith(f"{module}.") for name in names):
+                offenders.append(str(path.relative_to(ROOT)))
+
+    assert offenders == []

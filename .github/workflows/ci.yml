@@ -60,6 +60,12 @@ jobs:
       - run: uv sync --locked --all-extras
       - name: Install Chromium
         run: uv run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      # Ubuntu 24.04's AppArmor stops unprivileged user namespaces, so a Chromium launched with its sandbox on
+      # (WebRouter's local backend does not pass --no-sandbox) aborts before DevTools listens. Let the sandbox
+      # start rather than turning it off in the product.
+      - name: Allow Chromium's sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Offline test suite
         run: uv run pytest -q -m "not live" --junit-xml=test-results.xml tests/v2
       - name: Keep the test report

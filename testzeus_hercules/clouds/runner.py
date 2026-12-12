@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import functools
 import importlib.util
 import json
 import os
@@ -55,7 +56,7 @@ from testzeus_hercules.clouds.credentials import (
     find_credentials,
     sauce_region,
 )
-from testzeus_hercules.clouds.registry import CloudId, cloud_info
+from testzeus_hercules.clouds.registry import WEBROUTER_BACKENDS, CloudId, cloud_info
 from testzeus_hercules.export.common import ExportError
 from testzeus_hercules.kernel.child_env import BROWSER_KEEP, child_environment
 from testzeus_hercules.kernel.settings import Settings
@@ -287,6 +288,9 @@ class CloudRuns:
             raise CloudRunError(f"egress policy 'local' forbids sending tests to a cloud; allow it with egress.policy: hybrid-text (or hybrid){hint}")
         if not credentials.found:
             raise CloudRunError(f"{info.name} is not connected: connect it on the Integrations screen, or set {credentials.username_env} and {credentials.access_key_env}")
+        if cloud == "webrouter" and credentials.username not in WEBROUTER_BACKENDS:
+            # The key is handed to the backend this names: never to one the user did not mean to use.
+            raise CloudRunError(f"{credentials.username_env} must name a WebRouter browser backend: {', '.join(WEBROUTER_BACKENDS)}")
         bundle = self.bundle(result, cloud, web, mobile)
         missing = requirements(bundle.kind, bundle.mode) or (webrouter_missing() if cloud == "webrouter" else None)
         if missing:
@@ -350,6 +354,9 @@ class CloudRuns:
         process = self._processes.get(cloud_run_id)
         if process is not None:
             _terminate(process)
+            # As at the time limit: the test gets a grace period to end its cloud session, then its process group is
+            # killed, so a teardown that hangs (a backend that does not answer) cannot keep a billed session open.
+            asyncio.get_running_loop().call_later(STOP_GRACE_S, functools.partial(_terminate, process, kill=True))
         task = self._tasks.get(cloud_run_id)
         if task is not None and process is None:
             task.cancel()
@@ -379,8 +386,11 @@ class CloudRuns:
             # Only what Python, Playwright and saucectl need, and the variables the export declares: never the daemon's whole environment.
             # WebRouter's local backend launches a Chromium here: CHROME_PATH (when it is not in the usual places) and the
             # variables a browser on this machine needs, as Hercules keeps for its own browser.
-            local_browser = ("CHROME_PATH", *BROWSER_KEEP) if _webrouter_local(record.cloud, credentials) else ()
-            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *local_browser, *(item.name for item in bundle.env))
+            # It never gets the Playwright-server override: that would send a test meant to stay here to another machine.
+            local = _webrouter_local(record.cloud, credentials)
+            local_browser = ("CHROME_PATH", *BROWSER_KEEP) if local else ()
+            ws_endpoint = () if local else (WS_ENDPOINT_ENV,)
+            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", *ws_endpoint, BUILD_ENV, *local_browser, *(item.name for item in bundle.env))
             env = child_environment(self.env, keep=keep, prefixes=("PLAYWRIGHT_",))
             env.update({credentials.username_env: credentials.username or "", credentials.access_key_env: credentials.access_key or "", "PYTHONDONTWRITEBYTECODE": "1"})
             if bundle.kind == "web" and bundle.mode == "connect":
@@ -525,9 +535,24 @@ class CloudRuns:
 def _session_url(output: str) -> str | None:
     for line in output.splitlines():
         if SESSION_MARKER in line:
-            return line.split(SESSION_MARKER, 1)[1].strip() or None
+            return _safe_link(line.split(SESSION_MARKER, 1)[1].strip())
     found = _SAUCE_JOB.search(output)
     return found.group(0) if found else None
+
+
+def _safe_link(url: str) -> str | None:
+    """A session link the UI and the run record may show: http(s), with no user name or password in it (None otherwise).
+
+    The link comes from the cloud (a WebRouter backend reports its own), so a ``javascript:`` value or one carrying a
+    credential is dropped rather than shown as a link.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or any(ch.isspace() for ch in url):
+        return None
+    return url
 
 
 def _summary(output: str, code: int) -> str:

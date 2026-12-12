@@ -91,7 +91,7 @@ api = []
 # Run exported tests on Hearth, BrowserStack, Sauce Labs or TestMu AI from Hercules (hercules cloud run, the UI's Run on cloud).
 cloud = ["pytest>=9.2.0,<10", "pytest-playwright>=0.10.0,<0.11", "Appium-Python-Client>=4,<7"]
 # Run exported web tests in a WebRouter browser: a local Chromium (no key) or a cloud backend (hercules cloud run --cloud webrouter).
-webrouter = ["pytest>=9.2.0,<10", "pytest-playwright>=0.10.0,<0.11", "webrouter>=0.17,<1"]
+webrouter = ["pytest>=9.2.0,<10", "pytest-playwright>=0.10.0,<0.11", "webrouter>=0.17,<0.19"]
 
 [tool.setuptools.packages.find]
 include = ["testzeus_hercules*"]

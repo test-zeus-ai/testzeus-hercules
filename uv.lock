@@ -2665,7 +2665,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.1.9,<3" },
     { name = "starlette", specifier = ">=1.10.0,<2" },
     { name = "uvicorn", specifier = ">=0.54.0,<1" },
-    { name = "webrouter", marker = "extra == 'webrouter'", specifier = ">=0.17,<1" },
+    { name = "webrouter", marker = "extra == 'webrouter'", specifier = ">=0.17,<0.19" },
 ]
 provides-extras = ["api", "cloud", "webrouter"]
 
