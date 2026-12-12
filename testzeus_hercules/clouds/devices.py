@@ -345,6 +345,8 @@ async def _fetch_part(client: Any, part: _Part, name: str) -> tuple[list[Any], s
 async def fetch_devices(cloud: CloudId, credentials: CloudCredentials, client_factory: ClientFactory = httpx.AsyncClient) -> DeviceCatalog:
     """The mobile devices and desktop browsers ``cloud`` offers the account; :class:`DeviceFetchError` when none could be read."""
     name = cloud_info(cloud).name
+    if not cloud_info(cloud).mobile:
+        raise DeviceFetchError(f"{name} has no device list: it runs web tests in Chromium only")
     if credentials.auth is None or credentials.username is None:
         raise DeviceFetchError(f"{name} is not connected")
     try:

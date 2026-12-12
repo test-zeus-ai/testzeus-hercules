@@ -133,7 +133,7 @@ def test_completion_covers_commands_subcommands_and_choices() -> None:
     script = completion_script(build_parser(), "bash")
     assert "complete -o default -F _hercules_complete hercules" in script
     assert '":cloud") path="cloud"' in script and '"cloud:run") path="cloud run"' in script
-    assert '"cloud run:--cloud") COMPREPLY=($(compgen -W "hearth browserstack saucelabs testmu"' in script
+    assert '"cloud run:--cloud") COMPREPLY=($(compgen -W "hearth browserstack saucelabs testmu webrouter"' in script
     assert '"run:--mode")' in script and "--decider" not in script and "--frames-fd" not in script
     assert completion_script(build_parser(), "zsh").startswith("autoload -U +X compinit")
     with pytest.raises(ValueError):

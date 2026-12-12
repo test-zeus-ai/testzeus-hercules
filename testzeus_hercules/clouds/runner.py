@@ -5,6 +5,8 @@ A cloud run writes its project (see :mod:`testzeus_hercules.clouds.bundle`) to
 
 * web on Hearth, BrowserStack or TestMu AI: ``python -m pytest`` with the connect conftest (needs ``pytest-playwright``,
   in the ``cloud`` extra);
+* web on WebRouter: the same, with a conftest that opens a WebRouter browser session and connects to it over CDP
+  (also needs the ``webrouter`` extra);
 * web on Sauce Labs: ``saucectl run`` (needs ``saucectl`` on the PATH);
 * native app: the app file is uploaded to the cloud first when the run used one, then ``python -m pytest`` runs the
   Appium test (needs ``Appium-Python-Client``, in the ``cloud`` extra).
@@ -55,7 +57,7 @@ from testzeus_hercules.clouds.credentials import (
 )
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
 from testzeus_hercules.export.common import ExportError
-from testzeus_hercules.kernel.child_env import child_environment
+from testzeus_hercules.kernel.child_env import BROWSER_KEEP, child_environment
 from testzeus_hercules.kernel.settings import Settings
 
 CloudRunStatus = Literal["starting", "running", "passed", "failed", "error", "cancelled"]
@@ -64,6 +66,7 @@ RUN_TIMEOUT_S = 30 * 60
 LOG_TAIL_CHARS = 20_000
 MAX_LOG_BYTES = 2_000_000
 CLOUD_EXTRA_HINT = "pip install 'testzeus-hercules[cloud]'"
+WEBROUTER_EXTRA_HINT = "pip install 'testzeus-hercules[webrouter]'"
 _ID = re.compile(r"^[a-f0-9]{12}$")
 _SAUCE_JOB = re.compile(r"https://app\.(?:[a-z0-9-]+\.)?saucelabs\.com/tests/[0-9a-f]{16,}")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -111,8 +114,8 @@ def _now() -> str:
 
 
 def _masks(credentials: CloudCredentials) -> list[str]:
-    # A Hearth farm's address is not a secret (it is how the test and its log name the farm); only its key is.
-    values = [value for value in (credentials.access_key, None if credentials.cloud == "hearth" else credentials.username) if value]
+    # A Hearth farm's address or a WebRouter backend's name is not a secret (it is how the test and its log name it); only the key is.
+    values = [value for value in (credentials.access_key, credentials.username if cloud_info(credentials.cloud).identity_secret else None) if value]
     forms: list[str] = []
     for value in values:
         escaped = json.dumps(value)[1:-1]
@@ -148,8 +151,11 @@ def forbidden_variables(settings: Settings) -> set[str]:
 
 
 def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> None:
-    """Stop the test and everything it started (its own process group on POSIX)."""
-    if process.returncode is not None:
+    """Stop the test and everything it started (its own process group on POSIX).
+
+    A kill reaches the whole group even after the test itself has ended, so a helper that ignored SIGTERM goes too.
+    """
+    if process.returncode is not None and not (kill and os.name == "posix"):
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         if os.name == "posix":
@@ -158,6 +164,28 @@ def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> No
             process.kill()
         else:
             process.terminate()
+
+
+def _webrouter_local(cloud: CloudId, credentials: CloudCredentials) -> bool:
+    """WebRouter's local backend: a Chromium on this machine, so nothing is sent to a cloud."""
+    return cloud == "webrouter" and credentials.username == "local"
+
+
+def _web_os(cloud: CloudId, credentials: CloudCredentials, web: WebOptions) -> str | None:
+    """The operating system a web run's browser runs on, as far as Hercules knows it (None: the backend's choice)."""
+    if cloud_info(cloud).self_hosted:
+        return "linux"
+    if cloud == "webrouter":
+        # --os does not apply: the local backend runs this machine's Chromium, a cloud backend picks its own.
+        return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux") if _webrouter_local(cloud, credentials) else None
+    return web.os
+
+
+def webrouter_missing() -> str | None:
+    """Why a web test cannot run in a WebRouter browser here (None: it can)."""
+    if importlib.util.find_spec("web_router") is None:
+        return f"running the exported test in a WebRouter browser needs WebRouter: {WEBROUTER_EXTRA_HINT}"
+    return None
 
 
 def requirements(kind: str, mode: str) -> str | None:
@@ -254,13 +282,13 @@ class CloudRuns:
         """Check everything the run needs and write its project and record (no event loop needed: may run in a thread)."""
         info = cloud_info(cloud)
         credentials = find_credentials(cloud, self.settings, self.env)
-        if self.settings.egress.policy == "local" and not self._farm_is_local(cloud, credentials):
+        if self.settings.egress.policy == "local" and not (self._farm_is_local(cloud, credentials) or _webrouter_local(cloud, credentials)):
             hint = " (or list the farm's host in egress.local_hosts: a farm on this machine sends nothing off it)" if info.self_hosted else ""
             raise CloudRunError(f"egress policy 'local' forbids sending tests to a cloud; allow it with egress.policy: hybrid-text (or hybrid){hint}")
         if not credentials.found:
             raise CloudRunError(f"{info.name} is not connected: connect it on the Integrations screen, or set {credentials.username_env} and {credentials.access_key_env}")
         bundle = self.bundle(result, cloud, web, mobile)
-        missing = requirements(bundle.kind, bundle.mode)
+        missing = requirements(bundle.kind, bundle.mode) or (webrouter_missing() if cloud == "webrouter" else None)
         if missing:
             raise CloudRunError(missing)
         forbidden = forbidden_variables(self.settings)
@@ -275,7 +303,7 @@ class CloudRuns:
         if unset:
             raise CloudRunError(f"the exported test needs these environment variables, which the daemon does not have: {', '.join(unset)}; set them and restart the daemon")
         chosen = bundle.web or web
-        options = {"browser": chosen.browser, "os": "linux" if info.self_hosted else chosen.os} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
+        options = {"browser": chosen.browser, "os": _web_os(cloud, credentials, chosen)} if bundle.kind == "web" else {"device": mobile.device, "platform_version": mobile.platform_version}
         record = CloudRunRecord(
             id=uuid.uuid4().hex[:12],
             run_id=result.run_id,
@@ -349,7 +377,10 @@ class CloudRuns:
         log_path = self._dir(record.id) / "output.log"
         try:
             # Only what Python, Playwright and saucectl need, and the variables the export declares: never the daemon's whole environment.
-            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *(item.name for item in bundle.env))
+            # WebRouter's local backend launches a Chromium here: CHROME_PATH (when it is not in the usual places) and the
+            # variables a browser on this machine needs, as Hercules keeps for its own browser.
+            local_browser = ("CHROME_PATH", *BROWSER_KEEP) if _webrouter_local(record.cloud, credentials) else ()
+            keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *local_browser, *(item.name for item in bundle.env))
             env = child_environment(self.env, keep=keep, prefixes=("PLAYWRIGHT_",))
             env.update({credentials.username_env: credentials.username or "", credentials.access_key_env: credentials.access_key or "", "PYTHONDONTWRITEBYTECODE": "1"})
             if bundle.kind == "web" and bundle.mode == "connect":
@@ -412,53 +443,83 @@ class CloudRuns:
         return HerculesPaths.from_settings(self.settings).runs_dir
 
     async def _execute(self, cloud_run_id: str, command: list[str], cwd: Path, env: Mapping[str, str], log_path: Path, masks: list[str]) -> tuple[int, str]:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=cwd,
-            env=dict(env),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            stdin=asyncio.subprocess.DEVNULL,
-            limit=LINE_LIMIT,
-            start_new_session=os.name == "posix",
-        )
+        # The log is opened before the test starts: once it runs, nothing may fail before the stop guard below.
+        log = log_path.open("w", encoding="utf-8")
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=cwd,
+                env=dict(env),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                stdin=asyncio.subprocess.DEVNULL,
+                limit=LINE_LIMIT,
+                start_new_session=os.name == "posix",
+            )
+        except BaseException:
+            log.close()
+            raise
         self._processes[cloud_run_id] = process
         tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
-        written = 0
+        written, timed_out = 0, False
         stdout = process.stdout
-        if stdout is None:
-            raise CloudRunError("the test's output could not be read")
+        assert stdout is not None  # stdout=PIPE above
+
+        async def pump() -> None:
+            nonlocal written
+            while raw := await stdout.readline():
+                line = redact(_ANSI.sub("", raw.decode("utf-8", errors="replace")), masks)
+                tail.append(line)
+                if written < MAX_LOG_BYTES:
+                    log.write(line)
+                    log.flush()
+                    written += len(line.encode("utf-8"))
+                    if written >= MAX_LOG_BYTES:
+                        log.write("\n[output truncated: the log keeps the first 2 MB]\n")
+                if SESSION_MARKER in line or _SAUCE_JOB.search(line):
+                    record = self.get(cloud_run_id)
+                    if record is not None and record.session_url is None:
+                        record.session_url = _session_url(line)
+                        self._write(record)
+
+        # The output is read until the test is gone, through the stop below too: a test whose teardown prints a lot
+        # must not block on a full pipe while it releases its cloud session.
+        reader = asyncio.ensure_future(pump())
+        waiter = asyncio.ensure_future(process.wait())
         try:
-            with log_path.open("w", encoding="utf-8") as log:
-
-                async def pump() -> None:
-                    nonlocal written
-                    while raw := await stdout.readline():
-                        line = redact(_ANSI.sub("", raw.decode("utf-8", errors="replace")), masks)
-                        tail.append(line)
-                        if written < MAX_LOG_BYTES:
-                            log.write(line)
-                            log.flush()
-                            written += len(line.encode("utf-8"))
-                            if written >= MAX_LOG_BYTES:
-                                log.write("\n[output truncated: the log keeps the first 2 MB]\n")
-                        if SESSION_MARKER in line or _SAUCE_JOB.search(line):
-                            record = self.get(cloud_run_id)
-                            if record is not None and record.session_url is None:
-                                record.session_url = _session_url(line)
-                                self._write(record)
-
-                try:
-                    await asyncio.wait_for(asyncio.gather(pump(), process.wait()), timeout=RUN_TIMEOUT_S)
-                except asyncio.TimeoutError:
-                    tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
+            await asyncio.wait({reader, waiter}, timeout=RUN_TIMEOUT_S, return_when=asyncio.FIRST_EXCEPTION)
+            if reader.done() and reader.exception() is not None:
+                raise reader.exception()  # type: ignore[misc]
+            if not waiter.done():
+                timed_out = True
+                tail.append(f"\nstopped after {RUN_TIMEOUT_S // 60} minutes\n")
         finally:
-            # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run.
-            if process.returncode is None:
-                _terminate(process, kill=True)
+            # Whatever happened (time limit, cancellation, an unreadable line), the test does not outlive its run. It is
+            # asked to stop first, so its fixtures can end the cloud session it holds. After it ends, or after a grace
+            # period, whatever is left of its process group is killed.
+            try:
+                if process.returncode is None:
+                    _terminate(process)
+                    try:
+                        await asyncio.wait_for(asyncio.shield(waiter), timeout=STOP_GRACE_S)
+                    except asyncio.TimeoutError:
+                        pass
+                    except asyncio.CancelledError:
+                        _terminate(process, kill=True)
+                        raise
+                    _terminate(process, kill=True)
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(asyncio.shield(waiter), timeout=STOP_GRACE_S)
+                # The rest of the output, now that nothing is left to write it.
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_S)
-        return process.returncode if process.returncode is not None else -1, "".join(tail)
+                    await asyncio.wait_for(asyncio.shield(reader), timeout=STOP_GRACE_S)
+            finally:
+                for task in (reader, waiter):
+                    task.cancel()
+                log.close()
+        # A run past its time limit fails, even when the test ended cleanly on SIGTERM.
+        code = process.returncode if process.returncode is not None else -1
+        return (code or -1) if timed_out else code, "".join(tail)
 
 
 def _session_url(output: str) -> str | None:

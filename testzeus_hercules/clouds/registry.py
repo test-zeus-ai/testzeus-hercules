@@ -7,11 +7,16 @@
   WebSocket, so Hercules runs an exported Playwright (Python) test itself, in the browser they provide.
 * Sauce Labs runs Playwright tests only through its own runner, ``saucectl``, which uploads the test project and
   runs it in Sauce's cloud; Hercules hands an exported Playwright Test (TypeScript) project to it.
-* All of them run native app tests through their Appium hubs.
+* WebRouter (https://github.com/Nimbleway/webrouter) opens a Chromium session on the backend you choose (Steel,
+  Browserbase, Hyperbrowser, Anchor, Kernel, or ``local``: a Chromium on this machine, no key needed) and Hercules
+  connects to it over CDP. It runs web tests only, and needs the ``webrouter`` extra.
+* All of them except WebRouter run native app tests through their Appium hubs.
 
 Credentials are read from the environment variables named in ``mobile.<cloud>`` (``username_env``,
 ``access_key_env``), else from ``<hercules home>/clouds.env`` (see :mod:`testzeus_hercules.clouds.credentials`).
 For Hearth the "user name" is the farm's URL (``HEARTH_URL``) and the "access key" is the team's key (``HEARTH_KEY``).
+For WebRouter the "user name" is the backend (``WEBROUTER_BROWSER``) and the "access key" is that backend's key
+(``WEBROUTER_BROWSER_KEY``), which the ``local`` backend does without.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-CloudId = Literal["hearth", "browserstack", "saucelabs", "testmu"]
+CloudId = Literal["hearth", "browserstack", "saucelabs", "testmu", "webrouter"]
 CLOUD_IDS: tuple[CloudId, ...] = get_args(CloudId)
 
 WebMode = Literal["connect", "saucectl"]
@@ -43,6 +48,14 @@ class CloudInfo:
     # What the cloud's "user name" and "access key" are called to a person.
     identity_label: str = "user name"
     secret_label: str = "access key"
+    # User names that need no access key (WebRouter's local backend).
+    keyless: tuple[str, ...] = ()
+    # Whether the user name is a secret, masked in a cloud run's output (a farm's address or a backend's name is not).
+    identity_secret: bool = True
+    # Runs native app tests through an Appium hub.
+    mobile: bool = True
+    # Shown on the app's Integrations screen (WebRouter is command line only until it has its own card there).
+    in_app: bool = True
 
 
 CLOUDS: dict[CloudId, CloudInfo] = {
@@ -59,6 +72,7 @@ CLOUDS: dict[CloudId, CloudInfo] = {
         self_hosted=True,
         identity_label="farm URL",
         secret_label="key",
+        identity_secret=False,
     ),
     "browserstack": CloudInfo(
         id="browserstack",
@@ -93,7 +107,30 @@ CLOUDS: dict[CloudId, CloudInfo] = {
         ci_runner="HyperExecute (hyperexecute CLI)",
         ci_config="hyperexecute.yaml",
     ),
+    "webrouter": CloudInfo(
+        id="webrouter",
+        name="WebRouter",
+        web_mode="connect",
+        website_url="https://github.com/Nimbleway/webrouter",
+        dashboard_url="https://docs.webrouter.net/browser",
+        signup_url="https://docs.webrouter.net/browser",
+        keys_url="https://docs.webrouter.net/browser",
+        ci_runner="Playwright (pytest-playwright)",
+        ci_config="conftest.py",
+        identity_label="backend",
+        secret_label="backend key",
+        keyless=("local",),
+        identity_secret=False,
+        mobile=False,
+        in_app=False,
+    ),
 }
+
+# WebRouter's browser backends; ``local`` launches a Chromium on this machine and needs no key.
+WEBROUTER_BACKENDS = ("local", "steel", "browserbase", "hyperbrowser", "anchor", "kernel")
+
+
+APP_CLOUD_IDS: tuple[CloudId, ...] = tuple(cloud for cloud in CLOUD_IDS if CLOUDS[cloud].in_app)
 
 
 def cloud_info(cloud: str) -> CloudInfo:

@@ -33,7 +33,7 @@ import httpx
 
 from testzeus_hercules.cases.models import APP_SUFFIXES, CLOUD_APP_PATTERN, RunResult
 from testzeus_hercules.clouds.credentials import CloudCredentials, farm_http_url
-from testzeus_hercules.clouds.registry import CLOUD_IDS, CloudId
+from testzeus_hercules.clouds.registry import CLOUD_IDS, CloudId, cloud_info
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.appium import APP_ENV, APPIUM_URL_ENV, for_cloud
 from testzeus_hercules.export.common import ExportError, ExportResult
@@ -77,6 +77,8 @@ _CLOUD_APP = re.compile(CLOUD_APP_PATTERN)
 def _check_cloud(cloud: str) -> CloudId:
     if cloud not in CLOUD_IDS:
         raise ValueError(f"unknown cloud {cloud!r}; use one of {', '.join(CLOUD_IDS)}")
+    if not cloud_info(cloud).mobile:
+        raise ExportError(f"{cloud_info(cloud).name} runs web tests only, not native app tests: choose a device cloud with an Appium hub")
     return cloud  # type: ignore[return-value]
 
 

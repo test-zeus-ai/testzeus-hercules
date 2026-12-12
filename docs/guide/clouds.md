@@ -23,6 +23,7 @@ Supported clouds:
 | [BrowserStack](https://www.browserstack.com) | Hercules runs the test in a BrowserStack browser | On BrowserStack devices (App Automate) |
 | [Sauce Labs](https://saucelabs.com) | `saucectl` runs the test in Sauce's cloud | On Sauce Labs devices |
 | [TestMu AI](https://www.testmuai.com) (formerly LambdaTest) | Hercules runs the test in a TestMu browser | On TestMu real devices |
+| [WebRouter](https://github.com/Nimbleway/webrouter) (command line) | Hercules runs the test in a Chromium session on the WebRouter backend you choose: `local` (on your machine, no key) or a cloud backend | Not supported |
 
 ## Before you start
 
@@ -92,6 +93,50 @@ What to know:
 - **Keys.** The farm takes the key as a bearer token for browsers, and as the password of HTTP basic
   auth for Appium. Hercules never writes it into a file; the exported Appium test reads the hub
   URL, with the key in it, from `APPIUM_URL`.
+
+## WebRouter: Chromium on your machine or a cloud backend
+
+[WebRouter](https://github.com/Nimbleway/webrouter) opens a Chromium session on the backend you
+choose, and the test connects to it over CDP. The `local` backend launches a Chromium on your
+machine: no key, no account, nothing billed. The cloud backends (`steel`, `browserbase`,
+`hyperbrowser`, `anchor`, `kernel`) need that backend's key and bill a session while it is open.
+The `local` backend sends nothing to a cloud, so it also runs under the `local` egress policy.
+See the [WebRouter documentation](https://docs.webrouter.net/browser) for what each backend offers.
+
+WebRouter has its own extra, not part of `cloud`:
+
+```bash
+pip install 'testzeus-hercules[webrouter]'
+hercules cloud connect webrouter --backend local < /dev/null      # no key
+echo "$STEEL_API_KEY" | hercules cloud connect webrouter --backend steel
+hercules cloud run r_20261112_101500_ab12cd --cloud webrouter
+```
+
+Or set `WEBROUTER_BROWSER` (the backend) and `WEBROUTER_BROWSER_KEY` (its key, not for `local`).
+The test reads its key from `WEBROUTER_BROWSER_KEY` only, never from a backend's own variable such
+as `STEEL_API_KEY`. The `local` backend finds Chrome or Chromium in the usual places; point it at
+another with `CHROME_PATH`.
+
+What to expect:
+
+- **Chromium only.** Use `--browser chrome` or `chromium` (the same Chromium). Edge, Firefox and
+  WebKit are refused.
+- **No launch options.** WebRouter opens the browser itself, so a run that used a proxy, Chromium
+  switches (`args`) or other launch options in its browser options is refused rather than run
+  without them.
+- **`--os` does not apply.** The `local` backend runs this machine's Chromium, so the run records
+  this machine's OS; a cloud backend picks its own, so none is recorded.
+- **Session links depend on the backend.** Hercules shows a session link only when the backend
+  offers a watch-only page for the session. The session's CDP and control addresses are
+  credentials, so they are never printed or recorded.
+- **The session is always released.** It ends when the test run ends: passed, failed or stopped.
+  Hercules stops a cloud run with SIGTERM, which the test turns into an interrupt so its
+  teardown still runs, and kills it 5 seconds later. Each session is also opened with a
+  30-minute limit, so the backend ends it on its own if the test process is killed.
+- **`hercules cloud check webrouter` opens no session.** It says which backend is set and whether
+  WebRouter is installed. A cloud backend checks its key when a run opens the session.
+- **Web tests only, from the command line.** WebRouter has no device list and runs no native app
+  tests, and it is not on the Integrations screen yet.
 
 ## Connect a cloud
 
@@ -177,6 +222,7 @@ Hercules reads each cloud's credentials from these variables first:
 | BrowserStack | `BROWSERSTACK_USERNAME` | `BROWSERSTACK_ACCESS_KEY` |
 | Sauce Labs | `SAUCE_USERNAME` | `SAUCE_ACCESS_KEY` |
 | TestMu AI | `LT_USERNAME` | `LT_ACCESS_KEY` |
+| WebRouter | `WEBROUTER_BROWSER` (the backend) | `WEBROUTER_BROWSER_KEY` (not for `local`) |
 
 To use other variable names, set them in `mobile.<cloud>` in `.hercules/config.yaml` (see
 [Mobile testing](mobile-testing.md#device-clouds)).
@@ -228,6 +274,9 @@ egress `local`, a missing environment variable).
 - **BrowserStack and TestMu AI, web:** Hercules writes the run as a pytest-playwright test and
   runs it on your machine. Its browser runs in the cloud: the test connects to it over a
   WebSocket. At the end, the test marks the cloud session passed or failed.
+- **WebRouter, web:** Hercules writes the run as a pytest-playwright test and runs it on your
+  machine. The test opens a session on the WebRouter backend, connects to its Chromium over CDP,
+  and releases the session when the run ends.
 - **Sauce Labs, web:** Hercules writes the run as a Playwright Test (TypeScript) project, and
   `saucectl run` uploads it and runs it in Sauce's cloud.
 - **Native apps, every cloud:** Hercules uploads the app the run used (when it was a file in
@@ -256,6 +305,7 @@ hercules cloud bundle r_20261112_101500_ab12cd --cloud browserstack --out signin
 | Hearth | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `README.md` | `pytest tests` (needs `HEARTH_URL` and `HEARTH_KEY`) |
 | BrowserStack | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `browserstack.yml`, `README.md` | `pytest tests`, or `HERCULES_CLOUD_CONNECT=0 browserstack-sdk pytest tests` with the BrowserStack SDK |
 | TestMu AI | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `hyperexecute.yaml`, `README.md` | `pytest tests`, or HyperExecute with `hyperexecute.yaml` |
+| WebRouter | `tests/test_<case>.py`, `conftest.py`, `requirements.txt`, `README.md` | `pytest tests` (`WEBROUTER_BROWSER=local` needs no key) |
 | Sauce Labs | `tests/<case>.spec.ts`, `package.json`, `playwright.config.ts`, `.sauce/config.yml`, `README.md` | `saucectl run` |
 | Native app (any cloud) | `tests/test_<case>.py`, `requirements.txt`, `README.md` | `pytest tests` |
 

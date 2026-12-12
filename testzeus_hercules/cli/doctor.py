@@ -474,9 +474,9 @@ def _mobile_checks(settings: Settings, env: Mapping[str, str], deps: DoctorDeps)
     found = []
     placeholders = []
     from testzeus_hercules.clouds.credentials import find_credentials, placeholder_problem
-    from testzeus_hercules.clouds.registry import CLOUD_IDS
+    from testzeus_hercules.clouds.registry import CLOUD_IDS, CLOUDS
 
-    for provider in CLOUD_IDS:
+    for provider in (cloud for cloud in CLOUD_IDS if CLOUDS[cloud].mobile):
         credentials = find_credentials(provider, settings, env)
         if placeholder_problem(credentials):
             placeholders.append(provider)
