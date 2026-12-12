@@ -77,6 +77,7 @@ from testzeus_hercules.cases.browser_options import BrowserOptions
 from testzeus_hercules.cases.step_files import step_file_roots
 from testzeus_hercules.engine.browser_launch import VIDEO_DIRNAME, BrowserSetupError, browser_launch
 from testzeus_hercules.engine.browser_process import forget_browser, record_browser
+from testzeus_hercules.engine.remote_browser import cdp_endpoint, connect_remote, egress_problem
 from testzeus_hercules.engine.control import RetryStep, RunControl, SkipStep, StepBlocked
 from testzeus_hercules.engine.data import CaseData, MissingSecretError, protect_case
 from testzeus_hercules.engine.evidence import EvidenceStore
@@ -139,12 +140,19 @@ class PlaywrightLauncher:
     """Launches the case's browser (Chromium by default) with Playwright and its ``browser_options``.
 
     ``executable_path`` (``HERCULES_CHROMIUM``) replaces Playwright's own Chromium; ``env`` is where secrets named in the
-    options are read (the run's environment), at launch only.
+    options are read (the run's environment), at launch only. ``cdp_endpoint`` (``HERCULES_CDP_ENDPOINT``) connects to a
+    remote Chromium over CDP instead of launching one (see :mod:`testzeus_hercules.engine.remote_browser`).
     """
 
-    def __init__(self, executable_path: str | None = None, env: Mapping[str, str] | None = None) -> None:
+    def __init__(self, executable_path: str | None = None, env: Mapping[str, str] | None = None, cdp_endpoint: str | None = None) -> None:
         self.executable_path = executable_path
         self.env: Mapping[str, str] = env if env is not None else os.environ
+        self.cdp_endpoint = cdp_endpoint
+
+    @property
+    def remote(self) -> bool:
+        """True when the browser runs elsewhere: there is no local browser process to record or stop."""
+        return self.cdp_endpoint is not None
 
     @contextlib.asynccontextmanager
     async def open(
@@ -165,9 +173,12 @@ class PlaywrightLauncher:
         context_kwargs["viewport"] = {"width": viewport[0], "height": viewport[1]}
         context_kwargs.update(setup.context)
         async with async_playwright() as playwright:
-            # The browser gets no keys or tokens: a page it renders must not be able to read them.
-            env = child_environment(os.environ, keep=BROWSER_KEEP, prefixes=("PLAYWRIGHT_",))
-            launched = await getattr(playwright, setup.engine).launch(env=env, **setup.launch)
+            if self.cdp_endpoint is not None:
+                launched = await connect_remote(playwright, self.cdp_endpoint, setup)
+            else:
+                # The browser gets no keys or tokens: a page it renders must not be able to read them.
+                env = child_environment(os.environ, keep=BROWSER_KEEP, prefixes=("PLAYWRIGHT_",))
+                launched = await getattr(playwright, setup.engine).launch(env=env, **setup.launch)
             try:
                 context = await launched.new_context(**context_kwargs)
                 touch = _Touch(context) if context_kwargs.get("has_touch") and setup.engine == "chromium" else None
@@ -179,7 +190,7 @@ class PlaywrightLauncher:
                 yield page
                 await context.close()  # writes a recorded video before the browser goes
             finally:
-                await launched.close()
+                await launched.close()  # a remote browser: disconnects (a hosted browser may keep running, see docs)
 
 
 ChromiumLauncher = PlaywrightLauncher  # the earlier name
@@ -295,7 +306,7 @@ class RunDeps:
     mobile_client_factory: Any = None
 
     def resolve_launcher(self) -> PageLauncher:
-        return self.launcher or PlaywrightLauncher(self.env.get(CHROMIUM_ENV) or None, env=self.env)
+        return self.launcher or PlaywrightLauncher(self.env.get(CHROMIUM_ENV) or None, env=self.env, cdp_endpoint=cdp_endpoint(self.env))
 
 
 class RunState(TypedDict, total=False):
@@ -689,6 +700,12 @@ class _Run:
             environment = case.environment
             extra: dict[str, Any] = {"device": environment.device} if environment.device else {}
             launcher = self.deps.resolve_launcher()
+            endpoint = getattr(launcher, "cdp_endpoint", None)
+            if endpoint is not None:
+                egress = self.ctx.settings.egress
+                problem = egress_problem(endpoint, egress.policy, egress.local_hosts)
+                if problem is not None:
+                    return problem
             # The browser settings go to every launcher that takes them, so a run records its video by default (an
             # environment turns it off with record_video: false); a launcher that does not take them gets them only when
             # the case asks for another browser or for options.
@@ -700,8 +717,10 @@ class _Run:
             return f"the browser could not be set up: {exc}"
         except Exception as exc:  # report launch problems as a run error, not a crash
             return f"the browser could not start ({type(exc).__name__}): {_first_line(exc)}. {_install_hint(case.environment.browser)}"
-        # So a supervisor can stop this browser if the worker dies (Playwright starts it in its own process group).
-        await record_browser(page, run_dir)
+        # So a supervisor can stop this browser if the worker dies (Playwright starts it in its own process group). A
+        # remote browser has no process here: its process id would name an unrelated process on this machine.
+        if not getattr(launcher, "remote", False):
+            await record_browser(page, run_dir)
         # Screenshots of this browser (evidence, model images, quality captures) cover the run's secret values, and a
         # recording gets a cover layer over the fields that hold them.
         guard_secrets(page, self.data.secret_values)
