@@ -561,7 +561,9 @@ app: `hercules scan --base-url http://localhost:8000`, or a `security` step in a
 Playwright Test or pytest-playwright code (`hercules export`, see
 [Exporting runs as code](docs/guide/exporting-code.md)). Cases run in Chromium, Chrome, Edge,
 Firefox or WebKit, with any Playwright launch and context option: locale, time zone, a
-signed-in auth JSON, headers, a proxy (see [Browsers and browser options](docs/guide/browsers.md)). Mobile web and native app testing are in v2 (see
+signed-in auth JSON, headers, a proxy (see [Browsers and browser options](docs/guide/browsers.md)). A run can also
+drive a remote Chromium over CDP, such as [Browser Use](https://browser-use.com) cloud browsers: set
+`HERCULES_CDP_ENDPOINT` (see [A remote browser over CDP](docs/guide/browsers.md#a-remote-browser-over-cdp)). Mobile web and native app testing are in v2 (see
 [Mobile testing](docs/guide/mobile-testing.md)).
 
 ## Contributing

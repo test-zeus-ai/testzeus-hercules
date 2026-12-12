@@ -110,6 +110,50 @@ with sync_playwright() as p:
 The file holds a live session: keep it out of version control and refresh it when the
 session expires.
 
+## A remote browser over CDP
+
+A run can drive a Chromium that runs somewhere else instead of launching one: set
+`HERCULES_CDP_ENDPOINT` (or `CDP_ENDPOINT_URL`, its v1 name) to the browser's Chrome DevTools
+Protocol address. Hercules connects to it over CDP (`connect_over_cdp`), opens its own context
+with the run's viewport and context options, and records the video on this machine.
+
+### Browser Use
+
+[Browser Use](https://browser-use.com) runs managed cloud Chromium with stealth and proxies. Use
+its connect URL with your API key ([Browser Use docs](https://docs.browser-use.com/cloud/browsers)):
+
+```bash
+export HERCULES_CDP_ENDPOINT="wss://connect.browser-use.com?apiKey=$BROWSER_USE_API_KEY"
+hercules run tests/login.yaml
+```
+
+Add query parameters such as `&proxyCountryCode=us` or `&timeout=30` (minutes). A browser opened
+this way stops when Hercules disconnects at the end of the run.
+
+### Other CDP browsers
+
+Any CDP address works, for example Browserbase (`wss://connect.browserbase.com?apiKey=...`),
+Anchor Browser (`wss://connect.anchorbrowser.io?apiKey=...`), or a Chromium you started with
+`--remote-debugging-port` (`ws://127.0.0.1:9222/devtools/browser/...` or
+`http://127.0.0.1:9222`). A hosted browser that you created through its provider's API keeps
+running after Hercules disconnects: stop it through that API when the run ends.
+
+What to expect:
+
+- **Chromium only.** A case whose environment asks for Firefox or WebKit is refused.
+- **No launch options.** The browser is already running, so a proxy, Chromium switches (`args`),
+  a channel or other launch settings in `browser_options` are refused rather than ignored.
+  Context options (locale, time zone, headers, auth JSON and so on) apply. `--headed` does not
+  apply: the browser is whatever its host made it.
+- **The address is a secret.** It usually carries a key, so Hercules never logs, records or shows
+  it. Errors name only its scheme and host. Keep it out of `.env` files you commit.
+- **Egress.** The app is rendered on someone else's machine, so the `local` egress policy refuses
+  a remote browser unless its host is this machine or is listed in `egress.local_hosts`. Use
+  `egress.policy: hybrid-text` (or `hybrid`) ([Modes and privacy](modes-and-privacy.md)).
+
+This is for a run's own browser. To send an exported test to a cloud, see
+[Running tests on clouds](clouds.md).
+
 ## In exported code
 
 `hercules export` writes the run's browser and options into the test:
