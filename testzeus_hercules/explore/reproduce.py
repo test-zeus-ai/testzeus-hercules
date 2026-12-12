@@ -28,7 +28,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from testzeus_hercules.cases.models import RunResult, TestCase
 from testzeus_hercules.decide.contract import ChoiceQuestion, DecisionRequest, Question
+from testzeus_hercules.engine.browser_launch import BrowserSetupError
 from testzeus_hercules.engine.data import CaseData
+from testzeus_hercules.engine.remote_browser import egress_problem
 from testzeus_hercules.engine.run_graph import RunDeps, parse_viewport
 from testzeus_hercules.explore.explorer import EXPLORE_DIR, ExploreJob, read_jsonl, run_exploration
 from testzeus_hercules.explore.missions import RUBRIC, floor_for, rank, worse
@@ -194,7 +196,12 @@ async def _open_page(case: TestCase, ctx: RunContext, deps: RunDeps) -> Any:
     extra: dict[str, Any] = {"device": environment.device} if environment.device else {}
     if environment.browser not in (None, "chromium") or environment.browser_options is not None:
         extra.update(browser=environment.browser, options=environment.browser_options, project_dir=ctx.paths.project_dir)
-    async with deps.resolve_launcher().open(viewport=parse_viewport(environment.viewport, environment.device), headless=True, **extra) as page:
+    launcher = deps.resolve_launcher()
+    endpoint = getattr(launcher, "cdp_endpoint", None)
+    problem = egress_problem(endpoint, ctx.settings.egress.policy, ctx.settings.egress.local_hosts) if endpoint is not None else None
+    if problem is not None:
+        raise BrowserSetupError(problem)
+    async with launcher.open(viewport=parse_viewport(environment.viewport, environment.device), headless=True, **extra) as page:
         yield page
 
 

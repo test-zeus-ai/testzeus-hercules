@@ -85,6 +85,7 @@ settings over, and lists every engine setting it skipped. Set those again in v2 
 | `BASE_URL` (or `APP_URL`, `TARGET_URL`, ...) | The saved environment's `base_url` (`.hercules/envs/default.json`) |
 | `HEADLESS` | `--headed` |
 | `BROWSER_TYPE` | The environment's `browser`: `chromium`, `chrome`, `msedge`, `firefox` or `webkit` ([Browsers](browsers.md)) |
+| `CDP_ENDPOINT_URL` | Still read, or `HERCULES_CDP_ENDPOINT`: the run drives a remote Chromium over CDP, such as Browser Use ([Browsers](browsers.md#a-remote-browser-over-cdp)) |
 | `TAKE_SCREENSHOTS` | Always on: every step saves a screenshot |
 | `RECORD_VIDEO` | The environment's `browser_options.record_video` ([Browsers](browsers.md)) |
 | `ENABLE_PLAYWRIGHT_TRACING` | Not produced yet |

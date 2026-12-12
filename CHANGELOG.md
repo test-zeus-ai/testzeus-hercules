@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **A run's browser can be a remote Chromium over CDP, such as Browser Use**: set
+  `HERCULES_CDP_ENDPOINT` (or v1's `CDP_ENDPOINT_URL`) to a CDP address, for example
+  `wss://connect.browser-use.com?apiKey=...`, and `hercules run` connects to that browser instead
+  of launching one. The run's viewport, context options and video still apply. Firefox, WebKit
+  and launch-only options are refused. The address is treated as a secret and never logged.
+  The `local` egress policy allows only a browser on this machine or in `egress.local_hosts`.
+  Explore's reproduction uses the same browser. Browser Use docs by @gregpr07 (#165).
+
 ## 2.1.0 (2026-12-12)
 
 - **A failure category for a case that does not match the app**: a run whose case asks for a field,
