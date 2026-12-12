@@ -77,7 +77,10 @@ def add_cloud_command(commands: argparse._SubParsersAction[argparse.ArgumentPars
     devices.add_argument("--refresh", action="store_true", help="fetch the list from the cloud again")
     devices.add_argument("--json", action="store_true", help="print JSON")
     for name, text in (("check", "check that the cloud accepts the current credentials"), ("disconnect", "remove the saved credentials of a cloud")):
-        actions.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".").add_argument("cloud", choices=CLOUD_CHOICES, help=_CLOUD_HELP)
+        action = actions.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".")
+        action.add_argument("cloud", choices=CLOUD_CHOICES, help=_CLOUD_HELP)
+        if name == "check":
+            action.add_argument("--launch", action="store_true", help="launch Chromium and check CDP for the WebRouter local backend")
     for name, text in (("run", "run a passed run's exported test on a cloud and wait for it"), ("bundle", "write a passed run's test as a project for a cloud (ZIP)")):
         action = actions.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".")
         action.add_argument("run", metavar="RUN", help="a run id (from .hercules/runs) or a run folder")
@@ -127,7 +130,7 @@ def run_cloud_command(args: argparse.Namespace, *, env: Mapping[str, str] | None
             return 2
         return _connect(args.cloud, identity, region, settings, environ, stdin or sys.stdin, out, err)
     if action == "check":
-        return _check(args.cloud, settings, environ, out)
+        return _check(args.cloud, settings, environ, out, launch=args.launch)
     if action == "disconnect":
         return _disconnect(args.cloud, settings, environ, out, err)
     if action == "devices":
@@ -228,12 +231,17 @@ def _connect(cloud: "CloudId", username: str, region: str | None, settings: "Set
     return _check(cloud, settings, env, out)
 
 
-def _check(cloud: "CloudId", settings: "Settings", env: Mapping[str, str], out: TextIO) -> int:
-    from testzeus_hercules.clouds.check import check_credentials
+def _check(cloud: "CloudId", settings: "Settings", env: Mapping[str, str], out: TextIO, *, launch: bool = False) -> int:
+    from testzeus_hercules.clouds.check import CheckResult, check_credentials, check_local_webrouter
     from testzeus_hercules.clouds.credentials import find_credentials, placeholder_problem
 
     found = find_credentials(cloud, settings, env)
-    result = asyncio.run(check_credentials(cloud, found, settings))
+    if launch and (cloud != "webrouter" or found.username != "local"):
+        result = CheckResult(False, "--launch requires the WebRouter local backend; run hercules cloud connect webrouter --backend local")
+    else:
+        result = asyncio.run(check_credentials(cloud, found, settings))
+        if launch and result.ok:
+            result = check_local_webrouter(env.get("CHROME_PATH"))
     from testzeus_hercules.cli.style import Style
 
     style = Style.for_stream(out, env)

@@ -111,6 +111,7 @@ exported project's `requirements.txt` allow only the WebRouter releases Hercules
 ```bash
 pip install 'testzeus-hercules[webrouter]'
 hercules cloud connect webrouter --backend local < /dev/null      # no key
+hercules cloud check webrouter --launch                          # verify local Chromium and CDP
 echo "$STEEL_API_KEY" | hercules cloud connect webrouter --backend steel
 hercules cloud run r_20261112_101500_ab12cd --cloud webrouter
 ```
@@ -142,8 +143,10 @@ What to expect:
   Hercules stops a cloud run with SIGTERM, which the test turns into an interrupt so its
   teardown still runs, and kills it 5 seconds later. Each session is also opened with a
   30-minute limit, so the backend ends it on its own if the test process is killed.
-- **`hercules cloud check webrouter` opens no session.** It says which backend is set and whether
-  WebRouter is installed. A cloud backend checks its key when a run opens the session.
+- **Check the local browser before running a test.** `hercules cloud check webrouter --launch`
+  starts a temporary Chromium on this machine, checks that Playwright can connect over CDP, and
+  closes it. Plain `hercules cloud check webrouter` reports the configured backend and installation
+  status. Cloud backends check their keys when a run opens the session.
 - **Web tests only, from the command line.** WebRouter has no device list and runs no native app
   tests, and it is not on the Integrations screen yet.
 
