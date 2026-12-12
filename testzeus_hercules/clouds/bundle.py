@@ -357,6 +357,20 @@ def _interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
+# Any address in an error: a session's CDP address can carry its own token, which no log may keep.
+_ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\\s<>]+")
+
+
+def _connect(playwright, backend: str, cdp_url: str):
+    __tracebackhide__ = True  # pytest prints a frame's arguments, and this one holds the address
+    try:
+        return playwright.chromium.connect_over_cdp(cdp_url)
+    except Exception as error:
+        first = (str(error).strip().splitlines() or [type(error).__name__])[0]
+        # A new error without the original (from None): Playwright's own message and call log name the address.
+        raise RuntimeError(f"could not connect to the {{backend}} session's browser over CDP: " + _ADDRESS.sub("<address>", first)) from None
+
+
 def _session_link() -> str:
     return _LINK
 
@@ -428,7 +442,7 @@ def browser(playwright, launch_browser):
     try:
         with router.open_browser(provider=backend, timeout=SESSION_TIMEOUT_S) as session:
             _LINK = session.live_view_url or ""
-            browser = playwright.chromium.connect_over_cdp(session.cdp_url)
+            browser = _connect(playwright, backend, session.cdp_url)
             try:
                 yield browser
             finally:

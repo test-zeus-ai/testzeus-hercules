@@ -177,7 +177,7 @@ def test_the_project_opens_a_webrouter_session_over_cdp() -> None:
         if path.endswith(".py"):
             compile(text, path, "exec")
     conftest = bundle.files["conftest.py"]
-    assert "connect_over_cdp(session.cdp_url)" in conftest and "use_environment=False" in conftest and "router.close()" in conftest
+    assert "connect_over_cdp(cdp_url)" in conftest and "_connect(playwright, backend, session.cdp_url)" in conftest and "use_environment=False" in conftest and "router.close()" in conftest
     assert BACKEND_ENV in conftest and KEY_ENV in conftest
     assert f"webrouter>={WEBROUTER_MIN_VERSION}" in bundle.files["requirements.txt"]
     assert "Chromium only" in bundle.files["README.md"] and "depends on the backend" in bundle.files["README.md"]
@@ -238,6 +238,62 @@ def test_the_conftest_takes_the_key_from_its_own_variable_only(monkeypatch: pyte
         {"provider_config": {"steel": {"api_key": KEY}}, "use_environment": False},
         {"provider_config": {"local": {"executable_path": "/opt/chromium"}}, "use_environment": False},
     ]
+
+
+def test_a_failed_cdp_connection_names_no_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    conftest = _conftest_module(monkeypatch, types.ModuleType("web_router"))
+    token_url = "wss://cdp.backend.test/session?token=tok-SESSION-SECRET"
+
+    class Chromium:
+        def connect_over_cdp(self, url: str) -> None:
+            raise RuntimeError(f"BrowserType.connect_over_cdp: connect ECONNREFUSED {url}\nCall log:\n  - <ws connecting> {url}")
+
+    with pytest.raises(RuntimeError) as raised:
+        conftest["_connect"](types.SimpleNamespace(chromium=Chromium()), "steel", token_url)
+
+    assert "tok-SESSION-SECRET" not in str(raised.value) and "browser over CDP" in str(raised.value)
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__, "the original error, which names the address, is not chained"
+
+
+FAKE_WEB_ROUTER = """
+class _Session:
+    cdp_url = "ws://127.0.0.1:9/devtools/browser?token=tok-SESSION-SECRET"
+    live_view_url = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class WebRouter:
+    def __init__(self, **kwargs):
+        pass
+
+    def open_browser(self, **kwargs):
+        return _Session()
+
+    def close(self):
+        pass
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="nothing listens on port 9 on the test machines, POSIX only")
+def test_pytest_output_never_shows_a_sessions_cdp_address(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "tests").mkdir(parents=True)
+    (project / "web_router").mkdir()
+    (project / "web_router" / "__init__.py").write_text(FAKE_WEB_ROUTER, encoding="utf-8")
+    (project / "conftest.py").write_text(connect_conftest("webrouter", WebOptions(), NAMES, "hercules-e2e"), encoding="utf-8")
+    (project / "tests" / "test_e2e.py").write_text("def test_opens(page):\n    pass\n", encoding="utf-8")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path), BACKEND_ENV: "steel", KEY_ENV: KEY, "PYTHONDONTWRITEBYTECODE": "1"}
+
+    finished = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=long", "tests"], cwd=project, env=env, capture_output=True, text=True, timeout=120)
+    output = finished.stdout + finished.stderr
+
+    assert finished.returncode != 0 and "browser over CDP" in output, output[-3000:]
+    assert "tok-SESSION-SECRET" not in output
 
 
 # --------------------------------------------------------------------------- the runner
