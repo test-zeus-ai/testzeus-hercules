@@ -100,6 +100,7 @@ What to know:
 choose, and the test connects to it over CDP. The `local` backend launches a Chromium on your
 machine: no key, no account, nothing billed. The cloud backends (`steel`, `browserbase`,
 `hyperbrowser`, `anchor`, `kernel`) need that backend's key and bill a session while it is open.
+The `local` backend sends nothing to a cloud, so it also runs under the `local` egress policy.
 See the [WebRouter documentation](https://docs.webrouter.net/browser) for what each backend offers.
 
 WebRouter has its own extra, not part of `cloud`:

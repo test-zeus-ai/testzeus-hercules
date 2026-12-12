@@ -57,7 +57,7 @@ from testzeus_hercules.clouds.credentials import (
 )
 from testzeus_hercules.clouds.registry import CloudId, cloud_info
 from testzeus_hercules.export.common import ExportError
-from testzeus_hercules.kernel.child_env import child_environment
+from testzeus_hercules.kernel.child_env import BROWSER_KEEP, child_environment
 from testzeus_hercules.kernel.settings import Settings
 
 CloudRunStatus = Literal["starting", "running", "passed", "failed", "error", "cancelled"]
@@ -166,13 +166,18 @@ def _terminate(process: asyncio.subprocess.Process, *, kill: bool = False) -> No
             process.terminate()
 
 
+def _webrouter_local(cloud: CloudId, credentials: CloudCredentials) -> bool:
+    """WebRouter's local backend: a Chromium on this machine, so nothing is sent to a cloud."""
+    return cloud == "webrouter" and credentials.username == "local"
+
+
 def _web_os(cloud: CloudId, credentials: CloudCredentials, web: WebOptions) -> str | None:
     """The operating system a web run's browser runs on, as far as Hercules knows it (None: the backend's choice)."""
     if cloud_info(cloud).self_hosted:
         return "linux"
     if cloud == "webrouter":
         # --os does not apply: the local backend runs this machine's Chromium, a cloud backend picks its own.
-        return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux") if credentials.username == "local" else None
+        return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux") if _webrouter_local(cloud, credentials) else None
     return web.os
 
 
@@ -277,7 +282,7 @@ class CloudRuns:
         """Check everything the run needs and write its project and record (no event loop needed: may run in a thread)."""
         info = cloud_info(cloud)
         credentials = find_credentials(cloud, self.settings, self.env)
-        if self.settings.egress.policy == "local" and not self._farm_is_local(cloud, credentials):
+        if self.settings.egress.policy == "local" and not (self._farm_is_local(cloud, credentials) or _webrouter_local(cloud, credentials)):
             hint = " (or list the farm's host in egress.local_hosts: a farm on this machine sends nothing off it)" if info.self_hosted else ""
             raise CloudRunError(f"egress policy 'local' forbids sending tests to a cloud; allow it with egress.policy: hybrid-text (or hybrid){hint}")
         if not credentials.found:
@@ -372,8 +377,9 @@ class CloudRuns:
         log_path = self._dir(record.id) / "output.log"
         try:
             # Only what Python, Playwright and saucectl need, and the variables the export declares: never the daemon's whole environment.
-            # CHROME_PATH: the Chromium WebRouter's local backend launches, when it is not in the usual places.
-            local_browser = ("CHROME_PATH",) if record.cloud == "webrouter" else ()
+            # WebRouter's local backend launches a Chromium here: CHROME_PATH (when it is not in the usual places) and the
+            # variables a browser on this machine needs, as Hercules keeps for its own browser.
+            local_browser = ("CHROME_PATH", *BROWSER_KEEP) if _webrouter_local(record.cloud, credentials) else ()
             keep = ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", WS_ENDPOINT_ENV, BUILD_ENV, *local_browser, *(item.name for item in bundle.env))
             env = child_environment(self.env, keep=keep, prefixes=("PLAYWRIGHT_",))
             env.update({credentials.username_env: credentials.username or "", credentials.access_key_env: credentials.access_key or "", "PYTHONDONTWRITEBYTECODE": "1"})

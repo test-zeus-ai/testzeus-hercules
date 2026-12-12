@@ -255,6 +255,50 @@ def test_a_run_records_the_os_its_browser_really_runs_on(tmp_path: Path, monkeyp
     assert recorded({BACKEND_ENV: "steel", KEY_ENV: KEY}, "macos") is None, "a cloud backend picks its own OS"
 
 
+def test_the_local_backend_runs_under_the_local_egress_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    env = {item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env}
+    settings = _settings(tmp_path)
+    (settings.project_dir / ".hercules").mkdir(exist_ok=True)
+    (settings.project_dir / ".hercules" / "config.yaml").write_text("egress:\n  policy: local\n", encoding="utf-8")
+    settings = _settings(tmp_path)
+    assert settings.egress.policy == "local"
+
+    def prepare(backend: dict[str, str]) -> Any:
+        return CloudRuns(tmp_path / "cloud-runs", settings, {**env, **backend}, settings.project_dir).prepare(web_result(), "webrouter", WebOptions(), MobileOptions())
+
+    assert prepare({BACKEND_ENV: "local"})[0].cloud == "webrouter", "a Chromium on this machine sends nothing to a cloud"
+    with pytest.raises(CloudRunError, match="egress policy 'local' forbids"):
+        prepare({BACKEND_ENV: "steel", KEY_ENV: KEY})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell script stands in for Python")
+@pytest.mark.parametrize(("backend", "kept"), [({BACKEND_ENV: "local"}, True), ({BACKEND_ENV: "steel", KEY_ENV: KEY}, False)])
+def test_the_local_backend_keeps_what_a_browser_here_needs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: dict[str, str], kept: bool) -> None:
+    seen = tmp_path / "env"
+    script = tmp_path / "python"
+    script.write_text(f"#!/bin/sh\n/usr/bin/env > {seen}\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setattr(runner_module.sys, "executable", str(script))
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    env = {"PATH": "/usr/bin:/bin", "LD_LIBRARY_PATH": "/opt/chromium/lib", "CHROME_PATH": "/opt/chromium/chrome", **backend}
+    env.update({item.name: "value" for item in web_bundle(web_result(), "webrouter", WebOptions()).env})
+    settings = _settings(tmp_path)
+    runs = CloudRuns(tmp_path / "cloud-runs", settings, env, settings.project_dir)
+
+    async def go() -> None:
+        record = runs.start(web_result(), "webrouter", WebOptions(), MobileOptions())
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            if not runs.is_active(record.id):
+                return
+
+    asyncio.run(go())
+    passed = seen.read_text()
+    assert ("LD_LIBRARY_PATH=/opt/chromium/lib" in passed) is kept
+    assert ("CHROME_PATH=/opt/chromium/chrome" in passed) is kept
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 def test_a_run_past_its_time_limit_is_asked_to_stop_before_it_is_killed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stopped = tmp_path / "stopped"
