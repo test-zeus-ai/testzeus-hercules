@@ -27,7 +27,8 @@ _CLIP = 600
 CATEGORIES: dict[str, str] = {
     "environment": "The app, the network, the browser or a service the test needs was unavailable or too slow: it could not start or load, timed out, or answered with server errors.",
     "contract_violation": "An API or database response broke its contract: a wrong status code, a body that does not match its schema, or missing or wrong fields from an API or SQL step.",
-    "test_fragility": "The test itself is the problem: an element it names was not found or was ambiguous, a step is unclear or asks for something the page does not offer, or timing made it flaky.",
+    "case_mismatch": "The case does not match the app: it asks for a field, element, page or behaviour that the app does not have (nothing on the page serves that purpose under any label), so its steps cannot be carried out as written. The case or the requirement behind it needs changing, not the test's stability.",
+    "test_fragility": "The test itself is unstable: what it names exists but was ambiguous, its label or path changed, a step is unclear, or timing made it flaky.",
     "product_bug": "The product behaves wrongly: the steps could be carried out, and an outcome the test expects did not happen (wrong text, wrong page, wrong data).",
     "test_data": "The test's data does not fit the product: a value the test enters is longer than the field accepts, or in a form the field rejects and that cannot be rewritten without changing it.",
 }
