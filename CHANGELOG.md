@@ -16,7 +16,8 @@
   401, 402, 403 or 429 (a wrong key, no credits, the plan, or a rate limit), the tool-calling and
   images checks now show the server's own message (clipped to one line) and suggest an account fix,
   not an upgrade of the model server. A server that rejects the feature itself still gets the
-  upgrade hint (MANUAL_TESTING_FINDINGS #2).
+  upgrade hint (MANUAL_TESTING_FINDINGS #2). The API key and any `llm.headers` value a server echoes
+  back in that message are masked, so doctor output stays safe to share.
 
 - **Dependency updates**: `playwright` 1.65.3 (its driver's `cross-spawn` security fix),
   `langchain-core` 1.9.2, `langgraph` 1.2.25, `httpx` 0.29.0 (the core range now allows `<0.30`),
