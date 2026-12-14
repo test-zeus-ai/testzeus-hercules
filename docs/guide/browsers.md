@@ -132,15 +132,22 @@ this way stops when Hercules disconnects at the end of the run.
 
 ### Other CDP browsers
 
-Any CDP address works, for example Browserbase (`wss://connect.browserbase.com?apiKey=...`),
-Anchor Browser (`wss://connect.anchorbrowser.io?apiKey=...`), or a Chromium you started with
+Use a browser-level CDP endpoint. For example, you can use Browserbase
+(`wss://connect.browserbase.com?apiKey=...`), Anchor Browser
+(`wss://connect.anchorbrowser.io?apiKey=...`), or a Chromium you started with
 `--remote-debugging-port` (`ws://127.0.0.1:9222/devtools/browser/...` or
-`http://127.0.0.1:9222`). A hosted browser that you created through its provider's API keeps
-running after Hercules disconnects: stop it through that API when the run ends.
+`http://127.0.0.1:9222`). For an already running hosted browser, pass the complete
+browser WebSocket URL supplied by the provider. Hercules closes its own context and
+disconnects. If you started the browser separately, manage its runtime through the
+provider when the run ends.
 
 What to expect:
 
 - **Chromium only.** A case whose environment asks for Firefox or WebKit is refused.
+- **A fresh context for every run.** Existing tabs, cookies and local storage in the
+  browser's default profile stay separate. For a signed-in case, use a dedicated test
+  account and set `browser_options.storage_state` to its
+  [auth JSON](#signed-in-state-auth-json).
 - **No launch options.** The browser is already running, so a proxy, Chromium switches (`args`),
   a channel or other launch settings in `browser_options` are refused rather than ignored.
   Context options (locale, time zone, headers, auth JSON and so on) apply. `--headed` does not
