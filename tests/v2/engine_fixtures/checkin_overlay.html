@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Check in</title>
+<style>#wrap{position:relative;display:inline-block} #loading{position:absolute;inset:-10px;background:#fff;opacity:.9}</style>
+</head>
+<body>
+  <h1>Daily check-in</h1>
+  <p id="counter">Check-ins: 0</p>
+  <div id="wrap">
+    <button type="button" id="checkin">Check in</button>
+    <div id="loading">Loading 0%</div>
+  </div>
+  <script>
+    // A loading cover sits over the button until a while after the page is first read (the test perceiver marks the
+    // elements it reads), its progress ticking: the first click times out before it is sent (the cover would receive it)
+    // while the page changes. Nothing reached the page, so it must be tried again (#245).
+    let count = 0;
+    document.getElementById('checkin').addEventListener('click', () => {
+      count += 1;
+      document.getElementById('counter').textContent = 'Check-ins: ' + count;
+    });
+    const button = document.getElementById('checkin');
+    const watch = new MutationObserver(() => {
+      watch.disconnect();
+      const loading = document.getElementById('loading');
+      let done = 0;
+      const tick = setInterval(() => { done += 10; loading.textContent = 'Loading ' + done + '%'; }, 50);
+      setTimeout(() => { clearInterval(tick); loading.remove(); }, 700);
+    });
+    watch.observe(button, { attributes: true, attributeFilter: ['data-test-md'] });
+  </script>
+</body>
+</html>

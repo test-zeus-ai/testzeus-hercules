@@ -7,6 +7,15 @@
   and the first visit follows the browser's language. Every screen's own labels are translated; case
   names, steps, readings, findings, logs and model text never are.
 
+- **A click is applied once**: a click or key press that reached the page but reported an error
+  (the page kept busy past the time limit) was tried again by recovery or by reading the step again
+  on the page, so one "Check in" counted twice and later readings were off by one. When
+  Playwright's call log shows the input was sent, the action now counts as done: it is never
+  repeated, the page is let settle so a late effect (a handler that fetches, then renders) shows,
+  and the step gets a note. A click that failed before anything was sent (the element hidden,
+  covered or moving) is retried as before. Failed clicks and key presses now say which it was
+  (`ActionResult.dispatched`) (#245, reported by @YaoAnthony).
+
 ## 2.2.0 (2026-12-12)
 
 - **A run's browser can be a remote Chromium over CDP, such as Browser Use**: set

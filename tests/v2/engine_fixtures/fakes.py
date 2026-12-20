@@ -185,6 +185,7 @@ class FakeResult:
     kind: str | None = None
     retry: bool = True
     chosen: dict[str, Any] | None = None
+    dispatched: bool | None = None
 
 
 class FakeActions:

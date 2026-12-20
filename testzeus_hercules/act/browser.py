@@ -150,6 +150,10 @@ class ActionResult:
     chosen: dict[str, Any] | None = None
     # The field as read after the action (and after it lost focus): set for fills and choices that were checked.
     field: FieldFacts | None = None
+    # A click or key press that failed: True when Playwright's call log shows the input was already sent to the page (it
+    # may have landed), False when it failed before that (waiting for the element: hidden, covered, moving, detached),
+    # None when unknown (other actions, or no call log).
+    dispatched: bool | None = None
 
 
 def resolve_url(url: str, base_url: str | None, *, file_roots: Iterable[Path | str] | None = None) -> str:
@@ -385,11 +389,12 @@ def data_pending(page: Page) -> bool:
     return bool(tracker is not None and (tracker.pending or tracker.fetching))
 
 
-async def _perform(page: Page, what: str, operation: Callable[[], Awaitable[Any]], *, navigation_grace_s: float = 0.0) -> ActionResult:
+async def _perform(page: Page, what: str, operation: Callable[[], Awaitable[Any]], *, navigation_grace_s: float = 0.0, dispatch_marks: tuple[str, ...] | None = None) -> ActionResult:
     """Run ``operation``, then wait for the page to settle and for any navigation it started.
 
     ``navigation_grace_s``: how long to watch for a navigation that page script starts just after the
-    operation returned (clicks and key presses that may submit a form).
+    operation returned (clicks and key presses that may submit a form). ``dispatch_marks``: the call-log lines that show
+    the input was sent; a failure says whether its log has one (``ActionResult.dispatched``).
     """
     _dialog_messages(page).clear()
     tracker = _lookup(_TRACKERS, page)
@@ -401,7 +406,8 @@ async def _perform(page: Page, what: str, operation: Callable[[], Awaitable[Any]
         try:
             await operation()
         except PlaywrightError as exc:
-            return ActionResult(ok=False, detail=f"{what} failed: {_first_line(exc)}", url_after=page.url)
+            dispatched = None if dispatch_marks is None else _dispatched(str(exc), dispatch_marks)
+            return ActionResult(ok=False, detail=f"{what} failed: {_first_line(exc)}", url_after=page.url, dispatched=dispatched)
         await settle(page)
         await tracker.wait(since=started, grace_s=navigation_grace_s)
         await tracker.data_settled()
@@ -462,6 +468,19 @@ el => {
 """
 
 
+# Lines of Playwright's call log written once a click's or key press's input was sent to the page (#245): a failure after
+# one may have landed. Before them (waiting for the element to be visible, stable, not covered) nothing was sent.
+CLICK_DISPATCHED = ("performing click action", "click action done", "waiting for scheduled navigations to finish")
+PRESS_DISPATCHED = ("elementHandle.press(", "performing press action", "keyboard.press(")
+
+
+def _dispatched(log: str, marks: tuple[str, ...]) -> bool:
+    """True when the call log's last attempt sent the input: a dispatch mark after the last retry (Playwright retries
+    only attempts whose input it held back, e.g. when another element would receive the click)."""
+    sent = max((log.rfind(mark) for mark in marks), default=-1)
+    return sent >= 0 and sent > log.rfind("retrying ")
+
+
 async def _off_the_page(locator: Locator, timeout_ms: int) -> bool:
     """True when the element lies wholly above or left of the page, where no scrolling reaches it (a skip link that
     appears only when it has keyboard focus)."""
@@ -484,7 +503,7 @@ async def click(locator: Locator, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> Ac
         return blocked
     if await _off_the_page(locator, timeout_ms):
         return await _perform(locator.page, "activated with the keyboard (the element is off the page until it has focus)", lambda: _press_enter(locator), navigation_grace_s=NAVIGATION_START_GRACE_S)
-    return await _perform(locator.page, "clicked", lambda: locator.click(timeout=timeout_ms, no_wait_after=True), navigation_grace_s=NAVIGATION_START_GRACE_S)
+    return await _perform(locator.page, "clicked", lambda: locator.click(timeout=timeout_ms, no_wait_after=True), navigation_grace_s=NAVIGATION_START_GRACE_S, dispatch_marks=CLICK_DISPATCHED)
 
 
 async def fill(locator: Locator, value: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS, verify: bool = True) -> ActionResult:
@@ -1311,7 +1330,9 @@ async def press(target: Page | Locator, key: str, *, timeout_ms: int = DEFAULT_T
         page: Page = target  # type: ignore[assignment]
         return await _perform(page, f"pressed {key}", lambda: keyboard.press(key), navigation_grace_s=NAVIGATION_START_GRACE_S)
     locator: Locator = target  # type: ignore[assignment]
-    return await _perform(locator.page, f"pressed {key}", lambda: locator.press(key, timeout=timeout_ms, no_wait_after=True), navigation_grace_s=NAVIGATION_START_GRACE_S)
+    return await _perform(
+        locator.page, f"pressed {key}", lambda: locator.press(key, timeout=timeout_ms, no_wait_after=True), navigation_grace_s=NAVIGATION_START_GRACE_S, dispatch_marks=PRESS_DISPATCHED
+    )
 
 
 async def wait_seconds(page: Page, seconds: float) -> ActionResult:
