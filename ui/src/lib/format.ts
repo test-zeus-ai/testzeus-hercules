@@ -1,3 +1,4 @@
+import { EN, type Translator } from "./i18n";
 import { FINAL_STATUSES, type RunResult, type RunView, type StepResult } from "./types";
 
 export function formatDuration(seconds: number | null | undefined): string {
@@ -79,7 +80,7 @@ export interface EngineLabels {
 }
 
 /** Mode and decider of a run for its header: the result's engines once finished, else the options it started with. */
-export function engineLabels(run: RunView): EngineLabels {
+export function engineLabels(run: RunView, tr: Translator = EN): EngineLabels {
   const engines = run.result?.engines;
   const asked = run.settings?.mode ?? run.mode ?? "auto";
   const mode = engines?.mode ?? asked;
@@ -88,7 +89,7 @@ export function engineLabels(run: RunView): EngineLabels {
   const decider = engines?.decider ?? stub;
   if (decider) return { mode, requested, decider: engines?.decider_model ? `${decider} (${engines.decider_model})` : decider, deciderKnown: true };
   const finished = FINAL_STATUSES.has(run.status);
-  return { mode, requested, decider: finished ? "none reported" : "reported when the run finishes", deciderKnown: false };
+  return { mode, requested, decider: finished ? tr.t("run.fmt.noneReported") : tr.t("run.fmt.reportedLater"), deciderKnown: false };
 }
 
 const AGENT_NAMES: Record<string, string> = {
@@ -116,7 +117,7 @@ export function shortPath(path: string | null | undefined): string {
   return home ? `~${home[1] ?? ""}` : path;
 }
 
-export const deleteRunPrompt = (runId: string) => `Delete run ${runId} with its screenshots, logs and other evidence? This cannot be undone.`;
+export const deleteRunPrompt = (runId: string, tr: Translator = EN) => tr.t("runs.deletePrompt", { id: runId });
 
 /** "1.2k" for 1,234 and "47k" for 47,463; plain below a thousand. */
 export function compactCount(count: number): string {
@@ -129,13 +130,13 @@ export function compactCount(count: number): string {
  * The decision engine's line for a finished run: which engine (JEV, or Clef in pure mode), its calls and the
  * estimated prompt tokens sent to it (it reports cost, not token counts). Null when no decision engine was asked.
  */
-export function decisionUsage(result: Pick<RunResult, "engines" | "cost">): { engine: string; text: string; calls: string; tokens: number | null } | null {
+export function decisionUsage(result: Pick<RunResult, "engines" | "cost">, tr: Translator = EN): { engine: string; text: string; calls: string; tokens: number | null } | null {
   const clef = result.engines.clef_calls ?? 0;
   const calls = clef || (result.engines.jev_calls ?? 0);
   if (!calls) return null;
   const engine = clef ? "Clef" : "JEV";
   const tokens = result.cost.decision_tokens_est ?? null;
-  const callText = `${calls} ${calls === 1 ? "call" : "calls"}`;
+  const callText = tr.tn("run.fmt.calls", calls);
   // Runs recorded before the estimate existed show their calls instead.
-  return { engine, text: tokens === null ? callText : `~${compactCount(tokens)} tokens`, calls: callText, tokens };
+  return { engine, text: tokens === null ? callText : tr.t("run.fmt.tokens", { tokens: compactCount(tokens) }), calls: callText, tokens };
 }

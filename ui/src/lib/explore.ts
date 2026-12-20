@@ -2,6 +2,7 @@
 
 import type { Guard } from "./guards";
 import { formatCost } from "./format";
+import { EN, type MessageKey, type Translator } from "./i18n";
 
 export type Severity = "P0" | "P1" | "P2" | "P3";
 export const SEVERITIES: readonly Severity[] = ["P0", "P1", "P2", "P3"];
@@ -14,6 +15,22 @@ export const MISSIONS = [
   { id: "conditions", label: "Bad conditions", help: "Narrow screens, offline moments, expired sessions." },
 ] as const;
 export const LEVERS = ["inputs", "order", "conditions", "time", "people"] as const;
+
+/** A mission's name in the UI's language; an unknown mission shows its id, a missing one "Explore". */
+export function missionLabel(id: string | null | undefined, tr: Translator = EN): string {
+  if (!id) return tr.t("explore.mission.fallback");
+  return MISSIONS.some((item) => item.id === id) ? tr.t(`explore.mission.${id}` as MessageKey) : id;
+}
+
+/** What a mission looks for, in the UI's language. */
+export function missionHelp(id: string, tr: Translator = EN): string | undefined {
+  return MISSIONS.some((item) => item.id === id) ? tr.t(`explore.mission.${id}.help` as MessageKey) : undefined;
+}
+
+/** A lever's name in the UI's language (the value sent stays the English id). */
+export function leverLabel(lever: string, tr: Translator = EN): string {
+  return (LEVERS as readonly string[]).includes(lever) ? tr.t(`explore.lever.${lever}` as MessageKey) : lever;
+}
 export const FINISHED = new Set(["finished", "failed", "stopped"]);
 
 export interface Charter {
@@ -219,30 +236,30 @@ const list = (text: string) =>
     .filter(Boolean);
 
 /** The start form as an ExploreSpec body, or the first problem with it (checked here so the tester sees it at once). */
-export function specFromForm(form: StartForm): { spec: Record<string, unknown> } | { error: string } {
+export function specFromForm(form: StartForm, tr: Translator = EN): { spec: Record<string, unknown> } | { error: string } {
   const where = form[form.where].trim();
-  if (!where) return { error: form.where === "base_url" ? "Give the app's base URL" : form.where === "environment" ? "Choose an environment" : "Choose a start case" };
-  if (form.where === "base_url" && !/^https?:\/\/[^\s/?#]+/.test(where)) return { error: "The base URL starts with http:// or https://" };
+  if (!where) return { error: tr.t(form.where === "base_url" ? "explore.err.baseUrl" : form.where === "environment" ? "explore.err.environment" : "explore.err.startCase") };
+  if (form.where === "base_url" && !/^https?:\/\/[^\s/?#]+/.test(where)) return { error: tr.t("explore.err.scheme") };
   const minutes = Number(form.minutes);
-  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) return { error: "Time is 1 to 1440 minutes" };
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) return { error: tr.t("explore.err.minutes") };
   const workers = Number(form.workers);
   const reproducers = Number(form.reproducers);
-  if (!Number.isInteger(workers) || workers < 1 || workers > 64) return { error: "Explorers is a whole number from 1 to 64" };
-  if (!Number.isInteger(reproducers) || reproducers < 1 || reproducers > 16) return { error: "Reproducers is a whole number from 1 to 16" };
-  if (!form.levers.length) return { error: "Choose at least one lever" };
+  if (!Number.isInteger(workers) || workers < 1 || workers > 64) return { error: tr.t("explore.err.workers") };
+  if (!Number.isInteger(reproducers) || reproducers < 1 || reproducers > 16) return { error: tr.t("explore.err.reproducers") };
+  if (!form.levers.length) return { error: tr.t("explore.err.lever") };
   const budget: Record<string, unknown> = { time_s: Math.round(minutes * 60) };
   if (form.max_cost.trim()) {
     const cost = Number(form.max_cost);
-    if (!Number.isFinite(cost) || cost < 0) return { error: "The cost limit is a number of dollars" };
+    if (!Number.isFinite(cost) || cost < 0) return { error: tr.t("explore.err.cost") };
     budget.max_cost_usd = cost;
   }
   const spec: Record<string, unknown> = { [form.where]: where, mission: form.mission, workers, reproducers, budget, levers: form.levers };
   if (form.prompt.trim()) spec.prompt = form.prompt.trim();
   const deny = list(form.deny_paths);
-  if (deny.some((path) => !path.startsWith("/"))) return { error: "Paths never to open start with /" };
+  if (deny.some((path) => !path.startsWith("/"))) return { error: tr.t("explore.err.deny") };
   if (deny.length) spec.scope = { deny_paths: deny };
   const changed = list(form.changed);
-  if (form.mission === "changed" && !changed.length) return { error: "List what changed (routes or paths) for this mission" };
+  if (form.mission === "changed" && !changed.length) return { error: tr.t("explore.err.changed") };
   if (changed.length) spec.changed_paths = changed;
   if (form.allow_more_workers) spec.allow_more_workers = true;
   if (form.production_ok) spec.production_ok = true;
@@ -287,6 +304,20 @@ export const STATE_LABELS: Record<string, string> = {
   cannot_reproduce: "Can't reproduce",
 };
 
+/** A finding state's label in the UI's language; an unknown state shows as it is. */
+export function stateLabel(state: string, tr: Translator = EN): string {
+  return state in STATE_LABELS ? tr.t(`explore.state.${state}` as MessageKey) : state;
+}
+
+/** A case decision's label and what it does, in the UI's language. */
+export function caseLabel(decision: CaseDecision, tr: Translator = EN): string {
+  return tr.t(`explore.case.${decision}` as MessageKey);
+}
+
+export function caseHelp(decision: CaseDecision, tr: Translator = EN): string {
+  return tr.t(`explore.case.${decision}.help` as MessageKey);
+}
+
 /** One decision a reviewer makes in a click: the triage it saves and what it does to the finding's case. */
 export interface QuickDecision {
   id: string;
@@ -299,7 +330,11 @@ export interface QuickDecision {
 }
 
 /** The decisions a finding in this state is most likely to need, the first one being the usual next step. */
-export function quickDecisions(state: string): QuickDecision[] {
+export function quickDecisions(state: string, tr: Translator = EN): QuickDecision[] {
+  return rawDecisions(state).map((choice) => ({ ...choice, label: tr.t(`explore.quick.${choice.id}` as MessageKey), effect: tr.t(`explore.quick.${choice.id}.effect` as MessageKey) }));
+}
+
+function rawDecisions(state: string): QuickDecision[] {
   switch (state) {
     case "new":
       return [
@@ -315,7 +350,7 @@ export function quickDecisions(state: string): QuickDecision[] {
     case "verify_fixed":
       return [
         { id: "close", label: "Close as fixed", state: "closed", effect: "Closes it and turns its case into a regression test that fails if the bug returns.", needsReason: false, tone: "primary" },
-        { id: "reopen", label: "Still broken", state: "confirmed", effect: "Moves it back to confirmed.", needsReason: false, tone: "plain" },
+        { id: "still", label: "Still broken", state: "confirmed", effect: "Moves it back to confirmed.", needsReason: false, tone: "plain" },
       ];
     default:
       return [{ id: "reopen", label: "Reopen", state: "new", effect: "Moves it back to new for another look.", needsReason: false, tone: "plain" }];
@@ -335,17 +370,17 @@ export function toReview(findings: readonly Pick<Finding, "state">[]): number {
 }
 
 /** A session's time as a person reads it: elapsed of the budget while it runs, the time it took once finished. */
-export function sessionTime(view: Pick<SessionView, "elapsed_s" | "status" | "spec">, format: (seconds: number) => string): { text: string; title?: string } {
+export function sessionTime(view: Pick<SessionView, "elapsed_s" | "status" | "spec">, format: (seconds: number) => string, tr: Translator = EN): { text: string; title?: string } {
   const budget = view.spec?.budget?.time_s ?? 0;
   if (!FINISHED.has(view.status)) return { text: `${format(view.elapsed_s)} / ${format(budget)}` };
   const over = budget && view.elapsed_s > budget + 5;
-  return { text: format(view.elapsed_s), title: over ? `Explored for ${format(budget)}; reproducing the last clues took the rest.` : `Time box ${format(budget)}.` };
+  return { text: format(view.elapsed_s), title: over ? tr.t("explore.time.over", { budget: format(budget) }) : tr.t("explore.time.box", { budget: format(budget) }) };
 }
 
 /** A finding's severity as shown: a person's call, else the model's proposal (always marked as one). */
-export function severityText(finding: Pick<Finding, "severity" | "proposed_severity">): { level: Severity; label: string; confirmed: boolean } {
+export function severityText(finding: Pick<Finding, "severity" | "proposed_severity">, tr: Translator = EN): { level: Severity; label: string; confirmed: boolean } {
   if (finding.severity) return { level: finding.severity, label: finding.severity, confirmed: true };
-  return { level: finding.proposed_severity, label: `${finding.proposed_severity} proposed`, confirmed: false };
+  return { level: finding.proposed_severity, label: tr.t("explore.severity.proposed", { level: finding.proposed_severity }), confirmed: false };
 }
 
 export function charterCounts(charters: readonly Charter[]): Record<Charter["status"], number> {
@@ -361,30 +396,33 @@ export function timeShare(view: Pick<SessionView, "elapsed_s" | "spec">): number
 }
 
 /** One line for the live feed; null for events the feed does not show. */
-export function eventLine(event: ExploreEvent): { tone: "clue" | "finding" | "info" | "warn"; text: string } | null {
+export function eventLine(event: ExploreEvent, tr: Translator = EN): { tone: "clue" | "finding" | "info" | "warn"; text: string } | null {
   const data = event.data;
   const text = (key: string) => (typeof data[key] === "string" ? (data[key] as string) : "");
   switch (event.kind) {
     case "clue":
-      return { tone: "clue", text: `Clue: ${text("title")}` };
+      return { tone: "clue", text: tr.t("explore.feed.clue", { title: text("title") }) };
     case "reproducing":
-      return { tone: "info", text: `Reproducing: ${text("title")}` };
+      return { tone: "info", text: tr.t("explore.feed.reproducing", { title: text("title") }) };
     case "finding":
-      return { tone: "finding", text: `Finding (${text("outcome") || "new"}, ${text("severity")} proposed): ${text("title")}` };
+      return {
+        tone: "finding",
+        text: tr.t("explore.feed.finding", { outcome: text("outcome") || tr.t("explore.feed.outcomeNew"), severity: tr.t("explore.severity.proposed", { level: text("severity") }), title: text("title") }),
+      };
     case "suppressed":
-      return { tone: "info", text: `Already triaged as not a bug: ${text("title")}` };
+      return { tone: "info", text: tr.t("explore.feed.suppressed", { title: text("title") }) };
     case "charter_started":
-      return { tone: "info", text: `Started: ${text("title")}` };
+      return { tone: "info", text: tr.t("explore.feed.started", { title: text("title") }) };
     case "charter_finished":
-      return { tone: "info", text: `Charter done: ${String(data.turns ?? 0)} moves, ${String(data.clues ?? 0)} clue(s)` };
+      return { tone: "info", text: tr.t("explore.feed.charterDone", { turns: String(data.turns ?? 0), clues: String(data.clues ?? 0) }) };
     case "charter_added":
-      return { tone: "info", text: `Charter added by ${text("by") || "a person"}` };
+      return { tone: "info", text: tr.t("explore.feed.charterAdded", { by: text("by") || tr.t("explore.feed.aPerson") }) };
     case "planned":
-      return { tone: "info", text: `Planned ${String(data.charters ?? 0)} charter(s)` };
+      return { tone: "info", text: tr.t("explore.feed.planned", { count: String(data.charters ?? 0) }) };
     case "size":
-      return { tone: "info", text: `Swarm size changed by ${text("by") || "a person"}` };
+      return { tone: "info", text: tr.t("explore.feed.size", { by: text("by") || tr.t("explore.feed.aPerson") }) };
     case "finished":
-      return { tone: text("status") === "failed" ? "warn" : "info", text: text("message") || "Finished" };
+      return { tone: text("status") === "failed" ? "warn" : "info", text: text("message") || tr.t("explore.feed.finished") };
     default:
       return null;
   }

@@ -1,16 +1,19 @@
 import { evidenceName, evidenceUrl } from "../lib/api";
-import { failingFindings, groupBelowGate, SEVERITY_CLASS, SEVERITY_LABELS } from "../lib/security";
+import { useI18n } from "../lib/i18n";
+import { failingFindings, groupBelowGate, severityLabel, SEVERITY_CLASS } from "../lib/security";
 import { SEVERITIES, type SecurityFinding, type SecurityScan, type SecuritySection } from "../lib/types";
 import { Icon } from "./Icon";
 
 const VISIBLE_PLACES = 3;
 
 function FailingFinding({ finding }: { finding: SecurityFinding }) {
+  const i18n = useI18n();
+  const label = severityLabel(finding.severity, i18n);
   return (
     <li>
-      <article className={`finding ${SEVERITY_CLASS[finding.severity]}`} aria-label={`${SEVERITY_LABELS[finding.severity]}: ${finding.template_id}`}>
+      <article className={`finding ${SEVERITY_CLASS[finding.severity]}`} aria-label={`${label}: ${finding.template_id}`}>
         <div className="finding-head">
-          <span className={`chip impact ${SEVERITY_CLASS[finding.severity]}`}>{SEVERITY_LABELS[finding.severity]}</span>
+          <span className={`chip impact ${SEVERITY_CLASS[finding.severity]}`}>{label}</span>
           <strong className="mono">
             {finding.template_id}
             {finding.matcher ? `:${finding.matcher}` : ""}
@@ -18,7 +21,7 @@ function FailingFinding({ finding }: { finding: SecurityFinding }) {
           {finding.name ? <span className="muted small">{finding.name}</span> : null}
         </div>
         <p className="small mono security-where">{finding.matched_at}</p>
-        {finding.extracted.length ? <p className="small">Extracted: {finding.extracted.join(", ")}</p> : null}
+        {finding.extracted.length ? <p className="small">{i18n.t("qual.sec.extracted", { values: finding.extracted.join(", ") })}</p> : null}
         {finding.description ? <p className="muted small">{finding.description}</p> : null}
       </article>
     </li>
@@ -26,31 +29,34 @@ function FailingFinding({ finding }: { finding: SecurityFinding }) {
 }
 
 function ScanEntry({ runId, scan }: { runId: string; scan: SecurityScan }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const failing = failingFindings(scan);
   const others = groupBelowGate(scan);
+  const severity = severityLabel(scan.fail_on, i18n).toLowerCase();
   return (
     <li className="quality-page security-scan">
       <div className="quality-page-head">
-        <strong>{scan.step !== null ? `Step ${scan.step}` : "Scan"}</strong>
+        <strong>{scan.step !== null ? t("qual.sec.step", { step: scan.step }) : t("qual.sec.scan")}</strong>
         <span className="tag">{scan.input === "openapi" ? "OpenAPI" : "URL"}</span>
         <span className="muted small">
-          {scan.counts.findings} finding{scan.counts.findings === 1 ? "" : "s"} · fails on {scan.fail_on} or above · {(scan.duration_ms / 1000).toFixed(1)} s
+          {tn("qual.sec.findings", scan.counts.findings)} · {t("qual.sec.failsOn", { severity })} · {(scan.duration_ms / 1000).toFixed(1)} s
         </span>
       </div>
       <p className="muted small quality-url">
-        <span className="mono">{scan.target}</span> · tags {scan.tags.join(", ")}
-        {scan.exclude_tags.length ? ` · excluded ${scan.exclude_tags.join(", ")}` : ""}
+        <span className="mono">{scan.target}</span> · {t("qual.sec.tags", { tags: scan.tags.join(", ") })}
+        {scan.exclude_tags.length ? t("qual.sec.excluded", { tags: scan.exclude_tags.join(", ") }) : ""}
         {scan.scanner ? ` · ${scan.scanner}` : ""}
       </p>
       {scan.error ? (
         <p className="callout callout-fail">
-          <Icon name="alert" size={14} /> The scan did not finish: {scan.error}
+          <Icon name="alert" size={14} /> {t("qual.sec.error", { error: scan.error })}
         </p>
       ) : null}
       {failing.length ? (
         <>
           <p className="callout callout-fail">
-            <Icon name="cross" size={14} /> {failing.length} finding{failing.length === 1 ? "" : "s"} at {scan.fail_on} or above fail{failing.length === 1 ? "s" : ""} this step.
+            <Icon name="cross" size={14} /> {tn("qual.sec.failing", failing.length, { severity })}
           </p>
           <ul className="finding-list">
             {failing.map((finding) => (
@@ -60,22 +66,22 @@ function ScanEntry({ runId, scan }: { runId: string; scan: SecurityScan }) {
         </>
       ) : scan.error ? null : (
         <p className="callout callout-note">
-          <Icon name="check" size={14} /> No finding at {scan.fail_on} or above.
+          <Icon name="check" size={14} /> {t("qual.sec.noneFailing", { severity })}
         </p>
       )}
       {others.length ? (
         <details className="quality-more">
           <summary>
-            {others.length} other template{others.length === 1 ? "" : "s"} matched below {scan.fail_on}
+            {tn("qual.sec.others", others.length, { severity })}
           </summary>
           <ul className="security-groups">
             {others.map((group) => (
               <li key={group.key}>
-                <span className={`chip impact ${SEVERITY_CLASS[group.severity]}`}>{SEVERITY_LABELS[group.severity]}</span> <span className="mono">{group.templateId}</span>{" "}
+                <span className={`chip impact ${SEVERITY_CLASS[group.severity]}`}>{severityLabel(group.severity, i18n)}</span> <span className="mono">{group.templateId}</span>{" "}
                 <span className="muted small">
                   {group.name}
                   {group.matchers.length ? ` (${group.matchers.join(", ")})` : ""} · {group.places.slice(0, VISIBLE_PLACES).join(", ")}
-                  {group.places.length > VISIBLE_PLACES ? ` and ${group.places.length - VISIBLE_PLACES} more` : ""}
+                  {group.places.length > VISIBLE_PLACES ? t("qual.sec.andMore", { count: group.places.length - VISIBLE_PLACES }) : ""}
                 </span>
               </li>
             ))}
@@ -99,21 +105,23 @@ function ScanEntry({ runId, scan }: { runId: string; scan: SecurityScan }) {
 
 /** The run's security scans: findings per severity over all scans, then each scan with what fails it. */
 export function SecurityPanel({ runId, security }: { runId: string; security: SecuritySection }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const { counts } = security;
   return (
     <section className="panel panel-quality panel-security" aria-labelledby="security-title">
       <div className="panel-head">
         <h2 id="security-title">
-          <Icon name="shield" size={16} /> Security scans
+          <Icon name="shield" size={16} /> {t("qual.sec.title")}
         </h2>
         <span className="muted small">
-          {security.scans.length} scan{security.scans.length === 1 ? "" : "s"}
+          {tn("qual.sec.scans", security.scans.length)}
         </span>
       </div>
-      <dl className="quality-counts" aria-label="Findings by severity">
+      <dl className="quality-counts" aria-label={t("qual.sec.bySeverity")}>
         {SEVERITIES.map((severity) => (
           <div key={severity} className={`quality-count ${SEVERITY_CLASS[severity]}${counts[severity] ? "" : " quality-count-zero"}`}>
-            <dt>{SEVERITY_LABELS[severity]}</dt>
+            <dt>{severityLabel(severity, i18n)}</dt>
             <dd>{counts[severity]}</dd>
           </div>
         ))}

@@ -8,9 +8,6 @@ import { OptionGroup } from "../components/RunOptionsFields";
 import { api, post } from "../lib/api";
 import {
   CASE_DECISIONS,
-  CASE_HELP,
-  CASE_LABELS,
-  COST_ESTIMATE_NOTE,
   EMPTY_START,
   FINISHED,
   formFromSpec,
@@ -20,6 +17,12 @@ import {
   NEEDS_REASON,
   STATE_LABELS,
   TRANSITIONS,
+  caseHelp,
+  caseLabel,
+  leverLabel,
+  missionHelp,
+  missionLabel,
+  stateLabel,
   findingSummary,
   isFindingList,
   isSessionList,
@@ -41,6 +44,7 @@ import {
 import { formatCost, formatDuration, formatTime } from "../lib/format";
 import type { CaseEntry, Environment } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
+import { useI18n, type MessageKey } from "../lib/i18n";
 
 export const SESSIONS_POLL_MS = 3000;
 
@@ -61,6 +65,7 @@ export function ExploreScreen() {
   const search = useSearch();
   const [location, navigate] = useLocation();
   const tab = new URLSearchParams(search).get("tab") === "findings" ? "findings" : "sessions";
+  const { t } = useI18n();
   const [starting, setStarting] = useState(false);
   // Bumped by each tab switch: the tab's list remounts and its items fade in one after another (not on first load).
   const [switches, setSwitches] = useState(0);
@@ -71,26 +76,26 @@ export function ExploreScreen() {
       <header className="page-head">
         <div>
           <h1 id="explore-title">
-            Explore <span className="tag tag-beta">Beta</span>
+            {t("nav.explore")} <span className="tag tag-beta">{t("app.beta")}</span>
           </h1>
-          <p className="page-sub">Time-boxed exploratory testing: explorers push on the app, and every clue is reproduced from a fresh start before it becomes a finding.</p>
+          <p className="page-sub">{t("explore.sub")}</p>
         </div>
         <button type="button" className="button button-primary" onClick={() => setStarting(true)}>
-          <Icon name="compass" size={14} /> Start exploring
+          <Icon name="compass" size={14} /> {t("explore.startExploring")}
         </button>
       </header>
       <div className="toolbar">
-        <div className="segmented" role="group" aria-label="Show">
+        <div className="segmented" role="group" aria-label={t("explore.show")}>
           {(["sessions", "findings"] as const).map((item) => (
             <button key={item} type="button" className={`segment${tab === item ? " segment-on" : ""}`} aria-pressed={tab === item} onClick={() => {
                 if (item === tab) return;
                 navigate(`${location}${item === "findings" ? "?tab=findings" : ""}`, { replace: true });
                 setSwitches((count) => count + 1);
               }}>
-              {item === "sessions" ? "Sessions" : "Findings"}
+              {item === "sessions" ? t("explore.tab.sessions") : t("explore.tab.findings")}
               {item === "findings" && waiting ? (
-                <span className="count-badge" title={`${waiting} finding(s) wait for your decision`}>
-                  {waiting} to review
+                <span className="count-badge" title={t("explore.waitingTitle", { count: waiting })}>
+                  {t("explore.toReview", { count: waiting })}
                 </span>
               ) : null}
             </button>
@@ -107,6 +112,8 @@ export function ExploreScreen() {
 
 function SessionList({ onStart }: { onStart: () => void }) {
   const [, navigate] = useLocation();
+  const i18n = useI18n();
+  const { t, tn, locale } = i18n;
   const sessions = useQuery({
     queryKey: ["explore"],
     queryFn: () => api<{ sessions: SessionView[] }>("/api/explore", { guard: isSessionList }),
@@ -115,17 +122,17 @@ function SessionList({ onStart }: { onStart: () => void }) {
   const ledger = useFindings();
   const stateOf = new Map((ledger.data?.findings ?? []).map((finding) => [finding.id, finding.state]));
   const waitingIn = (item: SessionView) => toReview((item.findings ?? []).map((finding) => ({ state: stateOf.get(finding.id) ?? finding.state })));
-  if (sessions.isError) return <p className="callout callout-fail">Could not load sessions: {(sessions.error as Error).message}</p>;
-  if (sessions.isPending) return <p className="muted">Loading sessions…</p>;
+  if (sessions.isError) return <p className="callout callout-fail">{t("explore.sessionsError", { message: (sessions.error as Error).message })}</p>;
+  if (sessions.isPending) return <p className="muted">{t("explore.sessionsLoading")}</p>;
   const list = sessions.data.sessions;
   if (!list.length) {
     return (
       <div className="empty">
         <div className="empty-hero">
-          <p className="empty-title">No exploration yet.</p>
-          <p>Point Hercules at a test environment, choose how long and how many explorers, and read the reproduced findings when it ends.</p>
+          <p className="empty-title">{t("explore.emptyTitle")}</p>
+          <p>{t("explore.emptyBody")}</p>
           <button type="button" className="button" onClick={onStart}>
-            Start the first session
+            {t("explore.startFirst")}
           </button>
         </div>
       </div>
@@ -136,18 +143,18 @@ function SessionList({ onStart }: { onStart: () => void }) {
       <table className="table runs-table">
         <thead>
           <tr>
-            <th scope="col">Status</th>
-            <th scope="col">Session</th>
-            <th scope="col">Swarm</th>
-            <th scope="col">Started</th>
+            <th scope="col">{t("dash.col.status")}</th>
+            <th scope="col">{t("explore.col.session")}</th>
+            <th scope="col">{t("explore.col.swarm")}</th>
+            <th scope="col">{t("dash.col.started")}</th>
             <th scope="col" className="num">
-              Time
+              {t("explore.col.time")}
             </th>
             <th scope="col" className="num">
-              Findings
+              {t("explore.col.findings")}
             </th>
             <th scope="col" className="num">
-              Cost
+              {t("explore.col.cost")}
             </th>
           </tr>
         </thead>
@@ -165,24 +172,24 @@ function SessionList({ onStart }: { onStart: () => void }) {
               </td>
               <td className="cell-case">
                 <Link href={`/explore/${item.id}`} className="run-title">
-                  {item.spec?.prompt || MISSIONS.find((mission) => mission.id === item.spec?.mission)?.label || item.spec?.mission}
+                  {item.spec?.prompt || missionLabel(item.spec?.mission, i18n)}
                 </Link>
                 <span className="run-meta mono">
                   {item.id} · {item.spec?.base_url || item.spec?.environment || item.spec?.start_case}
                 </span>
               </td>
               <td className="nowrap">
-                {item.workers} explorer{item.workers === 1 ? "" : "s"}, {item.reproducers} reproducer{item.reproducers === 1 ? "" : "s"}
+                {t("explore.swarmPair", { explorers: tn("explore.explorers", item.workers), reproducers: tn("explore.reproducers", item.reproducers) })}
               </td>
-              <td className="nowrap">{formatTime(item.started_at)}</td>
-              <td className="num" title={sessionTime(item, formatDuration).title}>
-                {sessionTime(item, formatDuration).text}
+              <td className="nowrap">{formatTime(item.started_at, locale)}</td>
+              <td className="num" title={sessionTime(item, formatDuration, i18n).title}>
+                {sessionTime(item, formatDuration, i18n).text}
               </td>
               <td className="num">
                 {item.findings?.length ?? 0}
-                {waitingIn(item) ? <span className="muted"> · {waitingIn(item)} to review</span> : null}
+                {waitingIn(item) ? <span className="muted"> · {t("explore.toReview", { count: waitingIn(item) })}</span> : null}
               </td>
-              <td className="num" title={item.cost_estimated ? COST_ESTIMATE_NOTE : undefined}>
+              <td className="num" title={item.cost_estimated ? t("explore.costNote") : undefined}>
                 {sessionCost(item)}
               </td>
             </tr>
@@ -193,23 +200,15 @@ function SessionList({ onStart }: { onStart: () => void }) {
   );
 }
 
-const SESSION_LABEL: Record<string, string> = {
-  starting: "Starting",
-  recon: "Recon",
-  exploring: "Exploring",
-  reproducing: "Reproducing",
-  stopping: "Stopping",
-  finished: "Finished",
-  failed: "Failed",
-  stopped: "Stopped",
-};
+const SESSION_STATUSES = new Set(["starting", "recon", "exploring", "reproducing", "stopping", "finished", "failed", "stopped"]);
 const SESSION_CHIP: Record<string, string> = { starting: "queued", recon: "running", exploring: "running", reproducing: "running", stopping: "paused", finished: "passed", failed: "error", stopped: "cancelled" };
 
 export function SessionStatus({ status }: { status: string }) {
+  const { t } = useI18n();
   return (
     <span className={`chip chip-${SESSION_CHIP[status] ?? status}`}>
       <span className="chip-dot" aria-hidden="true" />
-      {SESSION_LABEL[status] ?? status}
+      {SESSION_STATUSES.has(status) ? t(`explore.status.${status}` as MessageKey) : status}
     </span>
   );
 }
@@ -218,6 +217,8 @@ export function SessionStatus({ status }: { status: string }) {
 
 export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: () => void; onStarted: (id: string) => void; initial?: StartForm }) {
   const client = useQueryClient();
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const recent = useQuery({ queryKey: ["explore"], queryFn: () => api<{ sessions: SessionView[] }>("/api/explore", { guard: isSessionList }), enabled: !initial });
   const [form, setForm] = useState<StartForm>(initial ?? EMPTY_START);
   const [prefilled, setPrefilled] = useState(Boolean(initial));
@@ -232,7 +233,7 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
   const set = <K extends keyof StartForm>(key: K, value: StartForm[K]) => setForm((previous) => ({ ...previous, [key]: value }));
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api<{ environments: Environment[] }>("/api/environments") });
   const cases = useQuery({ queryKey: ["cases"], queryFn: () => api<{ cases: CaseEntry[] }>("/api/cases") });
-  const built = specFromForm(form);
+  const built = specFromForm(form, i18n);
   const spec = "spec" in built ? built.spec : null;
   const debounced = useDebounced(spec ? JSON.stringify(spec) : "", 400);
   const preflight = useQuery({
@@ -252,10 +253,9 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
   const hostProblem = preflight.data?.host_problem ?? null;
   const blocked = !spec || (problems.length > 0 && !form.allow_more_workers) || Boolean(hostProblem && !form.production_ok);
   const estimate = preflight.data?.estimate;
-  const mission = MISSIONS.find((item) => item.id === form.mission);
 
   return (
-    <Modal title="Start exploring" onClose={onClose} wide>
+    <Modal title={t("explore.startExploring")} onClose={onClose} wide>
       <form
         className="form"
         onSubmit={(event) => {
@@ -265,7 +265,7 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
       >
         {filledFrom ? (
           <p className="muted prefill-note">
-            Filled in from your last session (<span className="mono">{filledFrom}</span>).{" "}
+            {t("explore.prefilled")} (<span className="mono">{filledFrom}</span>){t("start.period")}{" "}
             <button
               type="button"
               className="link-button"
@@ -274,18 +274,18 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
                 setForm(EMPTY_START);
               }}
             >
-              Start blank
+              {t("explore.startBlank")}
             </button>
           </p>
         ) : null}
         <fieldset className="field">
-          <legend>Where</legend>
-          <div className="segmented" role="group" aria-label="Where to explore">
+          <legend>{t("explore.where")}</legend>
+          <div className="segmented" role="group" aria-label={t("explore.whereLabel")}>
             {(
               [
-                ["base_url", "Base URL"],
-                ["environment", "Environment"],
-                ["start_case", "Start case"],
+                ["base_url", t("explore.where.baseUrl")],
+                ["environment", t("explore.where.environment")],
+                ["start_case", t("explore.where.startCase")],
               ] as const
             ).map(([id, label]) => (
               <button key={id} type="button" className={`segment${form.where === id ? " segment-on" : ""}`} aria-pressed={form.where === id} onClick={() => set("where", id)}>
@@ -295,13 +295,13 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
           </div>
         </fieldset>
         {form.where === "base_url" ? (
-          <Field id="explore-base-url" label="Base URL" help="A test environment you own: explorers fill forms and click buttons.">
+          <Field id="explore-base-url" label={t("explore.where.baseUrl")} help={t("explore.baseUrlHelp")}>
             <input type="url" value={form.base_url} placeholder="http://localhost:3000" onChange={(event) => set("base_url", event.target.value)} />
           </Field>
         ) : form.where === "environment" ? (
-          <Field id="explore-env" label="Environment">
+          <Field id="explore-env" label={t("explore.where.environment")}>
             <select value={form.environment} onChange={(event) => set("environment", event.target.value)}>
-              <option value="">Choose…</option>
+              <option value="">{t("explore.choose")}</option>
               {(envs.data?.environments ?? []).map((env) => (
                 <option key={env.name} value={env.name}>
                   {env.name}
@@ -311,9 +311,9 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
             </select>
           </Field>
         ) : (
-          <Field id="explore-case" label="Start case" help="A case that reaches the starting state, such as signing in.">
+          <Field id="explore-case" label={t("explore.where.startCase")} help={t("explore.startCaseHelp")}>
             <select value={form.start_case} onChange={(event) => set("start_case", event.target.value)}>
-              <option value="">Choose…</option>
+              <option value="">{t("explore.choose")}</option>
               {(cases.data?.cases ?? [])
                 .filter((item) => item.valid)
                 .map((item) => (
@@ -325,36 +325,36 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
           </Field>
         )}
         <div className="field-row">
-          <Field id="explore-mission" label="Mission" help={mission?.help}>
+          <Field id="explore-mission" label={t("explore.missionLabel")} help={missionHelp(form.mission, i18n)}>
             <select value={form.mission} onChange={(event) => set("mission", event.target.value)}>
               {MISSIONS.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.label}
+                  {missionLabel(item.id, i18n)}
                 </option>
               ))}
             </select>
           </Field>
-          <Field id="explore-minutes" label="Time (minutes)">
+          <Field id="explore-minutes" label={t("explore.minutes")}>
             <input type="number" min={1} max={1440} value={form.minutes} onChange={(event) => set("minutes", event.target.value)} />
           </Field>
-          <Field id="explore-workers" label="Explorers" help="At once. Yours to choose; Hercules never changes it.">
+          <Field id="explore-workers" label={t("explore.explorersLabel")} help={t("explore.explorersHelp")}>
             <input type="number" min={1} max={64} value={form.workers} onChange={(event) => set("workers", event.target.value)} />
           </Field>
-          <Field id="explore-reproducers" label="Reproducers" help="Confirm clues at once.">
+          <Field id="explore-reproducers" label={t("explore.reproducersLabel")} help={t("explore.reproducersHelp")}>
             <input type="number" min={1} max={16} value={form.reproducers} onChange={(event) => set("reproducers", event.target.value)} />
           </Field>
         </div>
-        <Field id="explore-prompt" label="Your own target (optional)" help="Replaces the mission's target, e.g. find ways the cart total can be wrong.">
+        <Field id="explore-prompt" label={t("explore.prompt")} help={t("explore.promptHelp")}>
           <textarea rows={2} value={form.prompt} onChange={(event) => set("prompt", event.target.value)} />
         </Field>
         {form.mission === "changed" ? (
-          <Field id="explore-changed" label="What changed" help="Routes or paths, one per line or comma-separated.">
+          <Field id="explore-changed" label={t("explore.changed")} help={t("explore.changedHelp")}>
             <textarea rows={2} value={form.changed} onChange={(event) => set("changed", event.target.value)} />
           </Field>
         ) : null}
-        <OptionGroup title="Levers, limits and scope" summary={null}>
+        <OptionGroup title={t("explore.levers")} summary={null}>
           <fieldset className="field">
-            <legend>Levers</legend>
+            <legend>{t("explore.leversLegend")}</legend>
             <div className="field-row">
               {LEVERS.map((lever) => (
                 <label key={lever} className="field-check">
@@ -363,41 +363,44 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
                     checked={form.levers.includes(lever)}
                     onChange={(event) => set("levers", event.target.checked ? [...form.levers, lever] : form.levers.filter((item) => item !== lever))}
                   />
-                  {lever}
+                  {leverLabel(lever, i18n)}
                 </label>
               ))}
             </div>
           </fieldset>
           <div className="field-row">
-            <Field id="explore-cost" label="Stop at model cost (USD)">
+            <Field id="explore-cost" label={t("explore.maxCost")}>
               <input type="number" min={0} step="0.5" value={form.max_cost} onChange={(event) => set("max_cost", event.target.value)} />
             </Field>
-            <Field id="explore-deny" label="Never open these paths" help="e.g. /admin, /billing">
+            <Field id="explore-deny" label={t("explore.deny")} help={t("explore.denyHelp")}>
               <input type="text" value={form.deny_paths} onChange={(event) => set("deny_paths", event.target.value)} />
             </Field>
           </div>
           <label className="field-check">
-            <input type="checkbox" checked={form.production_ok} onChange={(event) => set("production_ok", event.target.checked)} />I own this environment (explore a host that does not look like a test one)
+            <input type="checkbox" checked={form.production_ok} onChange={(event) => set("production_ok", event.target.checked)} />
+            {t("explore.ownEnv")}
           </label>
         </OptionGroup>
 
         <div className="explore-estimate" role="status" aria-live="polite">
           {"error" in built ? (
-            <span className={isUnfilled(form) ? "muted" : "field-error"}>{built.error} to see the estimate.</span>
+            <span className={isUnfilled(form) ? "muted" : "field-error"}>{t("explore.toSeeEstimate", { error: built.error })}</span>
           ) : estimate ? (
             <span>
-              {estimate.workers} explorer(s) and {estimate.reproducers} reproducer(s) for {formatDuration(estimate.time_s)}: about {estimate.decisions} model decisions
-              {estimate.cost_usd ? `, ~${formatCost(estimate.cost_usd)}` : ""}.{estimate.note ? ` ${estimate.note}.` : ""}
+              {t("explore.estimate", { explorers: tn("explore.explorers", estimate.workers), reproducers: tn("explore.reproducers", estimate.reproducers), time: formatDuration(estimate.time_s), decisions: estimate.decisions })}
+              {estimate.cost_usd ? t("explore.estimateCost", { cost: formatCost(estimate.cost_usd) }) : ""}
+              {t("start.period")}
+              {estimate.note ? ` ${estimate.note}.` : ""}
             </span>
           ) : preflight.isError ? (
             <span className="field-error">{(preflight.error as Error).message}</span>
           ) : (
-            <span className="muted">Estimating…</span>
+            <span className="muted">{t("explore.estimating")}</span>
           )}
         </div>
         {problems.length ? (
           <div className="callout callout-warn">
-            <p>This size is over this machine's guard rail:</p>
+            <p>{t("explore.guardRail")}</p>
             <ul>
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
@@ -405,7 +408,7 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
             </ul>
             <label className="field-check">
               <input type="checkbox" checked={form.allow_more_workers} onChange={(event) => set("allow_more_workers", event.target.checked)} />
-              Start anyway at this size
+              {t("explore.startAnyway")}
             </label>
           </div>
         ) : null}
@@ -414,17 +417,17 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
             <p>{hostProblem}</p>
             <label className="field-check">
               <input type="checkbox" checked={form.production_ok} onChange={(event) => set("production_ok", event.target.checked)} />
-              This host is mine to test: explorers may fill and submit its forms
+              {t("explore.hostMine")}
             </label>
           </div>
         ) : null}
         {start.isError ? <p className="callout callout-fail">{(start.error as Error).message}</p> : null}
         <div className="form-actions">
           <button type="button" className="button button-ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </button>
           <button type="submit" className="button button-primary" disabled={blocked || start.isPending}>
-            <Icon name="play" size={14} /> {start.isPending ? "Starting…" : "Start"}
+            <Icon name="play" size={14} /> {start.isPending ? t("explore.starting") : t("explore.start")}
           </button>
         </div>
       </form>
@@ -450,6 +453,8 @@ export function FindingsLedger() {
   const selected = params.get("finding");
   const [state, setState] = useState(selected ? "all" : "open");
   const [caseFilter, setCaseFilter] = useState("");
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const select = (id: string | null) => {
     const next = new URLSearchParams(search);
     if (id) next.set("finding", id);
@@ -464,8 +469,8 @@ export function FindingsLedger() {
       node.scrollIntoView?.({ block: "nearest" });
     }
   };
-  if (findings.isError) return <p className="callout callout-fail">Could not load findings: {(findings.error as Error).message}</p>;
-  if (findings.isPending) return <p className="muted">Loading findings…</p>;
+  if (findings.isError) return <p className="callout callout-fail">{t("explore.findingsError", { message: (findings.error as Error).message })}</p>;
+  if (findings.isPending) return <p className="muted">{t("explore.findingsLoading")}</p>;
   const all = findings.data.findings;
   const open = OPEN_STATES;
   const visible = all
@@ -479,32 +484,32 @@ export function FindingsLedger() {
     <div className="explore-findings">
       <div className="toolbar">
         <div className="field-inline">
-          <select aria-label="Filter findings by state" value={state} onChange={(event) => setState(event.target.value)}>
-            <option value="open">Open</option>
-            <option value="review">To review</option>
-            <option value="all">All</option>
-            {Object.entries(STATE_LABELS).map(([id, label]) => (
+          <select aria-label={t("explore.filterState")} value={state} onChange={(event) => setState(event.target.value)}>
+            <option value="open">{t("explore.filter.open")}</option>
+            <option value="review">{t("explore.filter.review")}</option>
+            <option value="all">{t("explore.filter.all")}</option>
+            {Object.keys(STATE_LABELS).map((id) => (
               <option key={id} value={id}>
-                {label}
+                {stateLabel(id, i18n)}
               </option>
             ))}
           </select>
-          <select aria-label="Filter findings by case" value={caseFilter} onChange={(event) => setCaseFilter(event.target.value)}>
-            <option value="">Any case</option>
+          <select aria-label={t("explore.filterCase")} value={caseFilter} onChange={(event) => setCaseFilter(event.target.value)}>
+            <option value="">{t("explore.filter.anyCase")}</option>
             {CASE_DECISIONS.map((decision) => (
               <option key={decision} value={decision}>
-                {CASE_LABELS[decision]} cases
+                {t("explore.filter.cases", { label: caseLabel(decision, i18n) })}
               </option>
             ))}
           </select>
         </div>
-        <p className="muted" title="Of the findings people decided on, the share that were real bugs. It tells you how much to trust the next batch.">
-          {decided ? `${Math.round((precision.precision ?? 0) * 100)}% real bugs (${precision.confirmed} of ${decided} decided)` : "Nothing decided yet"} · {precision.untriaged} to review
+        <p className="muted" title={t("explore.precisionTitle")}>
+          {decided ? t("explore.precision", { percent: Math.round((precision.precision ?? 0) * 100), confirmed: precision.confirmed, decided }) : t("explore.nothingDecided")} · {t("explore.toReview", { count: precision.untriaged })}
         </p>
       </div>
       {visible.length === 0 ? (
         <p className="empty-note">
-          {state === "review" ? "Nothing waits for review." : `No findings${state === "open" ? " open" : " here"}.`} No findings is not a pass: check each session's coverage gaps.
+          {state === "review" ? t("explore.nothingToReview") : state === "open" ? t("explore.noneOpen") : t("explore.noneHere")} {t("explore.notAPass")}
         </p>
       ) : (
         <ul className="finding-list">
@@ -519,9 +524,10 @@ export function FindingsLedger() {
                 <span className="finding-title">{item.title}</span>
                 {findingSummary(item) ? <span className="finding-summary">{findingSummary(item)}</span> : null}
                 <span className="finding-meta">
-                  <span className={`state-tag state-${item.state}`}>{STATE_LABELS[item.state] ?? item.state}</span>
-                  {item.regression ? " · came back" : ""} · case {(CASE_LABELS[item.case ?? "proposed"] ?? "Proposed").toLowerCase()} · {item.oracle.replace(/_/g, " ")} · seen in {item.sessions.length} session
-                  {item.sessions.length === 1 ? "" : "s"} · <span className="mono">{item.id}</span>
+                  <span className={`state-tag state-${item.state}`}>{stateLabel(item.state, i18n)}</span>
+                  {item.regression ? t("explore.cameBack") : ""}
+                  {t("explore.caseMeta", { decision: caseLabel(item.case ?? "proposed", i18n).toLocaleLowerCase(i18n.locale), oracle: item.oracle.replace(/_/g, " ") })}
+                  {tn("explore.seenIn", item.sessions.length)} · <span className="mono">{item.id}</span>
                 </span>
               </button>
               {selected === item.id && chosen ? <FindingDetail finding={chosen} you={findings.data.you} /> : null}
@@ -534,9 +540,10 @@ export function FindingsLedger() {
 }
 
 export function SeverityBadge({ finding }: { finding: Pick<Finding, "severity" | "proposed_severity"> }) {
-  const shown = severityText(finding);
+  const i18n = useI18n();
+  const shown = severityText(finding, i18n);
   return (
-    <span className={`severity severity-${shown.level.toLowerCase()}${shown.confirmed ? "" : " severity-proposed"}`} title={shown.confirmed ? "Severity confirmed by a person" : "The model's proposal: a person confirms it"}>
+    <span className={`severity severity-${shown.level.toLowerCase()}${shown.confirmed ? "" : " severity-proposed"}`} title={shown.confirmed ? i18n.t("explore.severityConfirmed") : i18n.t("explore.severityProposed")}>
       {shown.label}
     </span>
   );
@@ -571,6 +578,8 @@ interface TriageBody {
 
 export function FindingDetail({ finding, you }: { finding: Finding; you?: string }) {
   const client = useQueryClient();
+  const i18n = useI18n();
+  const { t, locale } = i18n;
   const [by, setBy] = useState(() => savedName() || you || "");
   const [pending, setPending] = useState<QuickDecision | null>(null);
   const [quickReason, setQuickReason] = useState("");
@@ -613,7 +622,7 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
       setPending(null);
       setQuickReason("");
       setQuickDuplicate("");
-      setSaved(`Saved: ${STATE_LABELS[result?.state ?? ""] ?? result?.state ?? "triaged"}, case ${(CASE_LABELS[result?.case ?? "proposed"] ?? "").toLowerCase()}.`);
+      setSaved(t("explore.saved", { state: result?.state ? stateLabel(result.state, i18n) : t("explore.triaged"), decision: caseLabel(result?.case ?? "proposed", i18n).toLocaleLowerCase(locale) }));
       void client.invalidateQueries({ queryKey: ["explore-findings"] });
       void client.invalidateQueries({ queryKey: ["explore"] });
     },
@@ -641,9 +650,9 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
   const quickBlocked = !by.trim() || (pending?.needsReason && !quickReason.trim()) || (pending?.id === "duplicate" && !quickDuplicate.trim());
   return (
     <div className="finding-detail panel">
-      <div className="decide" role="group" aria-label="Decide this finding">
-        <span className="decide-label">Decide</span>
-        {quickDecisions(finding.state).map((choice) => (
+      <div className="decide" role="group" aria-label={t("explore.decideLabel")}>
+        <span className="decide-label">{t("explore.decide")}</span>
+        {quickDecisions(finding.state, i18n).map((choice) => (
           <button
             key={choice.id}
             type="button"
@@ -672,30 +681,30 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
           <p className="muted">{pending.effect}</p>
           <div className="field-row">
             {pending.id === "duplicate" ? (
-              <Field id={`quick-dup-${finding.id}`} label="Duplicate of" required help="Findings with the same message come first.">
+              <Field id={`quick-dup-${finding.id}`} label={t("explore.duplicateOf")} required help={t("explore.duplicateHelp")}>
                 <select value={quickDuplicate} onChange={(event) => setQuickDuplicate(event.target.value)} autoFocus>
-                  <option value="">Choose the original…</option>
+                  <option value="">{t("explore.chooseOriginal")}</option>
                   {others.map(({ item, same }) => (
                     <option key={item.id} value={item.id}>
-                      {same === 0 ? "Same message: " : ""}
-                      {item.title} ({STATE_LABELS[item.state] ?? item.state}, {item.id})
+                      {same === 0 ? t("explore.sameMessage") : ""}
+                      {item.title} ({stateLabel(item.state, i18n)}, {item.id})
                     </option>
                   ))}
                 </select>
               </Field>
             ) : null}
             {pending.needsReason ? (
-              <Field id={`quick-reason-${finding.id}`} label="Why" required help="Kept in the finding's history; a rejected case is never proposed again.">
+              <Field id={`quick-reason-${finding.id}`} label={t("explore.why")} required help={t("explore.whyHelp")}>
                 <input type="text" value={quickReason} onChange={(event) => setQuickReason(event.target.value)} autoFocus={pending.id !== "duplicate"} />
               </Field>
             ) : null}
-            <Field id={`quick-by-${finding.id}`} label="Your name" required help={you && by === you ? "From git user.name." : undefined}>
+            <Field id={`quick-by-${finding.id}`} label={t("explore.yourName")} required help={you && by === you ? t("explore.fromGit") : undefined}>
               <input type="text" value={by} onChange={(event) => setBy(event.target.value)} />
             </Field>
           </div>
           <div className="form-actions">
             <button type="button" className="button button-ghost button-small" onClick={() => setPending(null)}>
-              Cancel
+              {t("common.cancel")}
             </button>
             <button type="submit" className="button button-primary button-small" disabled={Boolean(quickBlocked) || triage.isPending}>
               {pending.label}
@@ -705,35 +714,35 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
       ) : null}
       {triage.isError ? <p className="callout callout-fail">{(triage.error as Error).message}</p> : null}
       <dl className="kv">
-        <dt>Expected</dt>
+        <dt>{t("explore.expected")}</dt>
         <dd>{finding.expected || "–"}</dd>
-        <dt>Actual</dt>
+        <dt>{t("explore.actual")}</dt>
         <dd>{finding.actual || "–"}</dd>
-        <dt>Reproduced</dt>
+        <dt>{t("explore.reproduced")}</dt>
         <dd>
-          {finding.reproduced_recorded || "–"} replays of the recording, {finding.reproduced_interpreted || "–"} from the steps
-          {finding.flaky !== "none" ? ` (flaky: ${finding.flaky})` : ""}
+          {t("explore.reproducedText", { recorded: finding.reproduced_recorded || "–", interpreted: finding.reproduced_interpreted || "–" })}
+          {finding.flaky !== "none" ? t("explore.flaky", { flaky: finding.flaky }) : ""}
         </dd>
-        <dt>Case</dt>
+        <dt>{t("explore.case")}</dt>
         <dd>
-          {CASE_LABELS[decision]}: <span className="mono">{finding.case_path ?? "not written"}</span>
-          <span className="muted"> · {CASE_HELP[decision]}</span>
+          {caseLabel(decision, i18n)}: <span className="mono">{finding.case_path ?? t("explore.notWritten")}</span>
+          <span className="muted"> · {caseHelp(decision, i18n)}</span>
         </dd>
         {finding.severity_reason ? (
           <>
-            <dt>Why this severity</dt>
+            <dt>{t("explore.whySeverity")}</dt>
             <dd>{finding.severity_reason}</dd>
           </>
         ) : null}
         {finding.tracker ? (
           <>
-            <dt>Tracker</dt>
+            <dt>{t("explore.tracker")}</dt>
             <dd className="mono">{finding.tracker}</dd>
           </>
         ) : null}
         {finding.run_ids.length ? (
           <>
-            <dt>Evidence</dt>
+            <dt>{t("explore.evidence")}</dt>
             <dd className="finding-runs">
               {finding.run_ids.slice(-3).map((runId) => (
                 <Link key={runId} href={`/runs/${runId}`} className="mono finding-run">
@@ -744,7 +753,7 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
           </>
         ) : null}
       </dl>
-      <h3>Steps to reproduce</h3>
+      <h3>{t("explore.stepsToReproduce")}</h3>
       <ol className="finding-steps">
         {finding.steps.map((step, index) => (
           <li key={index}>{step}</li>
@@ -753,12 +762,12 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
       <div className="form-actions form-actions-start">
         {(["github", "jira", "linear", "markdown"] as const).map((kind) => (
           <button key={kind} type="button" className="button button-small button-ghost" onClick={() => void copyIssue(kind)}>
-            <Icon name="copy" size={13} /> {copied === kind ? "Copied" : `Copy as ${kind === "markdown" ? "Markdown" : kind[0].toUpperCase() + kind.slice(1)} issue`}
+            <Icon name="copy" size={13} /> {copied === kind ? t("explore.copied") : t("explore.copyAs", { tracker: kind === "markdown" ? "Markdown" : kind[0].toUpperCase() + kind.slice(1) })}
           </button>
         ))}
       </div>
       <details className="advanced">
-        <summary>More options: state, severity, tracker key, case</summary>
+        <summary>{t("explore.moreOptions")}</summary>
         <form
           className="form triage-form"
           onSubmit={(event) => {
@@ -767,19 +776,19 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
           }}
         >
           <div className="field-row">
-            <Field id={`triage-state-${finding.id}`} label="State">
+            <Field id={`triage-state-${finding.id}`} label={t("explore.state")}>
               <select value={nextState} onChange={(event) => setNextState(event.target.value)}>
-                <option value="">No change ({STATE_LABELS[finding.state] ?? finding.state})</option>
+                <option value="">{t("explore.noChange", { current: stateLabel(finding.state, i18n) })}</option>
                 {moves.map((item) => (
                   <option key={item} value={item}>
-                    {STATE_LABELS[item] ?? item}
+                    {stateLabel(item, i18n)}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field id={`triage-severity-${finding.id}`} label="Severity" help={finding.severity ? undefined : `The model proposed ${finding.proposed_severity}; confirm or change it.`}>
+            <Field id={`triage-severity-${finding.id}`} label={t("explore.severity")} help={finding.severity ? undefined : t("explore.severityHelp", { level: finding.proposed_severity })}>
               <select value={severity} onChange={(event) => setSeverity(event.target.value)}>
-                <option value="">No change ({finding.severity ?? `${finding.proposed_severity} proposed`})</option>
+                <option value="">{t("explore.noChange", { current: severityText(finding, i18n).label })}</option>
                 {["P0", "P1", "P2", "P3"].map((level) => (
                   <option key={level} value={level}>
                     {level}
@@ -787,45 +796,45 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
                 ))}
               </select>
             </Field>
-            <Field id={`triage-tracker-${finding.id}`} label="Tracker key" help="Filing it moves it to In tracker.">
+            <Field id={`triage-tracker-${finding.id}`} label={t("explore.trackerKey")} help={t("explore.trackerHelp")}>
               <input type="text" value={tracker} placeholder="ACME-123" onChange={(event) => setTracker(event.target.value)} />
             </Field>
-            <Field id={`triage-case-${finding.id}`} label="Case" help={caseDecision ? CASE_HELP[caseDecision] : "Set by the state unless you choose: confirming keeps it, dismissing rejects it, closing a fix makes it a regression test."}>
+            <Field id={`triage-case-${finding.id}`} label={t("explore.case")} help={caseDecision ? caseHelp(caseDecision, i18n) : t("explore.caseHelpDefault")}>
               <select value={caseDecision} onChange={(event) => setCaseDecision(event.target.value as CaseDecision | "")}>
-                <option value="">No change ({CASE_LABELS[decision].toLowerCase()})</option>
+                <option value="">{t("explore.noChange", { current: caseLabel(decision, i18n).toLocaleLowerCase(locale) })}</option>
                 {CASE_DECISIONS.filter((item) => item !== decision).map((item) => (
                   <option key={item} value={item}>
-                    {CASE_LABELS[item]}
+                    {caseLabel(item, i18n)}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field id={`triage-by-${finding.id}`} label="Your name" required>
+            <Field id={`triage-by-${finding.id}`} label={t("explore.yourName")} required>
               <input type="text" value={by} onChange={(event) => setBy(event.target.value)} />
             </Field>
           </div>
           {nextState === "duplicate" ? (
-            <Field id={`triage-dup-${finding.id}`} label="Duplicate of (finding id)">
+            <Field id={`triage-dup-${finding.id}`} label={t("explore.duplicateId")}>
               <input type="text" value={duplicateOf} onChange={(event) => setDuplicateOf(event.target.value)} />
             </Field>
           ) : null}
-          <Field id={`triage-reason-${finding.id}`} label="Reason" required={NEEDS_REASON.has(nextState) || caseDecision === "rejected"} error={needsReason ? (caseDecision === "rejected" && !NEEDS_REASON.has(nextState) ? "Say why: a rejected case is never proposed again" : "Say why: dismissals feed the real-bug rate") : undefined}>
+          <Field id={`triage-reason-${finding.id}`} label={t("explore.reason")} required={NEEDS_REASON.has(nextState) || caseDecision === "rejected"} error={needsReason ? (caseDecision === "rejected" && !NEEDS_REASON.has(nextState) ? t("explore.reasonRejected") : t("explore.reasonDismissed")) : undefined}>
             <input type="text" value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
           <div className="form-actions">
             <button type="submit" className="button button-primary button-small" disabled={!by.trim() || needsReason || nothing || triage.isPending}>
-              Save triage
+              {t("explore.saveTriage")}
             </button>
           </div>
         </form>
       </details>
       {finding.audit.length ? (
         <details className="advanced">
-          <summary>History ({finding.audit.length})</summary>
+          <summary>{t("explore.history", { count: finding.audit.length })}</summary>
           <ul className="audit">
             {finding.audit.map((event, index) => (
               <li key={index}>
-                {formatTime(event.at)} · {event.by}: {event.field} {event.before ?? "–"} → {event.after ?? "–"}
+                {formatTime(event.at, locale)} · {event.by}: {event.field} {event.before ?? "–"} → {event.after ?? "–"}
                 {event.reason ? ` (${event.reason})` : ""}
               </li>
             ))}

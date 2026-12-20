@@ -3,7 +3,7 @@
 // never replays runs that finished before the page opened, except what ended after `since`: the page was open
 // then (it reloaded, or the browser put a background tab to sleep), so that is still news.
 
-import { FINISHED, MISSIONS, type SessionView, type Severity } from "../explore";
+import { FINISHED, MISSIONS, missionLabel, type SessionView, type Severity } from "../explore";
 import { EN, type Translator } from "../i18n";
 import { agentName, formatCost, formatDuration, runSeconds } from "../format";
 import { FINAL_STATUSES, type BatchSummary, type RunStatus, type RunView } from "../types";
@@ -298,7 +298,7 @@ function approvalMessage(run: RunView, tr: Translator): Draft {
 const SEVERITY_ORDER: readonly Severity[] = ["P0", "P1", "P2", "P3"];
 
 function exploreMessage(session: SessionView, tr: Translator): Draft {
-  const mission = MISSIONS.find((item) => item.id === session.spec.mission)?.label ?? "Explore";
+  const mission = MISSIONS.some((item) => item.id === session.spec.mission) ? missionLabel(session.spec.mission, tr) : tr.t("explore.mission.fallback");
   const base = { href: `/explore/${session.id}`, action: tr.t("notify.reviewFindings") };
   const findings = session.findings.length;
   const counted = tr.tn("notify.findings", findings);

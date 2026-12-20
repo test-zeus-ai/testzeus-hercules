@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { evidenceUrl } from "../lib/api";
 import type { ApprovalRequest } from "../lib/timeline";
+import { useI18n, type MessageKey } from "../lib/i18n";
 import { Icon } from "./Icon";
 
 export type Decision = "approve" | "reject" | "edit";
 
-const TITLES: Record<string, string> = {
-  destructive: "Confirm a destructive action",
-  recovery_exhausted: "A step could not be done",
-  draft: "Approve the drafted case",
+const TITLES: Record<string, MessageKey> = {
+  destructive: "run.appr.destructive",
+  recovery_exhausted: "run.appr.recovery",
+  draft: "run.appr.draft",
 };
 
-const HELP: Record<string, string> = {
-  destructive: "Approve to perform the action, reject to block the step, or edit the step to do something else.",
-  recovery_exhausted: "Approve to retry the step, edit it and run it again, or reject to stop with the failure.",
-  draft: "Approve to run the drafted steps, or reject to cancel the run.",
+const HELP: Record<string, MessageKey> = {
+  destructive: "run.appr.destructiveHelp",
+  recovery_exhausted: "run.appr.recoveryHelp",
+  draft: "run.appr.draftHelp",
 };
 
 interface Props {
@@ -34,12 +35,13 @@ export function approvalKey(approval: ApprovalRequest): string {
 }
 
 export function ApprovalCard({ runId, approval, stepText, onDecide, busy = false, error = null }: Props) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(stepText);
   const [announcement, setAnnouncement] = useState("");
   const key = approvalKey(approval);
-  const title = TITLES[approval.kind] ?? "The run needs your decision";
-  const stepName = approval.step ? `step ${approval.step}` : "the run";
+  const title = t(TITLES[approval.kind] ?? "run.appr.default");
+  const stepName = approval.step ? t("run.appr.atStep", { step: approval.step }) : t("run.appr.theRun");
 
   // A new question starts a fresh edit; a refreshed step text of the same question does not
   // wipe what the tester is typing (the text is read once, when the question arrives).
@@ -49,7 +51,7 @@ export function ApprovalCard({ runId, approval, stepText, onDecide, busy = false
     setEditing(false);
     setText(latestText.current);
     // Set after mount, so the (already present, empty) live region announces it.
-    setAnnouncement(`The run is waiting for your decision at ${stepName}: ${title}.`);
+    setAnnouncement(t("run.appr.announce", { where: stepName, title }));
   }, [key, stepName, title]);
 
   // Until the tester starts editing, follow the latest step text.
@@ -64,41 +66,41 @@ export function ApprovalCard({ runId, approval, stepText, onDecide, busy = false
       </p>
       <div className="approval-body">
         <p className="approval-eyebrow">
-          <Icon name="alert" size={14} /> Waiting for you · {stepName}
+          <Icon name="alert" size={14} /> {t("run.appr.waiting", { where: stepName })}
         </p>
         <h2 id="approval-title">{title}</h2>
         <p className="approval-reason">{approval.reason}</p>
         {approval.action ? <p className="approval-action mono">{approval.action}</p> : null}
         <p className="muted small">
-          {HELP[approval.kind] ?? "Approve, reject or edit the step."}
-          {approval.timeoutS ? ` Without an answer within ${Math.round(approval.timeoutS / 60) || 1} min the step is not performed.` : ""}
+          {t(HELP[approval.kind] ?? "run.appr.defaultHelp")}
+          {approval.timeoutS ? t("run.appr.timeout", { minutes: Math.round(approval.timeoutS / 60) || 1 }) : ""}
         </p>
         {editing ? (
           <div className="approval-edit">
             <label htmlFor="approval-step-text" className="small">
-              New text for step {approval.step}
+              {t("run.appr.newText", { step: approval.step ?? "" })}
             </label>
             <textarea id="approval-step-text" rows={2} value={text} onChange={(event) => setText(event.target.value)} autoFocus />
             <div className="approval-buttons">
               <button type="button" className="button button-primary" disabled={busy || !text.trim()} onClick={() => onDecide("edit", text.trim())}>
-                Run edited step
+                {t("run.appr.runEdited")}
               </button>
               <button type="button" className="button button-ghost" disabled={busy} onClick={() => setEditing(false)}>
-                Back
+                {t("run.appr.back")}
               </button>
             </div>
           </div>
         ) : (
           <div className="approval-buttons">
             <button type="button" className="button button-primary" disabled={busy} onClick={() => onDecide("approve")}>
-              <Icon name="check" size={14} /> Approve
+              <Icon name="check" size={14} /> {t("run.appr.approve")}
             </button>
             <button type="button" className="button button-danger" disabled={busy} onClick={() => onDecide("reject")}>
-              <Icon name="cross" size={14} /> Reject
+              <Icon name="cross" size={14} /> {t("run.appr.reject")}
             </button>
             {approval.allowEdit ? (
               <button type="button" className="button" disabled={busy} onClick={() => setEditing(true)}>
-                Edit step…
+                {t("run.appr.edit")}
               </button>
             ) : null}
           </div>
@@ -110,8 +112,8 @@ export function ApprovalCard({ runId, approval, stepText, onDecide, busy = false
         ) : null}
       </div>
       {approval.screenshot ? (
-        <a className="approval-shot" href={evidenceUrl(runId, approval.screenshot)} target="_blank" rel="noopener" title="Open full size">
-          <img src={evidenceUrl(runId, approval.screenshot)} alt={`The page at step ${approval.step ?? ""} when the run stopped`} />
+        <a className="approval-shot" href={evidenceUrl(runId, approval.screenshot)} target="_blank" rel="noopener" title={t("run.shot.open")}>
+          <img src={evidenceUrl(runId, approval.screenshot)} alt={t("run.appr.shotAlt", { step: approval.step ?? "" })} />
         </a>
       ) : null}
     </section>

@@ -1,14 +1,15 @@
 import { useEffect, useRef } from "react";
 import { availableActions, shortcutAction, type DebugAction } from "../lib/control";
 import type { PausePoint } from "../lib/timeline";
+import { useI18n, type MessageKey, type Translator } from "../lib/i18n";
 import { Icon, type IconName } from "./Icon";
 
-const BUTTONS: Array<{ action: DebugAction; label: string; icon: IconName; hint: string; key?: string }> = [
-  { action: "pause", label: "Pause", icon: "pause", hint: "Stop before the next step or action", key: "Space" },
-  { action: "resume", label: "Resume", icon: "play", hint: "Continue the run", key: "Space" },
-  { action: "step", label: "Step", icon: "step", hint: "Run one step, then pause", key: "N" },
-  { action: "skip", label: "Skip", icon: "skip", hint: "Skip the next step (marks it skipped)" },
-  { action: "retry", label: "Retry", icon: "rerun", hint: "Run the previous step again, then pause" },
+const BUTTONS: Array<{ action: DebugAction; label: MessageKey; icon: IconName; hint: MessageKey; key?: string }> = [
+  { action: "pause", label: "run.debug.pause", icon: "pause", hint: "run.debug.pauseHint", key: "Space" },
+  { action: "resume", label: "run.debug.resume", icon: "play", hint: "run.debug.resumeHint", key: "Space" },
+  { action: "step", label: "run.debug.step", icon: "step", hint: "run.debug.stepHint", key: "N" },
+  { action: "skip", label: "run.debug.skip", icon: "skip", hint: "run.debug.skipHint" },
+  { action: "retry", label: "run.debug.retry", icon: "rerun", hint: "run.debug.retryHint" },
 ];
 
 interface Props {
@@ -18,9 +19,9 @@ interface Props {
   onAction: (action: DebugAction) => void;
 }
 
-function pausedText(point: PausePoint | null | undefined): string {
-  if (!point?.step) return "Paused";
-  return point.where === "action" ? `Paused in step ${point.step}, before its next action` : `Paused before step ${point.step}`;
+function pausedText(point: PausePoint | null | undefined, t: Translator["t"]): string {
+  if (!point?.step) return t("run.debug.paused");
+  return point.where === "action" ? t("run.debug.pausedInStep", { step: point.step }) : t("run.debug.pausedBefore", { step: point.step });
 }
 
 /**
@@ -28,6 +29,7 @@ function pausedText(point: PausePoint | null | undefined): string {
  * page or on non-interactive content of the main region, never on a control or in a dialog.
  */
 export function DebugToolbar({ status, pausedAt = null, busy = false, onAction }: Props) {
+  const { t } = useI18n();
   const allowed = availableActions(status);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -45,17 +47,17 @@ export function DebugToolbar({ status, pausedAt = null, busy = false, onAction }
 
   const paused = status === "paused";
   return (
-    <div ref={ref} className={`debug-toolbar${paused ? " debug-paused" : ""}`} role="toolbar" aria-label="Debug controls">
+    <div ref={ref} className={`debug-toolbar${paused ? " debug-paused" : ""}`} role="toolbar" aria-label={t("run.debug.label")}>
       <span className="debug-state" role="status">
         {paused ? (
           <>
-            <Icon name="pause" size={13} /> {pausedText(pausedAt)}
+            <Icon name="pause" size={13} /> {pausedText(pausedAt, t)}
           </>
         ) : status === "needs_approval" ? (
-          "Waiting for your decision"
+          t("run.debug.waiting")
         ) : (
           <>
-            <span className="live-dot" aria-hidden="true" /> Running
+            <span className="live-dot" aria-hidden="true" /> {t("run.debug.running")}
           </>
         )}
       </span>
@@ -66,11 +68,11 @@ export function DebugToolbar({ status, pausedAt = null, busy = false, onAction }
             type="button"
             className={`button button-small${button.action === "resume" ? " button-primary" : ""}`}
             disabled={busy || !allowed.includes(button.action)}
-            title={button.key ? `${button.hint} (${button.key})` : button.hint}
+            title={button.key ? t("run.debug.hintKey", { hint: t(button.hint), key: button.key }) : t(button.hint)}
             aria-keyshortcuts={button.key === "Space" ? "Space" : button.key}
             onClick={() => onAction(button.action)}
           >
-            <Icon name={button.icon} size={13} /> {button.label}
+            <Icon name={button.icon} size={13} /> {t(button.label)}
             {button.key ? <kbd className="kbd">{button.key}</kbd> : null}
           </button>
         ))}

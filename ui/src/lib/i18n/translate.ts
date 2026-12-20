@@ -5,8 +5,8 @@ import { en, type MessageKey, type Messages } from "./en";
 import { zhCN } from "./zh-CN";
 
 export const LOCALES = [
-  { code: "en", label: "English" },
-  { code: "zh-CN", label: "简体中文" },
+  { code: "en", label: "English", short: "EN" },
+  { code: "zh-CN", label: "简体中文", short: "中" },
 ] as const;
 
 export type Locale = (typeof LOCALES)[number]["code"];

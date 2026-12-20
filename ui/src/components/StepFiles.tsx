@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api, remove, upload } from "../lib/api";
 import type { StepFiles } from "../lib/types";
 import { pathUrl } from "../lib/caseTree";
+import { useI18n } from "../lib/i18n";
 
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -23,6 +24,7 @@ export function CaseFiles({ name }: { name: string | null }) {
 }
 
 function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null }) {
+  const { t } = useI18n();
   const client = useQueryClient();
   const input = useRef<HTMLInputElement | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -68,13 +70,13 @@ function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null })
   const files = listing.data?.files ?? [];
   return (
     <fieldset className="data-editor env-files">
-      <legend>Files for upload steps (optional)</legend>
+      <legend>{t("run.files.legend")}</legend>
       <p className="field-help">
-        A step attaches one by its name: <span className="mono">I upload &quot;case.png&quot; to &quot;Photo&quot;</span>.{" "}
+        {t("run.files.attach")} <span className="mono">I upload &quot;case.png&quot; to &quot;Photo&quot;</span>.{" "}
         {owner === "case"
-          ? "This case's files are found before its environment's, then files in the project folder."
-          : "Every case of this environment can use them; a case's own files are found first."}{" "}
-        They go only to the app under test, never to a model. Up to {listing.data?.max_files ?? 20} files of 25 MB each, kept in{" "}
+          ? t("run.files.caseOrder")
+          : t("run.files.envOrder")}{" "}
+        {t("run.files.limits", { max: listing.data?.max_files ?? 20 })}{" "}
         {owner === "case" ? `.hercules/case-files/${listing.data?.case ?? "<case id>"}/` : `.hercules/files/${name ?? "<environment>"}/`}.
       </p>
       {files.length || pending.length ? (
@@ -83,7 +85,7 @@ function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null })
             <li key={file.name}>
               <span className="mono">{file.name}</span>
               <span className="muted small">{fileSize(file.size)}</span>
-              <button type="button" className="icon-button" onClick={() => drop.mutate(file.name)} aria-label={`Remove ${file.name}`} disabled={drop.isPending}>
+              <button type="button" className="icon-button" onClick={() => drop.mutate(file.name)} aria-label={t("run.files.remove", { name: file.name })} disabled={drop.isPending}>
                 ×
               </button>
             </li>
@@ -92,9 +94,9 @@ function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null })
             <li key={`pending-${file.name}`}>
               <span className="mono">{file.name}</span>
               <span className="muted small">
-                {fileSize(file.size)} · added when you save the {owner}
+                {fileSize(file.size)} · {owner === "case" ? t("run.files.addedOnSaveCase") : t("run.files.addedOnSaveEnv")}
               </span>
-              <button type="button" className="icon-button" onClick={() => setPending((current) => current.filter((item) => item !== file))} aria-label={`Remove ${file.name}`}>
+              <button type="button" className="icon-button" onClick={() => setPending((current) => current.filter((item) => item !== file))} aria-label={t("run.files.remove", { name: file.name })}>
                 ×
               </button>
             </li>
@@ -102,11 +104,11 @@ function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null })
         </ul>
       ) : null}
       <label className="visually-hidden" htmlFor={`${owner}-files-input`}>
-        Add files for upload steps
+        {t("run.files.addLabel")}
       </label>
       <input ref={input} id={`${owner}-files-input`} className="visually-hidden" type="file" multiple onChange={choose} />
       <button type="button" className="button button-small" onClick={() => input.current?.click()} disabled={add.isPending}>
-        {add.isPending ? "Adding…" : "Add files"}
+        {add.isPending ? t("run.files.adding") : t("run.files.add")}
       </button>
       {problems.map((problem) => (
         <p key={problem} className="field-error" role="alert">

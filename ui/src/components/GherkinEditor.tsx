@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent } from "react";
 import { gherkinTokens } from "../lib/gherkinTokens";
 import { indentEdit, moveLinesEdit, type IndentEdit } from "../lib/indent";
+import { useI18n } from "../lib/i18n";
 import { useEditHistory } from "../lib/useEditHistory";
 import { environmentTrigger, placeholderTrigger, usePlaceholderSuggest, type Suggestion } from "./PlaceholderSuggest";
 
@@ -26,8 +27,9 @@ export function GherkinEditor({
   suggestions?: Suggestion[];
   environments?: Suggestion[];
 }) {
+  const i18n = useI18n();
   const gutter = useRef<HTMLDivElement>(null);
-  const { ref, inputProps, menu, check } = usePlaceholderSuggest<HTMLTextAreaElement>([placeholderTrigger(suggestions), environmentTrigger(environments)], onChange);
+  const { ref, inputProps, menu, check } = usePlaceholderSuggest<HTMLTextAreaElement>([placeholderTrigger(suggestions, i18n), environmentTrigger(environments, i18n)], onChange);
   const highlight = useRef<HTMLPreElement>(null);
   const kinds = useMemo(() => new Map(suggestions.flatMap((item) => (item.kind ? [[item.name, item.kind] as const] : []))), [suggestions]);
   const tokens = useMemo(() => gherkinTokens(value, kinds), [value, kinds]);
@@ -90,8 +92,7 @@ export function GherkinEditor({
           {label}
         </label>
         <span id={`${id}-keys`} className="visually-hidden">
-          Tab indents and Shift+Tab outdents; Alt+Up and Alt+Down (Option on a Mac) move the line up or down; Ctrl+Z undoes and Ctrl+Y redoes (Command+Z and Command+Shift+Z on a Mac). Press Escape,
-          then Tab, to leave the editor.
+          {i18n.t("cases.editor.keys")}
         </span>
         <div className="code-gutter" ref={gutter} aria-hidden="true">
           {Array.from({ length: count }, (_, offset) => (

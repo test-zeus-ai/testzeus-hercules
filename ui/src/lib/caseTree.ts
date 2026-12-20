@@ -1,3 +1,4 @@
+import { EN, type Translator } from "./i18n";
 import type { CaseEntry } from "./types";
 
 export const MAX_FOLDER_DEPTH = 8;
@@ -18,34 +19,34 @@ export function pathUrl(path: string): string {
     .join("/");
 }
 
-export function folderNameError(raw: string): string | null {
+export function folderNameError(raw: string, tr: Translator = EN): string | null {
   const name = raw.normalize("NFC").trim();
-  if (!name) return "Enter a name.";
-  if (name.length > MAX_FOLDER_NAME) return `Use ${MAX_FOLDER_NAME} characters or fewer.`;
-  if (FORBIDDEN.test(name)) return 'A folder name can’t contain / \\ : * ? " < > |';
-  if (name.startsWith(".")) return "A folder name can’t start with a dot.";
-  if (name.endsWith(".")) return "A folder name can’t end with a dot.";
-  if (RESERVED.has(name.split(".")[0].toLowerCase())) return `${name} is a reserved name on Windows.`;
+  if (!name) return tr.t("cases.folder.enterName");
+  if (name.length > MAX_FOLDER_NAME) return tr.t("cases.folder.tooLong", { max: MAX_FOLDER_NAME });
+  if (FORBIDDEN.test(name)) return tr.t("cases.folder.forbidden");
+  if (name.startsWith(".")) return tr.t("cases.folder.dotStart");
+  if (name.endsWith(".")) return tr.t("cases.folder.dotEnd");
+  if (RESERVED.has(name.split(".")[0].toLowerCase())) return tr.t("cases.folder.reserved", { name });
   return null;
 }
 
-export function newFolderError(raw: string, parent: string, folders: readonly string[], except?: string): string | null {
-  const shape = folderNameError(raw);
+export function newFolderError(raw: string, parent: string, folders: readonly string[], except?: string, tr: Translator = EN): string | null {
+  const shape = folderNameError(raw, tr);
   if (shape) return shape;
-  if (depthOf(parent) + 1 > MAX_FOLDER_DEPTH) return `Folders go ${MAX_FOLDER_DEPTH} levels deep at most.`;
+  if (depthOf(parent) + 1 > MAX_FOLDER_DEPTH) return tr.t("cases.folder.tooDeep", { max: MAX_FOLDER_DEPTH });
   const name = raw.normalize("NFC").trim().toLowerCase();
   const clash = folders.find((folder) => folder !== except && parentOf(folder) === parent && leafOf(folder).toLowerCase() === name);
-  return clash ? `“${leafOf(clash)}” is already in ${parent ? leafOf(parent) : "the top level"}.` : null;
+  return clash ? tr.t("cases.folder.clash", { name: leafOf(clash), parent: parent ? leafOf(parent) : tr.t("cases.folder.theTopLevel") }) : null;
 }
 
-export function folderMoveError(folder: string, target: string, folders: readonly string[]): string | null {
-  if (target === folder) return "This folder";
-  if (target.startsWith(`${folder}/`)) return "Inside this folder";
-  if (target === parentOf(folder)) return "It is here now";
+export function folderMoveError(folder: string, target: string, folders: readonly string[], tr: Translator = EN): string | null {
+  if (target === folder) return tr.t("cases.folder.this");
+  if (target.startsWith(`${folder}/`)) return tr.t("cases.folder.inside");
+  if (target === parentOf(folder)) return tr.t("cases.folder.hereNow");
   const height = 1 + Math.max(0, ...folders.filter((other) => other.startsWith(`${folder}/`)).map((other) => depthOf(other) - depthOf(folder)));
-  if (depthOf(target) + height > MAX_FOLDER_DEPTH) return "Too deep";
+  if (depthOf(target) + height > MAX_FOLDER_DEPTH) return tr.t("cases.folder.deep");
   const name = leafOf(folder).toLowerCase();
-  if (folders.some((other) => parentOf(other) === target && leafOf(other).toLowerCase() === name)) return `Has a folder named ${leafOf(folder)}`;
+  if (folders.some((other) => parentOf(other) === target && leafOf(other).toLowerCase() === name)) return tr.t("cases.folder.hasNamed", { name: leafOf(folder) });
   return null;
 }
 

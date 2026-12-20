@@ -3,9 +3,9 @@
 ## Unreleased
 
 - UI language switcher with Simplified Chinese (#228, requested by @19863333636): pick English or
-  简体中文 in the sidebar or under Settings; the choice is remembered, and the first visit follows
-  the browser's language. The Dashboard, Runs list, start-run dialog, Settings, sidebar, status
-  labels and notifications are translated; case names, steps, readings and logs are never translated.
+  简体中文 in the sidebar (a globe when it is collapsed) or under Settings; the choice is remembered,
+  and the first visit follows the browser's language. Every screen's own labels are translated; case
+  names, steps, readings, findings, logs and model text never are.
 
 ## 2.2.0 (2026-12-12)
 

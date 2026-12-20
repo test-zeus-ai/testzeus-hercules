@@ -2,6 +2,8 @@
  * The common ones have their own fields; any other option goes in the JSON box. The daemon checks every name
  * against Playwright's own and refuses secrets written as values. */
 
+import { EN, type MessageKey, type Translator } from "./i18n";
+
 export interface BrowserOptionsForm {
   locale: string;
   timezoneId: string;
@@ -28,6 +30,7 @@ export const EMPTY_BROWSER_OPTIONS: BrowserOptionsForm = {
   more: "",
 };
 
+// Labels stay English here (tests and lists read them); browserChoiceLabel() gives them in the UI's language.
 export const BROWSER_CHOICES: { value: string; label: string }[] = [
   { value: "", label: "Default (Chromium)" },
   { value: "chromium", label: "Chromium (Playwright's build)" },
@@ -36,6 +39,21 @@ export const BROWSER_CHOICES: { value: string; label: string }[] = [
   { value: "firefox", label: "Firefox" },
   { value: "webkit", label: "WebKit (Safari's engine)" },
 ];
+
+const CHOICE_KEYS: Record<string, MessageKey> = {
+  "": "setup.browser.default",
+  chromium: "setup.browser.chromium",
+  chrome: "setup.browser.chrome",
+  msedge: "setup.browser.msedge",
+  webkit: "setup.browser.webkit",
+};
+
+/** A browser choice's label in the UI's language (product names stay as they are); the value itself when unknown. */
+export function browserChoiceLabel(value: string, tr: Translator = EN): string {
+  const key = CHOICE_KEYS[value];
+  if (key) return tr.t(key);
+  return BROWSER_CHOICES.find((choice) => choice.value === value)?.label ?? value;
+}
 
 const TYPED = ["locale", "timezone_id", "color_scheme", "user_agent", "storage_state", "args", "ignore_https_errors", "headless", "record_video"];
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
@@ -63,31 +81,31 @@ function isEmpty(value: unknown): boolean {
   return value === null || value === undefined || (Array.isArray(value) && value.length === 0) || (typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).length === 0);
 }
 
-function parseMore(text: string): Record<string, unknown> | string {
+function parseMore(text: string, tr: Translator = EN): Record<string, unknown> | string {
   if (!text.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-    return "A JSON object, e.g. {\"geolocation\": {\"latitude\": 52.52, \"longitude\": 13.4}}.";
+    return tr.t("setup.val.moreObject", { example: '{"geolocation": {"latitude": 52.52, "longitude": 13.4}}' });
   } catch {
-    return "Not valid JSON.";
+    return tr.t("setup.val.moreJson");
   }
 }
 
 /** Problems by field (keys prefixed "bo."). */
-export function validateBrowserOptions(form: BrowserOptionsForm, browser: string): Record<string, string> {
+export function validateBrowserOptions(form: BrowserOptionsForm, browser: string, tr: Translator = EN): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (form.locale.trim() && !LOCALE.test(form.locale.trim())) errors["bo.locale"] = "A locale such as en-GB or de-DE.";
-  if (form.timezoneId.trim() && !ZONE.test(form.timezoneId.trim())) errors["bo.timezoneId"] = "An IANA time zone such as Europe/Berlin.";
+  if (form.locale.trim() && !LOCALE.test(form.locale.trim())) errors["bo.locale"] = tr.t("setup.val.locale");
+  if (form.timezoneId.trim() && !ZONE.test(form.timezoneId.trim())) errors["bo.timezoneId"] = tr.t("setup.val.timezone");
   const state = form.storageState.trim();
   if (state && (state.startsWith("/") || state.startsWith("~") || state.split(/[\\/]/).includes("..") || !state.toLowerCase().endsWith(".json"))) {
-    errors["bo.storageState"] = "A .json file inside the project, e.g. .hercules/auth/admin.json.";
+    errors["bo.storageState"] = tr.t("setup.val.state");
   }
   const bad = splitArgs(form.args).filter((arg) => !arg.startsWith("-"));
-  if (bad.length) errors["bo.args"] = `Switches start with - or --: ${bad.join(", ")}.`;
-  const more = parseMore(form.more);
+  if (bad.length) errors["bo.args"] = tr.t("setup.val.args", { bad: bad.join(", ") });
+  const more = parseMore(form.more, tr);
   if (typeof more === "string") errors["bo.more"] = more;
-  else if (more.firefox_user_prefs && browser !== "firefox") errors["bo.more"] = "firefox_user_prefs is for Firefox only.";
+  else if (more.firefox_user_prefs && browser !== "firefox") errors["bo.more"] = tr.t("setup.val.firefoxPrefs");
   return errors;
 }
 
@@ -115,9 +133,9 @@ export function browserOptionsBody(form: BrowserOptionsForm): Record<string, unk
 }
 
 /** A short line for lists: the browser and the options set. */
-export function browserSummary(browser: string | null | undefined, options: Record<string, unknown> | null | undefined): string {
+export function browserSummary(browser: string | null | undefined, options: Record<string, unknown> | null | undefined, tr: Translator = EN): string {
   const name = BROWSER_CHOICES.find((choice) => choice.value === (browser ?? ""))?.label.split(" (")[0] ?? browser ?? "";
   const count = Object.values(options ?? {}).filter((value) => !isEmpty(value) && value !== false).length;
   if (!browser && !count) return "";
-  return count ? `${name || "Chromium"} · ${count} option${count === 1 ? "" : "s"}` : name;
+  return count ? tr.tn("setup.summary.options", count, { browser: name || "Chromium" }) : name;
 }

@@ -77,6 +77,18 @@ describe("the language picker", () => {
     expect(window.localStorage.getItem(LOCALE_KEY)).toBe("en");
   });
 
+  it("stays in the collapsed sidebar as a compact globe that still switches", async () => {
+    renderApp();
+    await screen.findByRole("region", { name: "Recent runs" });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse the sidebar" }));
+    const picker = screen.getByRole("combobox", { name: "Language" });
+    expect(picker.closest(".lang-picker")?.querySelector(".lang-short")?.textContent).toBe("EN");
+    fireEvent.change(picker, { target: { value: "zh-CN" } });
+    expect(await screen.findByRole("region", { name: "最近的运行" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "语言" }).closest(".lang-picker")?.querySelector(".lang-short")?.textContent).toBe("中");
+    expect(screen.getByRole("button", { name: "展开侧边栏" })).toBeTruthy();
+  });
+
   it("starts in the remembered language", async () => {
     window.localStorage.setItem(LOCALE_KEY, "zh-CN");
     renderApp();

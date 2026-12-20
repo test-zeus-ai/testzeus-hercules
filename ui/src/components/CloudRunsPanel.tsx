@@ -4,6 +4,7 @@ import { ApiError, api, post } from "../lib/api";
 import { CLOUD_RUN_POLL_MS, cloudRunAnnouncement, cloudRunOptionsLabel, cloudRunSeconds, cloudRunsPollInterval, isCloudRunActive } from "../lib/clouds";
 import { formatDuration, formatTime } from "../lib/format";
 import { isCloudRun, isCloudRunList } from "../lib/guards";
+import { useI18n } from "../lib/i18n";
 import type { CloudRun, CloudRunDetail } from "../lib/types";
 import { CloudMark } from "./CloudCard";
 import { Icon } from "./Icon";
@@ -21,6 +22,7 @@ function useNow(active: boolean): number {
 }
 
 function CloudRunLog({ run }: { run: CloudRun }) {
+  const { t } = useI18n();
   const active = isCloudRunActive(run);
   const detail = useQuery({
     queryKey: ["cloud-run", run.id],
@@ -34,15 +36,17 @@ function CloudRunLog({ run }: { run: CloudRun }) {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
   }, [log]);
   if (detail.isError) return <p className="callout callout-fail small">{(detail.error as Error).message}</p>;
-  if (!detail.data) return <p className="muted small">Loading the output…</p>;
+  if (!detail.data) return <p className="muted small">{t("setup.runs.loadingOutput")}</p>;
   return (
-    <pre ref={ref} className="cloud-log" tabIndex={0} aria-label={`Output of the ${run.cloud_name} run`}>
-      {log || "No output yet."}
+    <pre ref={ref} className="cloud-log" tabIndex={0} aria-label={t("setup.runs.outputOf", { cloud: run.cloud_name })}>
+      {log || t("setup.runs.noOutput")}
     </pre>
   );
 }
 
 function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolean }) {
+  const i18n = useI18n();
+  const { t, locale } = i18n;
   const client = useQueryClient();
   const active = isCloudRunActive(run);
   const now = useNow(active);
@@ -59,32 +63,32 @@ function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolea
   }, [highlighted]);
   const seconds = cloudRunSeconds(run, now);
   return (
-    <li ref={ref} className={`cloud-run cloud-run-${run.status}${highlighted ? " cloud-run-new" : ""}`} tabIndex={-1} aria-label={`${run.cloud_name}, ${cloudRunOptionsLabel(run)}`}>
+    <li ref={ref} className={`cloud-run cloud-run-${run.status}${highlighted ? " cloud-run-new" : ""}`} tabIndex={-1} aria-label={`${run.cloud_name}, ${cloudRunOptionsLabel(run, i18n)}`}>
       <div className="cloud-run-head">
         <CloudMark cloud={run.cloud} name={run.cloud_name} small />
         <div className="cloud-run-what">
           <strong>{run.cloud_name}</strong>
           <span className="muted small">
-            {cloudRunOptionsLabel(run)} · {formatTime(run.created_at)}
+            {cloudRunOptionsLabel(run, i18n)} · {formatTime(run.created_at, locale)}
           </span>
         </div>
         <StatusChip status={run.status} />
-        <span className="cloud-run-time small" title={active ? "Elapsed so far" : "Duration"}>
+        <span className="cloud-run-time small" title={active ? t("setup.runs.elapsed") : t("setup.runs.duration")}>
           {active ? <span className="live-dot" aria-hidden="true" /> : null}
           {formatDuration(seconds)}
         </span>
         <span className="cloud-run-links">
           {run.session_url ? (
-            <a className="button button-small" href={run.session_url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${run.cloud_name} session (new tab)`}>
-              Open session <Icon name="link" size={12} />
+            <a className="button button-small" href={run.session_url} target="_blank" rel="noopener noreferrer" aria-label={t("setup.runs.openSessionLabel", { cloud: run.cloud_name })}>
+              {t("setup.runs.openSession")} <Icon name="link" size={12} />
             </a>
           ) : null}
-          <a className="button button-small button-ghost" href={run.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${run.cloud_name} dashboard (new tab)`}>
-            Open dashboard <Icon name="link" size={12} />
+          <a className="button button-small button-ghost" href={run.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={t("setup.card.openDashLabel", { cloud: run.cloud_name })}>
+            {t("setup.runs.openDashboard")} <Icon name="link" size={12} />
           </a>
           {active ? (
-            <button type="button" className="button button-small button-danger" onClick={() => cancel.mutate()} disabled={cancel.isPending} aria-label={`Cancel the ${run.cloud_name} run`}>
-              <Icon name="stop" size={12} /> Cancel
+            <button type="button" className="button button-small button-danger" onClick={() => cancel.mutate()} disabled={cancel.isPending} aria-label={t("setup.runs.cancelLabel", { cloud: run.cloud_name })}>
+              <Icon name="stop" size={12} /> {t("common.cancel")}
             </button>
           ) : null}
         </span>
@@ -96,7 +100,10 @@ function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolea
         </p>
       ) : null}
       <details className="cloud-run-output" onToggle={(event) => setShowLog((event.currentTarget as HTMLDetailsElement).open)}>
-        <summary>Output{run.exit_code !== null ? <span className="muted"> · exit code {run.exit_code}</span> : null}</summary>
+        <summary>
+          {t("setup.runs.output")}
+          {run.exit_code !== null ? <span className="muted">{t("setup.runs.exitCode", { code: run.exit_code })}</span> : null}
+        </summary>
         {showLog ? <CloudRunLog run={run} /> : null}
       </details>
     </li>
@@ -105,6 +112,7 @@ function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolea
 
 /** Announces cloud runs whose status changed since the last poll (not the ones already there). */
 function useAnnouncement(runs: readonly CloudRun[] | undefined): string {
+  const i18n = useI18n();
   const seen = useRef<Map<string, string> | null>(null);
   const [message, setMessage] = useState("");
   useEffect(() => {
@@ -113,13 +121,15 @@ function useAnnouncement(runs: readonly CloudRun[] | undefined): string {
     seen.current = new Map(runs.map((run) => [run.id, run.status]));
     if (!previous) return;
     const changed = runs.filter((run) => previous.get(run.id) !== run.status);
-    if (changed.length) setMessage(changed.map(cloudRunAnnouncement).join(". "));
+    if (changed.length) setMessage(changed.map((run) => cloudRunAnnouncement(run, i18n)).join(". "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new poll is news, not a change of language
   }, [runs]);
   return message;
 }
 
 /** This run's cloud runs, newest first, polled while any is starting or running. */
 export function CloudRunsPanel({ runId, highlight = null, onRunOnCloud }: { runId: string; highlight?: string | null; onRunOnCloud?: () => void }) {
+  const { t } = useI18n();
   const list = useQuery({
     queryKey: ["cloud-runs", runId],
     queryFn: () => api<{ cloud_runs: CloudRun[] }>(`/api/runs/${encodeURIComponent(runId)}/cloud-runs`, { guard: isCloudRunList }),
@@ -134,11 +144,11 @@ export function CloudRunsPanel({ runId, highlight = null, onRunOnCloud }: { runI
     <section className="panel panel-cloud-runs" aria-labelledby="cloud-runs-title">
       <div className="panel-head">
         <h2 id="cloud-runs-title">
-          <Icon name="cloud" size={16} /> Cloud runs
+          <Icon name="cloud" size={16} /> {t("setup.runs.title")}
         </h2>
         {onRunOnCloud ? (
           <button type="button" className="button button-small" onClick={onRunOnCloud}>
-            <Icon name="play" size={12} /> Run on a cloud
+            <Icon name="play" size={12} /> {t("setup.runs.runOnCloud")}
           </button>
         ) : null}
       </div>
@@ -146,7 +156,7 @@ export function CloudRunsPanel({ runId, highlight = null, onRunOnCloud }: { runI
         {announcement}
       </p>
       {list.isError ? <p className="callout callout-fail small">{(list.error as Error).message}</p> : null}
-      {runs && runs.length === 0 ? <p className="empty-note small">Not run on a cloud yet. Run this test on BrowserStack, Sauce Labs or TestMu AI to see it on their browsers and devices.</p> : null}
+      {runs && runs.length === 0 ? <p className="empty-note small">{t("setup.runs.empty")}</p> : null}
       {runs && runs.length > 0 ? (
         <ul className="cloud-runs">
           {runs.map((run) => (

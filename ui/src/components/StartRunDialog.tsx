@@ -66,7 +66,8 @@ function EnvironmentSelect({ selected, ...select }: { selected?: Environment } &
 }
 
 export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { onClose: () => void; onStarted: (runId: string, batch?: string) => void; initial?: StartRunInitial; rerun?: RerunOf }) {
-  const { t, tn } = useI18n();
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const cases = useQuery({ queryKey: ["cases"], queryFn: () => api<CaseListing>("/api/cases", { guard: isCaseList }), enabled: !rerun });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api<{ environments: Environment[] }>("/api/environments") });
   const models = useQuery({ queryKey: ["models", false], queryFn: () => api<ModelsReport>("/api/models", { guard: isModelsReport }) });
@@ -280,7 +281,7 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
               </option>
               {environment && envs.data && !selectedEnv ? <option value={environment}>{t("start.notSaved", { name: environment })}</option> : null}
               {savedEnvs.map((env) => (
-                <option key={env.name} value={env.name} title={targetSummary(env)}>
+                <option key={env.name} value={env.name} title={targetSummary(env, i18n)}>
                   {env.name}
                 </option>
               ))}
