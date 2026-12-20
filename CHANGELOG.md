@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (2026-12-20)
 
-- UI language switcher with Simplified Chinese (#228, requested by @19863333636): pick English or
+- **The UI speaks Simplified Chinese**: pick English or
   简体中文 in the sidebar (a globe when it is collapsed) or under Settings; the choice is remembered,
   and the first visit follows the browser's language. Every screen's own labels are translated; case
-  names, steps, readings, findings, logs and model text never are.
+  names, steps, readings, findings, logs and model text never are (#228, requested by @19863333636).
 
 - **A click is applied once**: a click or key press that reached the page but reported an error
   (the page kept busy past the time limit) was tried again by recovery or by reading the step again
@@ -15,6 +15,19 @@
   and the step gets a note. A click that failed before anything was sent (the element hidden,
   covered or moving) is retried as before. Failed clicks and key presses now say which it was
   (`ActionResult.dispatched`) (#245, reported by @YaoAnthony).
+
+- **Check WebRouter's local Chromium before a run**: `hercules cloud check webrouter --launch`
+  starts a temporary Chromium through WebRouter's `local` backend, checks that Playwright connects
+  over CDP and closes it, so a bad `CHROME_PATH` shows up before an export or run. Hosted backends
+  are refused, so no cloud session starts. WebRouter stays an opt-in extra. By @yogev-nimble (#240).
+
+- **Remote CDP docs**: a run on a remote browser opens a fresh context, so a signed-in case needs
+  its own sign-in or `storage_state`; the guide also says who stops a separately started browser.
+  By @laotoutou (#241).
+
+- **Dependencies**: Playwright 1.66, LangGraph 1.3, langchain-core, uvicorn, pypdf and the Appium
+  client (#244); UI dependency patches, with jsdom held at 31.2 until Vitest reads its Blobs (#243);
+  `softprops/action-gh-release` 3.0.6 (#242).
 
 ## 2.2.0 (2026-12-12)
 
