@@ -25,7 +25,7 @@ export function relativeTime(iso: string | null | undefined, now: number = Date.
   const hours = Math.round(minutes / 60);
   if (hours < 24) return tr.t("time.hoursAgo", { count: hours });
   if (hours < 48) return tr.t("time.yesterday");
-  return new Date(at).toLocaleDateString(tr.locale, { month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(tr.intl, { month: "short", day: "numeric" });
 }
 
 const flat = (tr: Translator): Delta => ({ text: tr.t("delta.same"), tone: "flat" });
@@ -68,12 +68,12 @@ export function chartMax(days: DashboardDay[]): number {
 export function dayLabel(date: string, tr: Translator = EN): string {
   const [year, month, day] = date.split("-").map(Number);
   const at = new Date(year, month - 1, day);
-  return day === 1 ? at.toLocaleDateString(tr.locale, { month: "short", day: "numeric" }) : String(day);
+  return day === 1 ? at.toLocaleDateString(tr.intl, { month: "short", day: "numeric" }) : String(day);
 }
 
 export function dayTitle(day: DashboardDay, tr: Translator = EN): string {
   const [year, month, date] = day.date.split("-").map(Number);
-  const when = new Date(year, month - 1, date).toLocaleDateString(tr.locale, { weekday: "short", month: "short", day: "numeric" });
+  const when = new Date(year, month - 1, date).toLocaleDateString(tr.intl, { weekday: "short", month: "short", day: "numeric" });
   const total = day.passed + day.failed + day.other;
   if (!total) return tr.t("chart.noRuns", { when });
   return tr.tn("chart.day", total, { when, passed: day.passed, failed: day.failed, other: day.other });

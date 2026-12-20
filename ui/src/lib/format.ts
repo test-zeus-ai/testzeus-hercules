@@ -39,8 +39,13 @@ export function formatTime(iso: string | null | undefined, locale?: string): str
   return sameDay ? time : `${date.toLocaleDateString(locale, { month: "short", day: "numeric" })} ${time}`;
 }
 
-/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time), in the UI's language (English by default). */
-export function formatDateTime(iso: string | null | undefined, locale: string = "en-US"): string {
+/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time); another UI language's own format when given its
+ * Intl locale (Translator.intl). English keeps this fixed US form, as before translation existed. */
+export function formatDateTime(iso: string | null | undefined, locale: string | undefined = undefined): string {
+  return formatDateTimeIn(iso, locale ?? "en-US");
+}
+
+function formatDateTimeIn(iso: string | null | undefined, locale: string): string {
   if (!iso) return "–";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "–";
@@ -48,8 +53,8 @@ export function formatDateTime(iso: string | null | undefined, locale: string = 
 }
 
 /** The device's time zone as a short name ("IST", "PST", or "GMT+5:30" where no short name exists). */
-export function localZoneName(at: Date = new Date(), locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "local time";
+export function localZoneName(at: Date = new Date(), tr: Translator = EN): string {
+  return new Intl.DateTimeFormat(tr.intl, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? tr.t("time.localZone");
 }
 
 /** Seconds a run took (result), or has been running so far. */
@@ -101,8 +106,8 @@ const AGENT_NAMES: Record<string, string> = {
 };
 
 /** The display name of the coding agent that started a run. */
-export function agentName(agent: string | null | undefined, fallback = "a coding agent"): string {
-  return (agent && AGENT_NAMES[agent]) || fallback;
+export function agentName(agent: string | null | undefined, tr: Translator = EN): string {
+  return (agent && AGENT_NAMES[agent]) || tr.t("notify.agent");
 }
 
 /** A path as the UI shows it: inside a run folder from ``.hercules/`` on, under a home folder as ``~/...``, else as is.

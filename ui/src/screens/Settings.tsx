@@ -45,7 +45,7 @@ function Detail({ label, value, mono = true }: { label: string; value: string | 
 }
 
 export function SettingsScreen() {
-  const { t, locale } = useI18n();
+  const { t, intl } = useI18n();
   const fontLabel = (label: string) => (label.startsWith("settings.") ? t(label as MessageKey) : label);
   const [theme, , setTheme] = useTheme();
   const [font, setFont] = useFont();
@@ -120,7 +120,7 @@ export function SettingsScreen() {
               <Detail label={t("settings.home")} value={info.home_dir} />
               <Detail label={t("settings.version")} value={info.version} />
               <Detail label={t("settings.daemon")} value={info.ui_url} />
-              <Detail label={t("settings.started")} value={info.started_at ? formatDateTime(info.started_at, locale) : null} mono={false} />
+              <Detail label={t("settings.started")} value={info.started_at ? formatDateTime(info.started_at, intl) : null} mono={false} />
               <Detail label={t("settings.process")} value={info.pid} />
               <Detail label={t("settings.parallel")} value={info.parallel_runs} />
               <Detail label={t("settings.egress")} value={info.egress_policy} />

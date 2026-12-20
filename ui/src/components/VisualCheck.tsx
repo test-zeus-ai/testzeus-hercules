@@ -1,6 +1,6 @@
 import { evidenceUrl } from "../lib/api";
 import { formatPercent } from "../lib/format";
-import { useI18n, type MessageKey, type Translator } from "../lib/i18n";
+import { useI18n, type MessageKey, type Translator, rich } from "../lib/i18n";
 import { classificationLabel, formatRatio, pageLabel } from "../lib/quality";
 import type { QualityPage, QualityVisual } from "../lib/types";
 import { Icon } from "./Icon";
@@ -91,8 +91,7 @@ export function VisualCheck({ runId, page, headingId }: { runId: string; page: Q
       </p>
       {visual.created ? (
         <p className="callout callout-note" role="note">
-          <Icon name="image" size={14} /> {t("qual.visual.createdBefore")} <strong className="mono">{visual.baseline}</strong>
-          {t("qual.visual.createdAfter")}
+          <Icon name="image" size={14} /> {rich(t("qual.visual.created"), { baseline: <strong className="mono">{visual.baseline}</strong> })}
         </p>
       ) : null}
       <VisualFacts visual={visual} />

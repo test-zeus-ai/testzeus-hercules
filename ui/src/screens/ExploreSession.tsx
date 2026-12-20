@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { LiveView } from "../components/LiveView";
 import { ApiError, api, patch, post } from "../lib/api";
 import { FINISHED, LEVERS, formFromSpec, charterCounts, eventLine, findingSummary, isSessionView, leverLabel, missionLabel, sessionCost, sessionTime, stateLabel, timeShare, toReview, type Charter, type ExploreEvent, type SessionView } from "../lib/explore";
-import { useI18n, type MessageKey } from "../lib/i18n";
+import { useI18n, type MessageKey, rich } from "../lib/i18n";
 import { formatDuration } from "../lib/format";
 import { SessionStatus, SeverityBadge, StartExploreDialog, useFindings } from "./Explore";
 
@@ -48,8 +48,10 @@ export function ExploreSessionScreen({ sessionId }: { sessionId: string }) {
         <h1>{t("explore.sessionTitle", { id: sessionId })}</h1>
         <p className="callout callout-fail">{message}</p>
         <p>
-          {t("explore.readOnly")} <a href={`/api/explore/${encodeURIComponent(sessionId)}/report`}>{t("explore.openReport")}</a>
-          {t("start.period")} <Link href="/explore">{t("explore.backToExplore")}</Link>
+          {rich(t("explore.readOnlyNote"), {
+            report: <a href={`/api/explore/${encodeURIComponent(sessionId)}/report`}>{t("explore.openReport")}</a>,
+            back: <Link href="/explore">{t("explore.backToExplore")}</Link>,
+          })}
         </p>
       </section>
     );

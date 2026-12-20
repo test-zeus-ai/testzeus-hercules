@@ -139,7 +139,6 @@ export const exploreEn = {
   "explore.swarmPair": "{explorers}, {reproducers}",
 
   // Start dialog
-  "explore.prefilled": "Filled in from your last session",
   "explore.startBlank": "Start blank",
   "explore.where": "Where",
   "explore.whereLabel": "Where to explore",
@@ -242,9 +241,10 @@ export const exploreEn = {
 
   // Session page
   "explore.sessionTitle": "Exploration {id}",
-  "explore.readOnly": "A session from an earlier daemon is read-only:",
   "explore.openReport": "open its report",
   "explore.backToExplore": "Back to Explore",
+  "explore.readOnlyNote": "A session from an earlier daemon is read-only: {report}. {back}",
+  "explore.prefilledFrom": "Filled in from your last session ({source}).",
   "explore.loadingSession": "Loading the session…",
   "explore.report": "Report",
   "explore.runAgain": "Run again",
@@ -421,7 +421,6 @@ export const exploreZh: Partial<Record<keyof typeof exploreEn, string>> = {
   "explore.reproducers.other": "{count} 个复现者",
   "explore.swarmPair": "{explorers}，{reproducers}",
 
-  "explore.prefilled": "已按你上一次的会话填写",
   "explore.startBlank": "从空白开始",
   "explore.where": "位置",
   "explore.whereLabel": "探索位置",
@@ -520,9 +519,10 @@ export const exploreZh: Partial<Record<keyof typeof exploreEn, string>> = {
   "explore.history": "历史记录（{count}）",
 
   "explore.sessionTitle": "探索 {id}",
-  "explore.readOnly": "来自之前守护进程的会话为只读：",
   "explore.openReport": "打开其报告",
   "explore.backToExplore": "返回探索",
+  "explore.readOnlyNote": "来自之前守护进程的会话为只读：{report}。{back}",
+  "explore.prefilledFrom": "已按你上一次的会话填写（{source}）。",
   "explore.loadingSession": "正在加载会话…",
   "explore.report": "报告",
   "explore.runAgain": "再次运行",

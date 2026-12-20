@@ -17,7 +17,7 @@ export function LanguagePicker({ className = "", showLabel = false }: { classNam
         {t("lang.label")}
       </label>
       <span className="lang-compact" aria-hidden="true">
-        <Icon name="envs" size={16} />
+        <Icon name="globe" size={16} />
         <span className="lang-short">{current.short}</span>
       </span>
       <select

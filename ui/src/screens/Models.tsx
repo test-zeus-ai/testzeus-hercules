@@ -24,7 +24,7 @@ const EGRESS_TEXT: Record<string, MessageKey> = {
 };
 
 export function ModelsScreen() {
-  const { t, locale } = useI18n();
+  const { t, intl } = useI18n();
   const [probe, setProbe] = useState(false);
   const report = useQuery({ queryKey: ["models", probe], queryFn: () => api<ModelsReport>(`/api/models${probe ? "?probe=true" : ""}`, { guard: isModelsReport }), staleTime: probe ? 60_000 : 5_000 });
   const data = report.data;
@@ -61,7 +61,7 @@ export function ModelsScreen() {
               <dt>{t("setup.models.tier")}</dt>
               <dd>
                 {doctor?.tier?.name ?? data.tier}
-                {doctor?.tier ? <span className="muted"> {t("setup.models.context", { tokens: doctor.tier.context_tokens.toLocaleString(locale) })}</span> : null}
+                {doctor?.tier ? <span className="muted"> {t("setup.models.context", { tokens: doctor.tier.context_tokens.toLocaleString(intl) })}</span> : null}
               </dd>
               <dt>{t("setup.models.parallel")}</dt>
               <dd>{data.parallel_runs}</dd>
@@ -142,7 +142,7 @@ export function ModelsScreen() {
                           {cap.server_version ? <span className="muted"> · {cap.server_version}</span> : null}
                         </td>
                         <td className="mono">{cap.model_id ?? "–"}</td>
-                        <td className="num">{cap.context_tokens ? cap.context_tokens.toLocaleString(locale) : "–"}</td>
+                        <td className="num">{cap.context_tokens ? cap.context_tokens.toLocaleString(intl) : "–"}</td>
                         <td>
                           <YesNo value={cap.supports_tools} />
                         </td>

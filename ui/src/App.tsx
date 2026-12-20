@@ -12,7 +12,7 @@ import { api, UNAUTHORIZED_EVENT } from "./lib/api";
 import { dissolvePage } from "./lib/pageDissolve";
 import { useFont } from "./lib/font";
 import { useTheme } from "./lib/theme";
-import { I18nProvider, useI18n, type MessageKey } from "./lib/i18n";
+import { I18nProvider, useI18n, type MessageKey, rich } from "./lib/i18n";
 import type { Health } from "./lib/types";
 import { CasesScreen } from "./screens/Cases";
 import { DashboardScreen } from "./screens/Dashboard";
@@ -70,7 +70,7 @@ function SignedOut() {
         <h2 id="signed-out-title">{t("app.signedOut.title")}</h2>
         <p>{t("app.signedOut.why")}</p>
         <p>
-          {t("app.signedOut.howBefore")} <code>hercules ui</code> {t("app.signedOut.howAfter")}
+          {rich(t("app.signedOut.how"), { command: <code>hercules ui</code> })}
         </p>
         <p className="signed-out-foot">
           {t("app.signedOut.foot")}{" "}

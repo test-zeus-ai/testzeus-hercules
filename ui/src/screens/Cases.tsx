@@ -14,7 +14,7 @@ import { environmentNames, targetSummary } from "../lib/environmentForm";
 import { useDebounced } from "../lib/useDebounced";
 import { folderOptions, joinPath, leafOf, parentOf, pathUrl, relocated } from "../lib/caseTree";
 import { isCaseList, isSavedCase } from "../lib/guards";
-import { EN, useI18n, type Translator } from "../lib/i18n";
+import { EN, useI18n, type Translator, rich } from "../lib/i18n";
 import type { CaseCheck, CaseListing, Environment, SavedCase, TestCase } from "../lib/types";
 
 type Kind = "feature" | "json";
@@ -51,8 +51,6 @@ export function caseNameFromParam(param: string | undefined): string | null {
   return param.replace(RESERVED_ESCAPE, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
-/** The prompt before unsaved edits are dropped (English; the screen asks in the UI's language). */
-export const DISCARD_PROMPT = EN.t("cases.discard");
 
 /** The editor's heading: the case's title; the file name only when the case has no title yet. */
 export function caseHeading(name: string | null, title: string | null | undefined, kind: "feature" | "json", tr: Translator = EN): string {
@@ -95,15 +93,15 @@ function GherkinEnvironment({ gherkin, environments, onChange }: { gherkin: stri
       {open ? (
         <div id="gherkin-env-help" className="callout callout-note gherkin-env-help">
           <p>
-            {t("cases.env.introBefore")} <code>@env:&lt;name&gt;</code> {t("cases.env.introMiddle")} <code>Feature:</code> {t("cases.env.introAfter")}
+            {rich(t("cases.env.intro"), { tag: <code>@env:&lt;name&gt;</code>, feature: <code>Feature:</code> })}
           </p>
           <pre className="mono">{"@smoke @env:shop\nFeature: Sign in\n  Scenario: Registered user signs in\n    Given I open \"/login\"\n    When I fill \"{{user}}\" in \"Email\""}</pre>
           <ul>
             <li>
-              {t("cases.env.baseBefore")} <code>&quot;/login&quot;</code> {t("cases.env.baseAfter")}
+              {rich(t("cases.env.base"), { path: <code>&quot;/login&quot;</code> })}
             </li>
             <li>
-              {t("cases.env.varsBefore")} <code>{"{{name}}"}</code>{t("cases.env.varsAfter")}
+              {rich(t("cases.env.vars"), { placeholder: <code>{"{{name}}"}</code> })}
             </li>
             <li>
               <code>@device:iPhone_15</code> {t("cases.env.device", { underscore: "_" })}

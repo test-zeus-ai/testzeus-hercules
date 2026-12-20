@@ -21,6 +21,9 @@ export type Vars = Readonly<Record<string, string | number>>;
 
 export interface Translator {
   readonly locale: Locale;
+  /** The locale to hand Intl for dates and numbers: undefined (the browser's own regional format) for English, so an
+   * English UI in an en-GB or de-DE browser keeps that browser's date and time format; the locale itself otherwise. */
+  readonly intl: string | undefined;
   /** The text of a key, with `{name}` placeholders filled from vars. */
   t(key: MessageKey, vars?: Vars): string;
   /** The plural form of a key for count (available as `{count}`). */
@@ -56,6 +59,11 @@ function pluralRules(locale: Locale): Intl.PluralRules {
   return rules;
 }
 
+/** The locale Intl should format with for a UI locale (see Translator.intl). */
+export function intlLocale(locale: Locale): string | undefined {
+  return locale === DEFAULT_LOCALE ? undefined : locale;
+}
+
 export function createTranslator(locale: Locale): Translator {
   const t = (key: MessageKey, vars?: Vars) => interpolate(lookup(locale, key) ?? en[key] ?? key, vars, locale);
   const tn = (base: PluralBase, count: number, vars?: Vars) => {
@@ -68,7 +76,7 @@ export function createTranslator(locale: Locale): Translator {
     const fallback = lookup(DEFAULT_LOCALE, `${base}.${enForm}`) ?? lookup(DEFAULT_LOCALE, `${base}.other`) ?? base;
     return interpolate(fallback, all, locale);
   };
-  return { locale, t, tn };
+  return { locale, intl: intlLocale(locale), t, tn };
 }
 
 const translators = new Map<Locale, Translator>();

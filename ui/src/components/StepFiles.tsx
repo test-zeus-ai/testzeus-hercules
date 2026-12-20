@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api, remove, upload } from "../lib/api";
 import type { StepFiles } from "../lib/types";
 import { pathUrl } from "../lib/caseTree";
-import { useI18n } from "../lib/i18n";
+import { useI18n, rich } from "../lib/i18n";
 
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -24,7 +24,7 @@ export function CaseFiles({ name }: { name: string | null }) {
 }
 
 function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const client = useQueryClient();
   const input = useRef<HTMLInputElement | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -68,16 +68,20 @@ function StepFilesEditor({ owner, name }: { owner: Owner; name: string | null })
     else setPending((current) => [...current.filter((file) => !files.some((chosen) => chosen.name === file.name)), ...files]);
   };
   const files = listing.data?.files ?? [];
+  // Sentences sit apart with a space in English; Chinese runs them together after its full stop.
+  const gap = locale === "en" ? " " : "";
   return (
     <fieldset className="data-editor env-files">
       <legend>{t("run.files.legend")}</legend>
       <p className="field-help">
-        {t("run.files.attach")} <span className="mono">I upload &quot;case.png&quot; to &quot;Photo&quot;</span>.{" "}
-        {owner === "case"
-          ? t("run.files.caseOrder")
-          : t("run.files.envOrder")}{" "}
-        {t("run.files.limits", { max: listing.data?.max_files ?? 20 })}{" "}
-        {owner === "case" ? `.hercules/case-files/${listing.data?.case ?? "<case id>"}/` : `.hercules/files/${name ?? "<environment>"}/`}.
+        {rich(t("run.files.attach"), { example: <span className="mono">I upload &quot;case.png&quot; to &quot;Photo&quot;</span> })}
+        {gap}
+        {owner === "case" ? t("run.files.caseOrder") : t("run.files.envOrder")}
+        {gap}
+        {t("run.files.limits", {
+          max: listing.data?.max_files ?? 20,
+          dir: owner === "case" ? `.hercules/case-files/${listing.data?.case ?? "<case id>"}/` : `.hercules/files/${name ?? "<environment>"}/`,
+        })}
       </p>
       {files.length || pending.length ? (
         <ul className="env-file-list">

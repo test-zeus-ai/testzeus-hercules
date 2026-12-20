@@ -46,7 +46,7 @@ function CloudRunLog({ run }: { run: CloudRun }) {
 
 function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolean }) {
   const i18n = useI18n();
-  const { t, locale } = i18n;
+  const { t, intl } = i18n;
   const client = useQueryClient();
   const active = isCloudRunActive(run);
   const now = useNow(active);
@@ -69,7 +69,7 @@ function CloudRunItem({ run, highlighted }: { run: CloudRun; highlighted: boolea
         <div className="cloud-run-what">
           <strong>{run.cloud_name}</strong>
           <span className="muted small">
-            {cloudRunOptionsLabel(run, i18n)} · {formatTime(run.created_at, locale)}
+            {cloudRunOptionsLabel(run, i18n)} · {formatTime(run.created_at, intl)}
           </span>
         </div>
         <StatusChip status={run.status} />

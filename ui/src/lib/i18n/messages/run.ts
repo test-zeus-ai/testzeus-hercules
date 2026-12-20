@@ -64,9 +64,8 @@ export const runEn = {
   "run.stepLower": "step {step}",
   "run.evidence": "Evidence",
   "run.recording": "Recording",
-  "run.recordingCannotPlay": "Your browser cannot play this recording;",
+  "run.recordingFallback": "Your browser cannot play this recording; {link} instead.",
   "run.recordingDownloadIt": "download it",
-  "run.recordingInstead": "instead.",
   "run.recordingNote": "The whole browser session, as recorded by the run.",
   "run.recordingDownload": "Download ({ext})",
 
@@ -270,10 +269,10 @@ export const runEn = {
 
   // Step files (upload steps)
   "run.files.legend": "Files for upload steps (optional)",
-  "run.files.attach": "A step attaches one by its name:",
+  "run.files.attach": "A step attaches one by its name: {example}.",
+  "run.files.limits": "They go only to the app under test, never to a model. Up to {max} files of 25 MB each, kept in {dir}.",
   "run.files.caseOrder": "This case's files are found before its environment's, then files in the project folder.",
   "run.files.envOrder": "Every case of this environment can use them; a case's own files are found first.",
-  "run.files.limits": "They go only to the app under test, never to a model. Up to {max} files of 25 MB each, kept in",
   "run.files.remove": "Remove {name}",
   "run.files.addedOnSaveCase": "added when you save the case",
   "run.files.addedOnSaveEnv": "added when you save the environment",
@@ -351,9 +350,8 @@ export const runZh: Partial<Record<keyof typeof runEn, string>> = {
   "run.stepLower": "第 {step} 步",
   "run.evidence": "证据",
   "run.recording": "录像",
-  "run.recordingCannotPlay": "你的浏览器无法播放此录像；",
-  "run.recordingDownloadIt": "请下载",
-  "run.recordingInstead": "后观看。",
+  "run.recordingFallback": "你的浏览器无法播放此录像，请{link}后观看。",
+  "run.recordingDownloadIt": "下载",
   "run.recordingNote": "运行录制的完整浏览器会话。",
   "run.recordingDownload": "下载（{ext}）",
 
@@ -542,10 +540,10 @@ export const runZh: Partial<Record<keyof typeof runEn, string>> = {
   "run.snip.failedStatus": "剪贴板不可用；代码片段已选中，请用 Ctrl+C 或 Cmd+C 复制",
 
   "run.files.legend": "上传步骤所用的文件（可选）",
-  "run.files.attach": "步骤按文件名附加文件：",
+  "run.files.attach": "步骤按文件名附加文件：{example}。",
+  "run.files.limits": "文件只会发送给被测应用，绝不会发送给模型。最多 {max} 个文件，每个不超过 25 MB，保存在 {dir}。",
   "run.files.caseOrder": "先查找此用例的文件，再查找其环境的文件，最后是项目文件夹中的文件。",
   "run.files.envOrder": "此环境下的每个用例都可以使用；会优先查找用例自己的文件。",
-  "run.files.limits": "文件只会发送给被测应用，绝不会发送给模型。最多 {max} 个文件，每个不超过 25 MB，保存在",
   "run.files.remove": "删除 {name}",
   "run.files.addedOnSaveCase": "保存用例时添加",
   "run.files.addedOnSaveEnv": "保存环境时添加",

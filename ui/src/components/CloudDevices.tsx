@@ -53,14 +53,14 @@ export function useCloudDevices(cloud: Cloud) {
 /** One line on the card: how many devices the saved list has and when it was fetched. */
 export function CloudDevicesSummary({ catalog }: { catalog: CloudDevices }) {
   const i18n = useI18n();
-  const { t, locale } = i18n;
+  const { t, intl } = i18n;
   return (
     <div className="cloud-devices-summary small">
       <Icon name="phone" size={13} />
       <span>
         {devicesSummary(catalog, i18n)}
         <span className="cloud-devices-fetched muted">
-          {t("setup.dev.fetched", { when: formatDateTime(catalog.fetched_at, locale) })}
+          {t("setup.dev.fetched", { when: formatDateTime(catalog.fetched_at, intl) })}
           {catalog.stale ? <span className="tag tag-check-warn">{t("setup.dev.older")}</span> : null}
         </span>
       </span>
@@ -72,7 +72,7 @@ type Tab = "mobile" | "desktop";
 
 /** The saved list of a cloud's mobile devices and desktop browsers, filterable, with a refresh. */
 export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud: Cloud; catalog: CloudDevices; refresh: ReturnType<typeof useCloudDevices>["refresh"]; onClose: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, intl } = useI18n();
   const [tab, setTab] = useState<Tab>(catalog.mobile.length || !catalog.desktop.length ? "mobile" : "desktop");
   const [mobileFilter, setMobileFilter] = useState<MobileFilter>(EMPTY_MOBILE_FILTER);
   const [desktopFilter, setDesktopFilter] = useState<DesktopFilter>(EMPTY_DESKTOP_FILTER);
@@ -93,7 +93,7 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
           <p className="small muted">
             {catalog.username}
             {catalog.region ? t("setup.dev.region", { region: catalog.region }) : ""}
-            {t("setup.dev.fetchedLower", { when: formatDateTime(catalog.fetched_at, locale) })}
+            {t("setup.dev.fetchedLower", { when: formatDateTime(catalog.fetched_at, intl) })}
           </p>
           <button type="button" className="button button-small" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
             <Icon name="rerun" size={13} /> {refresh.isPending ? t("setup.card.fetching") : t("setup.dev.refresh")}

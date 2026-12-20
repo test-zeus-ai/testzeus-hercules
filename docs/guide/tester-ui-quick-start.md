@@ -105,8 +105,8 @@ else in English).
 Only the UI's own labels change. Case names, steps, Gherkin, readings, findings, failure
 summaries, logs, anything a model wrote, and names such as modes (`pure`, `hybrid`),
 egress policies, engines and cloud products stay as they were written. Messages the daemon
-sends (doctor checks, errors from the server) also stay in English. Dates and numbers follow
-the chosen language.
+sends (doctor checks, errors from the server) also stay in English. In Chinese, dates and numbers
+use the Chinese format; in English they keep your browser's regional format.
 
 ### Adding a language
 

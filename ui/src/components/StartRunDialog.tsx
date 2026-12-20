@@ -7,7 +7,7 @@ import { targetSummary } from "../lib/environmentForm";
 import { formFromSettings, rerunOptionsBody, runOptionsBody, validateRunOptions, type RunOptions } from "../lib/runOptions";
 import { folderOptions, within } from "../lib/caseTree";
 import type { CaseListing, Environment, ModelsReport, RerunScope, RunView, TestCase } from "../lib/types";
-import { useI18n } from "../lib/i18n";
+import { useI18n, rich } from "../lib/i18n";
 import { AnimatedHeight } from "./AnimatedHeight";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
@@ -172,15 +172,17 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
           <div className="field rerun-of">
             <span className="field-label">{t("start.what")}</span>
             <p>
-              <strong>{rerun.run.title ?? rerun.run.case_id ?? rerun.run.run_id}</strong> {t("start.rerunAgain")} <span className="mono">{rerun.run.run_id}</span>
-              {rerun.scope === "failed_only" ? t("start.rerunOnlyFailed") : ""}{t("start.rerunNote")}
+              {rich(t(rerun.scope === "failed_only" ? "start.rerunWhatFailed" : "start.rerunWhat"), {
+                title: <strong>{rerun.run.title ?? rerun.run.case_id ?? rerun.run.run_id}</strong>,
+                id: <span className="mono">{rerun.run.run_id}</span>,
+              })}
             </p>
           </div>
         ) : editor ? (
           <div className="field rerun-of">
             <span className="field-label">{t("start.what")}</span>
             <p>
-              <strong>{editor.name ?? t("start.newCase")}</strong> {t("start.editorNote")}
+              {rich(t("start.editorWhat"), { name: <strong>{editor.name ?? t("start.newCase")}</strong> })}
             </p>
           </div>
         ) : (

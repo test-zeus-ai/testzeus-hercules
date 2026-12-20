@@ -44,7 +44,7 @@ import {
 import { formatCost, formatDuration, formatTime } from "../lib/format";
 import type { CaseEntry, Environment } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
-import { useI18n, type MessageKey } from "../lib/i18n";
+import { useI18n, type MessageKey, rich } from "../lib/i18n";
 
 export const SESSIONS_POLL_MS = 3000;
 
@@ -113,7 +113,7 @@ export function ExploreScreen() {
 function SessionList({ onStart }: { onStart: () => void }) {
   const [, navigate] = useLocation();
   const i18n = useI18n();
-  const { t, tn, locale } = i18n;
+  const { t, tn, intl } = i18n;
   const sessions = useQuery({
     queryKey: ["explore"],
     queryFn: () => api<{ sessions: SessionView[] }>("/api/explore", { guard: isSessionList }),
@@ -181,7 +181,7 @@ function SessionList({ onStart }: { onStart: () => void }) {
               <td className="nowrap">
                 {t("explore.swarmPair", { explorers: tn("explore.explorers", item.workers), reproducers: tn("explore.reproducers", item.reproducers) })}
               </td>
-              <td className="nowrap">{formatTime(item.started_at, locale)}</td>
+              <td className="nowrap">{formatTime(item.started_at, intl)}</td>
               <td className="num" title={sessionTime(item, formatDuration, i18n).title}>
                 {sessionTime(item, formatDuration, i18n).text}
               </td>
@@ -265,7 +265,7 @@ export function StartExploreDialog({ onClose, onStarted, initial }: { onClose: (
       >
         {filledFrom ? (
           <p className="muted prefill-note">
-            {t("explore.prefilled")} (<span className="mono">{filledFrom}</span>){t("start.period")}{" "}
+            {rich(t("explore.prefilledFrom"), { source: <span className="mono">{filledFrom}</span> })}{" "}
             <button
               type="button"
               className="link-button"
@@ -579,7 +579,7 @@ interface TriageBody {
 export function FindingDetail({ finding, you }: { finding: Finding; you?: string }) {
   const client = useQueryClient();
   const i18n = useI18n();
-  const { t, locale } = i18n;
+  const { t, intl } = i18n;
   const [by, setBy] = useState(() => savedName() || you || "");
   const [pending, setPending] = useState<QuickDecision | null>(null);
   const [quickReason, setQuickReason] = useState("");
@@ -622,7 +622,7 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
       setPending(null);
       setQuickReason("");
       setQuickDuplicate("");
-      setSaved(t("explore.saved", { state: result?.state ? stateLabel(result.state, i18n) : t("explore.triaged"), decision: caseLabel(result?.case ?? "proposed", i18n).toLocaleLowerCase(locale) }));
+      setSaved(t("explore.saved", { state: result?.state ? stateLabel(result.state, i18n) : t("explore.triaged"), decision: caseLabel(result?.case ?? "proposed", i18n).toLocaleLowerCase(intl) }));
       void client.invalidateQueries({ queryKey: ["explore-findings"] });
       void client.invalidateQueries({ queryKey: ["explore"] });
     },
@@ -801,7 +801,7 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
             </Field>
             <Field id={`triage-case-${finding.id}`} label={t("explore.case")} help={caseDecision ? caseHelp(caseDecision, i18n) : t("explore.caseHelpDefault")}>
               <select value={caseDecision} onChange={(event) => setCaseDecision(event.target.value as CaseDecision | "")}>
-                <option value="">{t("explore.noChange", { current: caseLabel(decision, i18n).toLocaleLowerCase(locale) })}</option>
+                <option value="">{t("explore.noChange", { current: caseLabel(decision, i18n).toLocaleLowerCase(intl) })}</option>
                 {CASE_DECISIONS.filter((item) => item !== decision).map((item) => (
                   <option key={item} value={item}>
                     {caseLabel(item, i18n)}
@@ -834,7 +834,7 @@ export function FindingDetail({ finding, you }: { finding: Finding; you?: string
           <ul className="audit">
             {finding.audit.map((event, index) => (
               <li key={index}>
-                {formatTime(event.at, locale)} · {event.by}: {event.field} {event.before ?? "–"} → {event.after ?? "–"}
+                {formatTime(event.at, intl)} · {event.by}: {event.field} {event.before ?? "–"} → {event.after ?? "–"}
                 {event.reason ? ` (${event.reason})` : ""}
               </li>
             ))}

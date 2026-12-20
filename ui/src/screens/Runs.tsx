@@ -10,7 +10,7 @@ import { isRunList } from "../lib/guards";
 import { stepLabel } from "../lib/timeline";
 import { agentName, failingStep, formatCost, formatDateTime, formatDuration, localZoneName, runMode, runSeconds } from "../lib/format";
 import { FINAL_STATUSES, type RunView } from "../lib/types";
-import { useI18n, type MessageKey } from "../lib/i18n";
+import { useI18n, type MessageKey, rich } from "../lib/i18n";
 
 const FILTERS = [
   { id: "all", label: "runs.filter.all" },
@@ -57,7 +57,8 @@ function useFilters() {
 }
 
 export function RunsScreen() {
-  const { t, tn, locale } = useI18n();
+  const i18nRuns = useI18n();
+  const { t, tn, intl } = i18nRuns;
   const [, navigate] = useLocation();
   const client = useQueryClient();
   const filters = useFilters();
@@ -132,13 +133,7 @@ export function RunsScreen() {
       {filters.batch ? (
         <p className="callout callout-note batch-note" role="note">
           <span>
-            {tn("runs.batch", all.length)}
-            {batchFolder !== null ? (
-              <>
-                {t("runs.batchOf")} <strong>{batchFolder || t("runs.allCases")}</strong>
-              </>
-            ) : null}
-            {t("start.period")}
+            {batchFolder !== null ? rich(tn("runs.batchIn", all.length), { folder: <strong>{batchFolder || t("runs.allCases")}</strong> }) : tn("runs.batch", all.length)}
           </span>
           <button type="button" className="link-button" onClick={filters.clearBatch}>
             {t("runs.showAll")}
@@ -148,7 +143,7 @@ export function RunsScreen() {
 
       {all.length >= RUN_LIMIT ? (
         <p className="callout callout-note" role="note">
-          {t("runs.limitBefore", { limit: RUN_LIMIT })} <code>.hercules/runs</code> {t("runs.limitMiddle")} <code>/runs/&lt;run id&gt;</code>{t("start.period")}
+          {rich(t("runs.limit", { limit: RUN_LIMIT }), { dir: <code>.hercules/runs</code>, url: <code>/runs/&lt;run id&gt;</code> })}
         </p>
       ) : null}
 
@@ -185,7 +180,7 @@ export function RunsScreen() {
                 <th scope="col">{t("dash.col.status")}</th>
                 <th scope="col">{t("dash.col.case")}</th>
                 <th scope="col">{t("dash.col.mode")}</th>
-                <th scope="col">{t("runs.col.started", { zone: localZoneName(new Date(), locale) })}</th>
+                <th scope="col">{t("runs.col.started", { zone: localZoneName(new Date(), i18nRuns) })}</th>
                 <th scope="col" className="num">
                   {t("dash.col.duration")}
                 </th>
@@ -217,7 +212,7 @@ export function RunsScreen() {
                       <span className="run-meta mono">
                         {run.run_id}
                         {run.parent_run_id ? t("runs.rerunTag") : ""}
-                        {run.started_by === "agent" ? t("runs.via", { agent: agentName(run.agent, t("notify.agent")) }) : ""}
+                        {run.started_by === "agent" ? t("runs.via", { agent: agentName(run.agent, i18nRuns) }) : ""}
                       </span>
                       {run.status === "running" && run.current_step ? (
                         <span className="run-progress">
@@ -228,7 +223,7 @@ export function RunsScreen() {
                     <td>
                       <span className={`tag tag-${runMode(run)}`}>{runMode(run)}</span>
                     </td>
-                    <td className="nowrap">{formatDateTime(run.started_at ?? run.created_at, locale)}</td>
+                    <td className="nowrap">{formatDateTime(run.started_at ?? run.created_at, intl)}</td>
                     <td className="num">{formatDuration(runSeconds(run))}</td>
                     <td className="num">{formatCost(run.result?.cost.usd)}</td>
                     <td className="cell-failing">

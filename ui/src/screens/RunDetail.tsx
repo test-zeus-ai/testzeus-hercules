@@ -20,7 +20,7 @@ import { httpCallCount, type HttpCalls } from "../lib/apiCalls";
 import { api, evidenceName, evidenceUrl, post, remove } from "../lib/api";
 import { agentName, decisionUsage, deleteRunPrompt, engineLabels, formatCost, formatDuration, formatMs, formatTime, runSeconds, shortPath } from "../lib/format";
 import type { DebugAction } from "../lib/control";
-import { useI18n } from "../lib/i18n";
+import { useI18n, rich } from "../lib/i18n";
 import { mergeResult, noteText, noticeText, orderedSteps, stepLabel, type ApprovalRequest, type PlannedStep, type TimelineStep } from "../lib/timeline";
 import { FINAL_STATUSES, type ApprovalView, type CaseEntry, type CloudRun, type DecisionView, type RerunScope, type RunView, type TestCase } from "../lib/types";
 import { useRunTimeline } from "../lib/useRunTimeline";
@@ -165,7 +165,7 @@ function RecordingPanel({ runId, videoRef }: { runId: string; videoRef: string }
     <section className="panel panel-recording" aria-labelledby="recording-title">
       <h2 id="recording-title">{t("run.recording")}</h2>
       <video className="recording" src={url} controls preload="metadata" playsInline>
-        {t("run.recordingCannotPlay")} <a href={url}>{t("run.recordingDownloadIt")}</a> {t("run.recordingInstead")}
+        {rich(t("run.recordingFallback"), { link: <a href={url}>{t("run.recordingDownloadIt")}</a> })}
       </video>
       <p className="recording-meta muted small">
         {t("run.recordingNote")}{" "}
@@ -179,7 +179,7 @@ function RecordingPanel({ runId, videoRef }: { runId: string; videoRef: string }
 
 export function RunDetailScreen({ runId }: { runId: string }) {
   const i18n = useI18n();
-  const { t, locale } = i18n;
+  const { t, intl } = i18n;
   const client = useQueryClient();
   const [, navigate] = useLocation();
   const [pinned, setPinned] = useState<number | null>(null);
@@ -414,7 +414,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
         <dl className="run-facts">
           <div>
             <dt>{t("run.fact.started")}</dt>
-            <dd>{formatTime(view.started_at ?? view.created_at, locale)}</dd>
+            <dd>{formatTime(view.started_at ?? view.created_at, intl)}</dd>
           </div>
           <div>
             <dt>{t("dash.col.duration")}</dt>
@@ -434,7 +434,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
           </div>
           <div>
             <dt>{t("run.fact.tokens")}</dt>
-            <dd>{result ? t("run.fact.tokensValue", { in: result.cost.tokens_in.toLocaleString(locale), out: result.cost.tokens_out.toLocaleString(locale) }) : "–"}</dd>
+            <dd>{result ? t("run.fact.tokensValue", { in: result.cost.tokens_in.toLocaleString(intl), out: result.cost.tokens_out.toLocaleString(intl) }) : "–"}</dd>
           </div>
           {decider ? (
             <div>
@@ -447,7 +447,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
           {view.started_by === "agent" ? (
             <div>
               <dt>{t("run.fact.startedBy")}</dt>
-              <dd>{agentName(view.agent, t("notify.agent"))}</dd>
+              <dd>{agentName(view.agent, i18n)}</dd>
             </div>
           ) : null}
           {view.parent_run_id ? (

@@ -241,7 +241,7 @@ export function runName(run: RunView): string {
 }
 
 function byAgent(run: RunView, tr: Translator): string | null {
-  return run.started_by === "agent" ? tr.t("notify.byAgent", { agent: agentName(run.agent, tr.t("notify.agent")) }) : null;
+  return run.started_by === "agent" ? tr.t("notify.byAgent", { agent: agentName(run.agent, tr) }) : null;
 }
 
 function join(...parts: Array<string | null | undefined | false>): string {
@@ -289,7 +289,7 @@ function approvalMessage(run: RunView, tr: Translator): Draft {
   if (run.status === "needs_plan_approval") return { ...base, title: tr.t("notify.reviewPlan", { name }), body: join(tr.t("notify.waitsGoAhead"), byAgent(run, tr)) };
   const asked = run.approval;
   if (!asked) return { ...base, title: tr.t("notify.approveSteps", { name }), body: join(tr.t("notify.drafted"), byAgent(run, tr)) };
-  const deadline = asked.asked_at && asked.timeout_s ? new Date(Date.parse(asked.asked_at) + asked.timeout_s * 1000).toLocaleTimeString(tr.locale, { hour: "2-digit", minute: "2-digit" }) : null;
+  const deadline = asked.asked_at && asked.timeout_s ? new Date(Date.parse(asked.asked_at) + asked.timeout_s * 1000).toLocaleTimeString(tr.intl, { hour: "2-digit", minute: "2-digit" }) : null;
   const step = asked.step ? tr.t("notify.step", { step: asked.step }) : null;
   const what = asked.action || asked.reason;
   return { ...base, title: tr.t("notify.needsApproval", { name }), body: join(step && what ? `${step}: ${what}` : step || what, deadline && tr.t("notify.answerBy", { time: deadline })) };

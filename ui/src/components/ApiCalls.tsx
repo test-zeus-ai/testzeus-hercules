@@ -111,7 +111,7 @@ function Headers({ pairs }: { pairs: [string, string][] }) {
 }
 
 function Body({ body, runId, evidence }: { body: string | null; runId: string; evidence: string }) {
-  const { t, locale } = useI18n();
+  const { t, intl } = useI18n();
   const view = bodyView(body);
   if (!view) return <p className="muted small">{t("qual.api.noBody")}</p>;
   return (
@@ -135,7 +135,7 @@ function Body({ body, runId, evidence }: { body: string | null; runId: string; e
       </pre>
       {view.truncated !== null ? (
         <p className="muted small">
-          {t("qual.api.truncated", { count: view.truncated.toLocaleString(locale) })}{" "}
+          {t("qual.api.truncated", { count: view.truncated.toLocaleString(intl) })}{" "}
           <a href={evidenceUrl(runId, evidence)} target="_blank" rel="noopener">
             {t("qual.api.openHttp")}
           </a>
