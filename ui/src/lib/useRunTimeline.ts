@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import { useI18n } from "./i18n";
 import { applyEvent, initialTimeline, type PlannedStep, type TimelineState } from "./timeline";
 import { FINAL_STATUSES } from "./types";
 
@@ -57,7 +58,9 @@ export interface RunTimeline {
  */
 export function useRunTimeline(runId: string, plan: readonly PlannedStep[] | undefined, onFinished: () => void, final = false): RunTimeline {
   const [state, dispatch] = useReducer(reducer, plan ?? [], initialTimeline);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const { t } = useI18n();
+  // Kept as a kind and worded when returned, so a language switch rewords it.
+  const [streamError, setStreamError] = useState<"refused" | "lost" | null>(null);
   const planKey = plan ? JSON.stringify(plan) : null;
   const finalRef = useRef(final);
   finalRef.current = final;
@@ -100,13 +103,13 @@ export function useRunTimeline(runId: string, plan: readonly PlannedStep[] | und
       }
       if (source.readyState === EventSource.CLOSED) {
         stop();
-        setStreamError("The live event stream was refused (the run may be gone, or the session ended). Reload to try again.");
+        setStreamError("refused");
         return;
       }
       failures += 1;
       if (failures >= MAX_STREAM_RETRIES) {
         stop();
-        setStreamError("Lost the live event stream. The page still refreshes the run's status; reload to follow it live again.");
+        setStreamError("lost");
       }
     };
     return stop;
@@ -123,5 +126,5 @@ export function useRunTimeline(runId: string, plan: readonly PlannedStep[] | und
     return () => window.clearTimeout(timer);
   }, [final]);
 
-  return { timeline: state, streamError };
+  return { timeline: state, streamError: streamError === "refused" ? t("run.stream.refused") : streamError === "lost" ? t("run.stream.lost") : null };
 }

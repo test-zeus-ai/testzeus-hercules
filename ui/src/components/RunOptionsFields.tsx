@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { DEFAULT_APPROVAL_TIMEOUT_S, MAX_APPROVAL_TIMEOUT_S, MAX_TERM_LENGTH, MAX_TERMS, type OptionErrors, type RunOptions } from "../lib/runOptions";
 import type { Impact } from "../lib/types";
+import { useI18n, type MessageKey, type Translator } from "../lib/i18n";
 import { Field } from "./Field";
 
-const FAIL_ON: Array<[Impact | "", string]> = [
-  ["", "Report only"],
-  ["critical", "Critical findings"],
-  ["serious", "Serious or worse"],
-  ["moderate", "Moderate or worse"],
-  ["minor", "Any finding (minor or worse)"],
+const FAIL_ON: Array<[Impact | "", MessageKey]> = [
+  ["", "opt.failOn.report"],
+  ["critical", "opt.failOn.critical"],
+  ["serious", "opt.failOn.serious"],
+  ["moderate", "opt.failOn.moderate"],
+  ["minor", "opt.failOn.minor"],
 ];
 
 function CheckOption({ id, label, help, checked, onChange }: { id: string; label: string; help: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
@@ -25,71 +26,72 @@ function CheckOption({ id, label, help, checked, onChange }: { id: string; label
 
 /** The "Quality checks" and "Human in the loop" groups of the start-run dialog. */
 export function RunOptionsFields({ value, errors, onChange }: { value: RunOptions; errors: OptionErrors; onChange: (next: RunOptions) => void }) {
+  const { t } = useI18n();
   const set = <K extends keyof RunOptions>(key: K, next: RunOptions[K]) => onChange({ ...value, [key]: next });
   const checking = value.a11y || value.visual;
   const asking = value.confirmDestructive || value.askOnFailure;
   return (
     <>
-      <OptionGroup title="Quality checks" summary={qualitySummary(value)}>
+      <OptionGroup title={t("opt.quality")} summary={qualitySummary(value, t)}>
         <div className="check-options">
-          <CheckOption id="start-a11y" label="Accessibility" help="Audit every page the run reaches (WCAG) and suggest fixes." checked={value.a11y} onChange={(checked) => set("a11y", checked)} />
-          <CheckOption id="start-visual" label="Visual" help="Compare each page with its baseline screenshot and check the layout." checked={value.visual} onChange={(checked) => set("visual", checked)} />
+          <CheckOption id="start-a11y" label={t("opt.a11y")} help={t("opt.a11yHelp")} checked={value.a11y} onChange={(checked) => set("a11y", checked)} />
+          <CheckOption id="start-visual" label={t("opt.visual")} help={t("opt.visualHelp")} checked={value.visual} onChange={(checked) => set("visual", checked)} />
         </div>
-        <Field id="start-fail-on" label="Fail the run on" help={checking ? "Findings at or above this impact fail the run." : "Turn on a check to choose."}>
+        <Field id="start-fail-on" label={t("opt.failOn")} help={checking ? t("opt.failOnHelp") : t("opt.failOnOff")}>
           <select value={value.failOn} onChange={(event) => set("failOn", event.target.value as Impact | "")} disabled={!checking}>
             {FAIL_ON.map(([id, label]) => (
               <option key={id || "report"} value={id}>
-                {label}
+                {t(label)}
               </option>
             ))}
           </select>
         </Field>
       </OptionGroup>
 
-      <OptionGroup title="Plan" summary={planSummary(value)}>
-        <Field id="start-plan-review" label="Review the plan" help="Ask: the run waits for you to approve, edit or reject its plan before the browser starts. Default: ask for drafted cases and for plans with lint errors.">
+      <OptionGroup title={t("opt.plan")} summary={planSummary(value, t)}>
+        <Field id="start-plan-review" label={t("opt.planReview")} help={t("opt.planReviewHelp")}>
           <select value={value.planReview} onChange={(event) => set("planReview", event.target.value as RunOptions["planReview"])}>
-            <option value="">Default</option>
-            <option value="auto">Run the plan as made</option>
-            <option value="ask">Ask before the run starts</option>
+            <option value="">{t("opt.plan.default")}</option>
+            <option value="auto">{t("opt.plan.auto")}</option>
+            <option value="ask">{t("opt.plan.ask")}</option>
           </select>
         </Field>
         <div className="check-options">
           <CheckOption
             id="start-strict"
-            label="Strict"
-            help="Lint errors stop the run before it starts, and inferred criteria still unmet after recovery fail their step."
+            label={t("opt.strict")}
+            help={t("opt.strictHelp")}
             checked={value.strict}
             onChange={(checked) => set("strict", checked)}
           />
         </div>
       </OptionGroup>
 
-      <OptionGroup title="Human in the loop" summary={askingSummary(value)}>
+      <OptionGroup title={t("opt.hitl")} summary={askingSummary(value, t)}>
         <div className="check-options">
           <CheckOption
             id="start-confirm-destructive"
-            label="Confirm destructive clicks"
-            help="Ask before clicking elements whose names suggest delete, pay or transfer."
+            label={t("opt.confirm")}
+            help={t("opt.confirmHelp")}
             checked={value.confirmDestructive}
             onChange={(checked) => set("confirmDestructive", checked)}
           />
-          <CheckOption id="start-ask-on-failure" label="Ask when a step fails" help="Ask whether to retry once a step's recovery is exhausted." checked={value.askOnFailure} onChange={(checked) => set("askOnFailure", checked)} />
+          <CheckOption id="start-ask-on-failure" label={t("opt.askFail")} help={t("opt.askFailHelp")} checked={value.askOnFailure} onChange={(checked) => set("askOnFailure", checked)} />
         </div>
         <div className="field-row">
           <Field
             id="start-destructive-terms"
-            label="Destructive terms"
+            label={t("opt.terms")}
             error={errors.destructiveTerms ?? undefined}
-            help={value.confirmDestructive ? `Comma-separated, up to ${MAX_TERMS} terms of at most ${MAX_TERM_LENGTH} characters. Empty uses the built-in list.` : "Turn on confirming destructive clicks to edit."}
+            help={value.confirmDestructive ? t("opt.termsHelp", { max: MAX_TERMS, length: MAX_TERM_LENGTH }) : t("opt.termsOff")}
           >
-            <input type="text" value={value.destructiveTerms} onChange={(event) => set("destructiveTerms", event.target.value)} placeholder="delete, remove, pay, transfer" disabled={!value.confirmDestructive} autoComplete="off" spellCheck={false} />
+            <input type="text" value={value.destructiveTerms} onChange={(event) => set("destructiveTerms", event.target.value)} placeholder={t("opt.termsPlaceholder")} disabled={!value.confirmDestructive} autoComplete="off" spellCheck={false} />
           </Field>
           <Field
             id="start-approval-timeout"
-            label="Answer timeout (seconds)"
+            label={t("opt.timeout")}
             error={errors.approvalTimeout ?? undefined}
-            help={asking ? "An unanswered question fails the step after this long." : "Turn on a question above to set."}
+            help={asking ? t("opt.timeoutHelp") : t("opt.timeoutOff")}
           >
             <input type="number" inputMode="numeric" min={1} max={MAX_APPROVAL_TIMEOUT_S} step="any" value={value.approvalTimeout} onChange={(event) => set("approvalTimeout", event.target.value)} placeholder={String(DEFAULT_APPROVAL_TIMEOUT_S)} disabled={!asking} />
           </Field>
@@ -116,18 +118,18 @@ export function OptionGroup({ title, summary, children }: { title: string; summa
   );
 }
 
-function qualitySummary(value: RunOptions): string | null {
-  const on = [value.a11y ? "Accessibility" : "", value.visual ? "Visual" : ""].filter(Boolean);
+function qualitySummary(value: RunOptions, t: Translator["t"]): string | null {
+  const on = [value.a11y ? t("opt.a11y") : "", value.visual ? t("opt.visual") : ""].filter(Boolean);
   if (!on.length) return null;
-  return on.join(", ") + (value.failOn ? ` · fail on ${value.failOn}` : "");
+  return on.join(", ") + (value.failOn ? t("opt.failOnSummary", { impact: value.failOn }) : "");
 }
 
-function planSummary(value: RunOptions): string | null {
-  const on = [value.planReview === "ask" ? "ask before the run" : value.planReview === "auto" ? "run as made" : "", value.strict ? "strict" : ""].filter(Boolean);
+function planSummary(value: RunOptions, t: Translator["t"]): string | null {
+  const on = [value.planReview === "ask" ? t("opt.plan.askSummary") : value.planReview === "auto" ? t("opt.plan.autoSummary") : "", value.strict ? t("opt.strictSummary") : ""].filter(Boolean);
   return on.length ? on.join(", ") : null;
 }
 
-function askingSummary(value: RunOptions): string | null {
-  const on = [value.confirmDestructive ? "confirm destructive clicks" : "", value.askOnFailure ? "ask when a step fails" : ""].filter(Boolean);
+function askingSummary(value: RunOptions, t: Translator["t"]): string | null {
+  const on = [value.confirmDestructive ? t("opt.confirmSummary") : "", value.askOnFailure ? t("opt.askFailSummary") : ""].filter(Boolean);
   return on.length ? on.join(", ") : null;
 }

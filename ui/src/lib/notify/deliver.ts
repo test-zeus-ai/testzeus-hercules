@@ -2,6 +2,7 @@
 // background, and a count in the tab title until the tester comes back.
 
 import { chime, toast, type ToastAction } from "@yusufceng1z/ding";
+import { EN, type Translator } from "../i18n";
 import { dissolvePage } from "../pageDissolve";
 import { message, type NotifyEvent } from "./events";
 import { desktopOffered, desktopPermission, desktopSupported, markDesktopOffered, type NotifyPrefs } from "./prefs";
@@ -16,6 +17,8 @@ export interface Delivery {
   /** The page the tester is on (wouter's location). */
   path: string;
   navigate: (href: string) => void;
+  /** The UI's language for the toast's text; English when left out. */
+  tr?: Translator;
 }
 
 /** The tester is not looking at this page: another tab, another app, or a minimised window. */
@@ -26,10 +29,11 @@ export function away(): boolean {
 let unseen = 0;
 let waiting = false;
 let baseTitle: string | null = null;
+let titleTr: Translator = EN;
 
 function renderTitle(): void {
   baseTitle ??= document.title;
-  document.title = unseen === 0 ? baseTitle : waiting ? `⚠ Approval needed · ${baseTitle}` : `(${unseen}) ${baseTitle}`;
+  document.title = unseen === 0 ? baseTitle : waiting ? `${titleTr.t("notify.approvalTitle")} · ${baseTitle}` : `(${unseen}) ${baseTitle}`;
 }
 
 /** Back on the page: the tab title loses its count. */
@@ -46,10 +50,10 @@ async function enableDesktop(): Promise<void> {
 }
 
 /** With desktop notifications on in the config, the first toast asks this browser for permission, once. */
-function offer(prefs: NotifyPrefs): ToastAction | undefined {
+function offer(prefs: NotifyPrefs, tr: Translator): ToastAction | undefined {
   if (!prefs.desktop || desktopOffered() || desktopPermission() !== "default") return undefined;
   markDesktopOffered();
-  return { label: "Desktop alerts", onClick: () => void enableDesktop() };
+  return { label: tr.t("notify.desktop"), onClick: () => void enableDesktop() };
 }
 
 function notifyDesktop(title: string, body: string, tag: string, requireInteraction: boolean, open: () => void): boolean {
@@ -73,12 +77,12 @@ function openFromToast(href: string, navigate: (href: string) => void): void {
   navigate(href);
 }
 
-export function deliver(event: NotifyEvent, { prefs, path, navigate }: Delivery): void {
+export function deliver(event: NotifyEvent, { prefs, path, navigate, tr = EN }: Delivery): void {
   if (event.kind === "approval-cleared") {
     toast.dismiss(event.key);
     return;
   }
-  const note = message(event);
+  const note = message(event, tr);
   const open = () => navigate(note.href);
   const quiet = event.kind === "approval" && event.quiet;
   const elsewhere = away();
@@ -93,7 +97,7 @@ export function deliver(event: NotifyEvent, { prefs, path, navigate }: Delivery)
       duration: stays ? 0 : TOAST_MS,
       action: { label: note.action, onClick: () => openFromToast(note.href, navigate) },
       // A second button takes the close button off a toast that stays, so the offer rides on one that closes itself.
-      secondary: stays ? undefined : offer(prefs),
+      secondary: stays ? undefined : offer(prefs, tr),
     });
   }
   if (quiet) return;
@@ -102,6 +106,7 @@ export function deliver(event: NotifyEvent, { prefs, path, navigate }: Delivery)
   // A system notification makes its own sound.
   if (prefs.sound && !desktop) chime(note.type, VOLUME);
   if (elsewhere) {
+    titleTr = tr;
     unseen += 1;
     waiting ||= event.kind === "approval";
     renderTitle();

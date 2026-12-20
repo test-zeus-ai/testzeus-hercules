@@ -93,3 +93,37 @@ step links to the full description.
     - it is **Ready**, not a draft.
 13. Optionally, open the passed run and select **Export as code** to keep it as a
     Playwright test in your repository (see [Exporting runs as code](exporting-code.md)).
+
+## Language
+
+The UI speaks English and Simplified Chinese (简体中文). Pick the language at the bottom of
+the sidebar (a collapsed or narrow sidebar shows it as a globe with `EN` or `中`), or under
+**Settings › Appearance**. The choice is remembered in this browser; until you pick one,
+the UI follows the browser's language (any Chinese opens in Simplified Chinese, anything
+else in English).
+
+Only the UI's own labels change. Case names, steps, Gherkin, readings, findings, failure
+summaries, logs, anything a model wrote, and names such as modes (`pure`, `hybrid`),
+egress policies, engines and cloud products stay as they were written. Messages the daemon
+sends (doctor checks, errors from the server) also stay in English. In Chinese, dates and numbers
+use the Chinese format; in English they keep your browser's regional format.
+
+### Adding a language
+
+The dictionaries live in `ui/src/lib/i18n/`. Strings live in `en.ts` (shell, Dashboard, Runs, start dialog, Settings, notifications) and in
+`messages/<area>.ts` for the bigger screens (`cases`, `run`, `qual`, `explore`, `setup`), each
+holding the English base and the Chinese translation of its keys.
+
+1. Make a file for the new locale (for example `ja.ts`) typed `Partial<Messages>`, with the
+   translations of `zh-CN.ts`'s keys and of each area's keys (an area's own type is
+   `Partial<Record<keyof typeof <area>En, string>>`), and translate the strings. A key that is not in `en.ts` is a type
+   error; a key you leave out falls back to English. Keep every `{placeholder}` as it is.
+2. Plural keys end in `.one` / `.other` (and `.few`, `.many`, ... where the language has
+   them, following `Intl.PluralRules`); add the forms your language uses.
+3. Add the locale to `LOCALES` and `DICTIONARIES` in `translate.ts`, with its name written
+   in that language, and extend `detectLocale` if the browser should pick it.
+4. Run `npm test` in `ui/`: the dictionary tests check for orphan keys, missing keys and
+   placeholders that do not match English.
+
+A new UI string goes into `en.ts` or its area's English half first, then into the other dictionaries; components read
+it with `const { t } = useI18n()` and `t("key", { name })`.

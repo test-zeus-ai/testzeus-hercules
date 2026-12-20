@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { BUILTIN_PLACEHOLDERS, DOWNLOAD_PLACEHOLDERS, type FormDatum } from "../lib/caseForm";
 import { environmentVariables } from "../lib/environmentForm";
+import { EN, useI18n, type Translator } from "../lib/i18n";
 import type { Environment } from "../lib/types";
 
 export type SuggestionKind = "data" | "env" | "builtin";
@@ -21,27 +22,27 @@ export interface Trigger {
   label: string;
 }
 
-export function placeholderTrigger(suggestions: Suggestion[]): Trigger {
-  return { opening: /(?<token>\{\{\s*(?<query>[A-Za-z0-9_]*))$/, suggestions, text: (name) => `{{${name}}}`, closing: /^\s*\}\}/, label: "Placeholders" };
+export function placeholderTrigger(suggestions: Suggestion[], tr: Translator = EN): Trigger {
+  return { opening: /(?<token>\{\{\s*(?<query>[A-Za-z0-9_]*))$/, suggestions, text: (name) => `{{${name}}}`, closing: /^\s*\}\}/, label: tr.t("cases.suggest.placeholders") };
 }
 
-export function environmentTrigger(suggestions: Suggestion[]): Trigger {
-  return { opening: /^[ \t]*(?:@\S+[ \t]+)*(?<token>@env:(?<query>[A-Za-z0-9_-]*))$/, suggestions, text: (name) => `@env:${name}`, closing: /^[A-Za-z0-9_-]*/, label: "Environments" };
+export function environmentTrigger(suggestions: Suggestion[], tr: Translator = EN): Trigger {
+  return { opening: /^[ \t]*(?:@\S+[ \t]+)*(?<token>@env:(?<query>[A-Za-z0-9_-]*))$/, suggestions, text: (name) => `@env:${name}`, closing: /^[A-Za-z0-9_-]*/, label: tr.t("cases.suggest.environments") };
 }
 const MAX_SHOWN = 8;
 
-export function placeholderSuggestions(env: Pick<Environment, "name" | "secret_names" | "variables"> | undefined, testData: FormDatum[], saved: string[] = []): Suggestion[] {
+export function placeholderSuggestions(env: Pick<Environment, "name" | "secret_names" | "variables"> | undefined, testData: FormDatum[], saved: string[] = [], tr: Translator = EN): Suggestion[] {
   const found = new Map<string, Suggestion>();
-  for (const name of saved) if (!found.has(name)) found.set(name, { name, detail: "saved by a step", kind: "data" });
+  for (const name of saved) if (!found.has(name)) found.set(name, { name, detail: tr.t("cases.suggest.saved"), kind: "data" });
   for (const row of testData) {
     const name = row.key.trim();
-    if (name && !found.has(name)) found.set(name, { name, detail: row.secret ? `test data · secret ${row.value.trim()}` : "test data", kind: "data" });
+    if (name && !found.has(name)) found.set(name, { name, detail: row.secret ? tr.t("cases.suggest.dataSecret", { name: row.value.trim() }) : tr.t("cases.suggest.data"), kind: "data" });
   }
   for (const row of env ? environmentVariables(env) : []) {
-    if (!found.has(row.key)) found.set(row.key, { name: row.key, detail: row.secret ? `${env?.name} · secret ${row.value}` : `${env?.name} · ${row.value}`, kind: "env" });
+    if (!found.has(row.key)) found.set(row.key, { name: row.key, detail: row.secret ? tr.t("cases.suggest.envSecret", { env: String(env?.name), name: row.value }) : `${env?.name} · ${row.value}`, kind: "env" });
   }
-  for (const name of BUILTIN_PLACEHOLDERS) found.set(name, { name, detail: "built-in", kind: "builtin" });
-  for (const name of DOWNLOAD_PLACEHOLDERS) found.set(name, { name, detail: "after a download step", kind: "builtin" });
+  for (const name of BUILTIN_PLACEHOLDERS) found.set(name, { name, detail: tr.t("cases.suggest.builtin"), kind: "builtin" });
+  for (const name of DOWNLOAD_PLACEHOLDERS) found.set(name, { name, detail: tr.t("cases.suggest.download"), kind: "builtin" });
   return [...found.values()];
 }
 
@@ -197,7 +198,8 @@ export function SuggestInput({
   onChange,
   ...rest
 }: { suggestions: Suggestion[]; value: string; onChange: (value: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
-  const { ref, inputProps, menu, check } = usePlaceholderSuggest<HTMLInputElement>([placeholderTrigger(suggestions)], onChange);
+  const i18n = useI18n();
+  const { ref, inputProps, menu, check } = usePlaceholderSuggest<HTMLInputElement>([placeholderTrigger(suggestions, i18n)], onChange);
   return (
     <span className="placeholder-host">
       <input

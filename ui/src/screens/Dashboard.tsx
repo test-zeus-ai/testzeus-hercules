@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { StartRunDialog } from "../components/StartRunDialog";
 import { StatusChip } from "../components/StatusChip";
 import { api } from "../lib/api";
+import { useI18n } from "../lib/i18n";
 import { chartMax, dayLabel, dayTitle, durationDelta, greeting, passRateDelta, relativeTime, runsDelta, type Delta } from "../lib/dashboard";
 import { formatCost, formatDuration, formatPercent, runMode, runSeconds } from "../lib/format";
 import { isCaseList, isCloudsReport, isDashboardReport, isModelsReport, isRunList } from "../lib/guards";
@@ -45,14 +46,12 @@ function SetupCard({ href, icon, label, value, detail }: { href: string; icon: I
   );
 }
 
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /** The home page: what needs the tester, the last week at a glance, what runs now, recent runs and the setup. */
 export function DashboardScreen() {
   const [, navigate] = useLocation();
   const client = useQueryClient();
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const [starting, setStarting] = useState(false);
   const health = useQuery({ queryKey: ["health"], queryFn: () => api<Health>("/api/health"), refetchInterval: 15000 });
   const recent = useQuery({
@@ -94,18 +93,18 @@ export function DashboardScreen() {
       <header className="page-head dash-head">
         <div>
           <h1 id="dash-title">
-            {greeting()}
+            {greeting(new Date(), i18n)}
             {user ? `, ${user}` : ""}
           </h1>
           <p className="page-sub">
-            {project ?? "This project"}
+            {project ?? t("dash.thisProject")}
             {health.data ? (
               <>
                 <span className="dash-dot"> · </span>
-                {plural(health.data.parallel_runs, "run")} at a time
+                {tn("dash.atATime", health.data.parallel_runs)}
                 {health.data.egress_policy ? (
                   <>
-                    <span className="dash-dot"> · </span>egress {health.data.egress_policy}
+                    <span className="dash-dot"> · </span>{t("dash.egress", { policy: health.data.egress_policy })}
                   </>
                 ) : null}
               </>
@@ -114,10 +113,10 @@ export function DashboardScreen() {
         </div>
         <div className="dash-actions">
           <Link href="/explore" className="button">
-            <Icon name="compass" size={14} /> Explore an app
+            <Icon name="compass" size={14} /> {t("dash.explore")}
           </Link>
           <button type="button" className="button button-primary" onClick={() => setStarting(true)}>
-            <Icon name="play" size={13} /> Start a run
+            <Icon name="play" size={13} /> {t("dash.start")}
           </button>
         </div>
       </header>
@@ -126,25 +125,25 @@ export function DashboardScreen() {
         <section className="panel dash-waiting" aria-labelledby="dash-waiting-title">
           <div className="dash-waiting-head">
             <h2 id="dash-waiting-title">
-              <span className="dash-count">{waiting.length}</span> Waiting for you
+              <span className="dash-count">{waiting.length}</span> {t("dash.waiting")}
             </h2>
-            <span className="small muted">These runs are paused until you answer</span>
+            <span className="small muted">{t("dash.waitingNote")}</span>
           </div>
           <ul className="dash-waiting-list">
             {waiting.map((run) => (
               <li key={run.run_id}>
-                <span className="dash-kind">{run.status === "needs_plan_approval" ? "plan" : "approval"}</span>
+                <span className="dash-kind">{run.status === "needs_plan_approval" ? t("dash.kind.plan") : t("dash.kind.approval")}</span>
                 <Link href={`/runs/${run.run_id}`} className="dash-waiting-title">
                   {run.title ?? run.case_id ?? run.run_id}
                 </Link>
                 <span className="dash-waiting-detail">
                   {run.status === "needs_plan_approval"
-                    ? "A draft plan is ready to review"
-                    : run.approval?.reason ?? run.approval?.action ?? (run.approval?.step ? `Step ${run.approval.step} asks before it acts` : "A step asks before it acts")}
+                    ? t("dash.planReady")
+                    : run.approval?.reason ?? run.approval?.action ?? (run.approval?.step ? t("dash.stepAsks", { step: run.approval.step }) : t("dash.asks"))}
                 </span>
-                <span className="small muted">{relativeTime(run.created_at)}</span>
+                <span className="small muted">{relativeTime(run.created_at, Date.now(), i18n)}</span>
                 <Link href={`/runs/${run.run_id}`} className="button button-small">
-                  Review
+                  {t("common.review")}
                 </Link>
               </li>
             ))}
@@ -154,46 +153,46 @@ export function DashboardScreen() {
 
       {fresh ? (
         <section className="panel dash-start" aria-labelledby="dash-start-title">
-          <h2 id="dash-start-title">Get started</h2>
+          <h2 id="dash-start-title">{t("dash.getStarted")}</h2>
           <ol className="dash-steps">
             <li>
               <Link href="/cases">
-                <Icon name="cases" size={16} /> Write a test case
+                <Icon name="cases" size={16} /> {t("dash.step.case")}
               </Link>
-              <span className="small muted">in Gherkin, or import one</span>
+              <span className="small muted">{t("dash.step.caseNote")}</span>
             </li>
             <li>
               <Link href="/environments">
-                <Icon name="envs" size={16} /> Add an environment
+                <Icon name="envs" size={16} /> {t("dash.step.env")}
               </Link>
-              <span className="small muted">the URL or app to test</span>
+              <span className="small muted">{t("dash.step.envNote")}</span>
             </li>
             <li>
               <button type="button" className="link-button" onClick={() => setStarting(true)}>
-                <Icon name="play" size={14} /> Start your first run
+                <Icon name="play" size={14} /> {t("dash.step.run")}
               </button>
-              <span className="small muted">and watch it live</span>
+              <span className="small muted">{t("dash.step.runNote")}</span>
             </li>
           </ol>
         </section>
       ) : (
         <>
-          <section className="dash-stats" aria-label={`Last ${data?.days ?? 7} days`}>
+          <section className="dash-stats" aria-label={t("dash.lastDays", { days: data?.days ?? 7 })}>
             {data ? (
               <>
-                <Stat label={`Runs · ${data.days} days`} value={String(data.current.runs)} delta={runsDelta(data.current, data.previous, data.days)} />
-                <Stat label="Pass rate" value={formatPercent(data.current.pass_rate)} delta={passRateDelta(data.current, data.previous)} />
-                <Stat label="Median duration" value={formatDuration(data.current.median_duration_s)} delta={durationDelta(data.current, data.previous)} />
+                <Stat label={t("dash.stat.runs", { days: data.days })} value={String(data.current.runs)} delta={runsDelta(data.current, data.previous, data.days, i18n)} />
+                <Stat label={t("dash.stat.passRate")} value={formatPercent(data.current.pass_rate)} delta={passRateDelta(data.current, data.previous, i18n)} />
+                <Stat label={t("dash.stat.duration")} value={formatDuration(data.current.median_duration_s)} delta={durationDelta(data.current, data.previous, i18n)} />
                 <Stat
-                  label="Model cost"
+                  label={t("dash.stat.cost")}
                   value={formatCost(data.current.cost_usd)}
-                  delta={{ text: data.current.costed_runs ? `${formatCost((data.current.cost_usd ?? 0) / data.current.costed_runs)} a run` : "no model costs yet", tone: "flat" }}
+                  delta={{ text: data.current.costed_runs ? t("dash.stat.perRun", { cost: formatCost((data.current.cost_usd ?? 0) / data.current.costed_runs) }) : t("dash.stat.noCost"), tone: "flat" }}
                 />
               </>
             ) : report.isError ? (
-              <p className="callout callout-fail">Could not read the numbers: {(report.error as Error).message}</p>
+              <p className="callout callout-fail">{t("dash.numbersError", { message: (report.error as Error).message })}</p>
             ) : (
-              <p className="muted">Loading…</p>
+              <p className="muted">{t("common.loading")}</p>
             )}
           </section>
 
@@ -201,27 +200,27 @@ export function DashboardScreen() {
             <section className="panel dash-chart" aria-labelledby="dash-chart-title">
               <div className="dash-section-head">
                 <h2 id="dash-chart-title">
-                  Runs per day <span className="muted">· last 14 days</span>
+                  {t("dash.chart")} <span className="muted">{t("dash.chartSpan")}</span>
                 </h2>
                 <ul className="dash-legend" aria-hidden="true">
                   <li>
-                    <span className="dash-swatch dash-pass" /> Passed
+                    <span className="dash-swatch dash-pass" /> {t("dash.legend.passed")}
                   </li>
                   <li>
-                    <span className="dash-swatch dash-fail" /> Failed
+                    <span className="dash-swatch dash-fail" /> {t("dash.legend.failed")}
                   </li>
                   <li>
-                    <span className="dash-swatch dash-other" /> Other
+                    <span className="dash-swatch dash-other" /> {t("dash.legend.other")}
                   </li>
                 </ul>
               </div>
               {data ? (
                 <>
-                  <ol className="dash-bars" aria-label="Runs per day, oldest first">
+                  <ol className="dash-bars" aria-label={t("dash.chartLabel")}>
                     {data.daily.map((day) => {
                       const max = chartMax(data.daily);
                       return (
-                        <li key={day.date} title={dayTitle(day)} aria-label={dayTitle(day)}>
+                        <li key={day.date} title={dayTitle(day, i18n)} aria-label={dayTitle(day, i18n)}>
                           <span className="dash-bar dash-other" style={{ height: `${(day.other / max) * 100}%` }} />
                           <span className="dash-bar dash-fail" style={{ height: `${(day.failed / max) * 100}%` }} />
                           <span className="dash-bar dash-pass" style={{ height: `${(day.passed / max) * 100}%` }} />
@@ -231,7 +230,7 @@ export function DashboardScreen() {
                   </ol>
                   <ol className="dash-days" aria-hidden="true">
                     {data.daily.map((day) => (
-                      <li key={day.date}>{dayLabel(day.date)}</li>
+                      <li key={day.date}>{dayLabel(day.date, i18n)}</li>
                     ))}
                   </ol>
                 </>
@@ -239,7 +238,7 @@ export function DashboardScreen() {
             </section>
 
             <section className="panel dash-now" aria-labelledby="dash-now-title">
-              <h2 id="dash-now-title">Running now</h2>
+              <h2 id="dash-now-title">{t("dash.now")}</h2>
               {running.length ? (
                 running.map((run) => (
                   <Link key={run.run_id} href={`/runs/${run.run_id}`} className="dash-live">
@@ -255,51 +254,51 @@ export function DashboardScreen() {
                     <span className="dash-progress" aria-hidden="true">
                       <span style={{ width: `${run.total_steps ? Math.min(100, ((run.current_step ?? run.steps_done) / run.total_steps) * 100) : 0}%` }} />
                     </span>
-                    <span className="small muted">{run.status === "paused" ? "Paused" : (run.current_action ?? "Starting…")}</span>
+                    <span className="small muted">{run.status === "paused" ? t("dash.paused") : (run.current_action ?? t("dash.starting"))}</span>
                   </Link>
                 ))
               ) : (
-                <p className="muted dash-idle">Nothing is running.</p>
+                <p className="muted dash-idle">{t("dash.idle")}</p>
               )}
               {queued.length ? (
                 <div className="dash-queue">
-                  <span className="dash-label">Queued · {queued.length}</span>
+                  <span className="dash-label">{t("dash.queued", { count: queued.length })}</span>
                   <ul>
                     {queued.slice(0, 4).map((run, index) => (
                       <li key={run.run_id}>
                         <Link href={`/runs/${run.run_id}`}>{run.title ?? run.case_id ?? run.run_id}</Link>
-                        <span className="small muted">{index === 0 ? "next" : `#${index + 1}`}</span>
+                        <span className="small muted">{index === 0 ? t("dash.next") : `#${index + 1}`}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               ) : null}
               <Link href="/runs?status=active" className="dash-more small">
-                All active runs →
+                {t("dash.allActive")}
               </Link>
             </section>
           </div>
 
           <section className="panel dash-recent" aria-labelledby="dash-recent-title">
             <div className="dash-section-head">
-              <h2 id="dash-recent-title">Recent runs</h2>
+              <h2 id="dash-recent-title">{t("dash.recent")}</h2>
               <Link href="/runs" className="small">
-                All runs →
+                {t("dash.allRuns")}
               </Link>
             </div>
             <div className="table-wrap">
               <table className="table">
                 <thead>
                   <tr>
-                    <th scope="col">Status</th>
-                    <th scope="col">Case</th>
-                    <th scope="col">Mode</th>
-                    <th scope="col">Environment</th>
+                    <th scope="col">{t("dash.col.status")}</th>
+                    <th scope="col">{t("dash.col.case")}</th>
+                    <th scope="col">{t("dash.col.mode")}</th>
+                    <th scope="col">{t("dash.col.environment")}</th>
                     <th scope="col" className="num">
-                      Duration
+                      {t("dash.col.duration")}
                     </th>
                     <th scope="col" className="num">
-                      Started
+                      {t("dash.col.started")}
                     </th>
                   </tr>
                 </thead>
@@ -321,7 +320,7 @@ export function DashboardScreen() {
                       </td>
                       <td className="mono small">{run.environment ?? run.settings?.environment ?? <span className="muted">–</span>}</td>
                       <td className="num">{formatDuration(runSeconds(run))}</td>
-                      <td className="num nowrap muted">{relativeTime(run.started_at ?? run.created_at)}</td>
+                      <td className="num nowrap muted">{relativeTime(run.started_at ?? run.created_at, Date.now(), i18n)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -331,22 +330,22 @@ export function DashboardScreen() {
         </>
       )}
 
-      <section className="dash-setups" aria-label="Your setup">
-        <SetupCard href="/cases" icon="cases" label="Cases" value={cases.data ? plural(caseList.length, "case") : "–"} detail={cases.data ? `${plural(drafts, "draft")} · ${plural(cases.data.folders?.length ?? 0, "folder")}` : ""} />
-        <SetupCard href="/environments" icon="envs" label="Environments" value={envs.data ? plural(envList.length, "environment") : "–"} detail={envs.data ? `${envList.length - native} web · ${native} native app` : ""} />
+      <section className="dash-setups" aria-label={t("dash.setup")}>
+        <SetupCard href="/cases" icon="cases" label={t("nav.cases")} value={cases.data ? tn("dash.cases", caseList.length) : "–"} detail={cases.data ? `${tn("dash.drafts", drafts)} · ${tn("dash.folders", cases.data.folders?.length ?? 0)}` : ""} />
+        <SetupCard href="/environments" icon="envs" label={t("nav.environments")} value={envs.data ? tn("dash.envs", envList.length) : "–"} detail={envs.data ? t("dash.envKinds", { web: envList.length - native, native }) : ""} />
         <SetupCard
           href="/models"
           icon="models"
-          label="Model"
+          label={t("dash.setup.model")}
           value={models.data ? (models.data.model === "auto" ? models.data.provider : models.data.model) : "–"}
-          detail={models.data ? `${models.data.model === "auto" ? "Model chosen automatically · " : ""}${hybrid?.available ? "hybrid mode ready" : models.data.modes.pure.available ? "pure mode only" : "not ready"}` : ""}
+          detail={models.data ? `${models.data.model === "auto" ? t("dash.modelAuto") : ""}${hybrid?.available ? t("dash.hybridReady") : models.data.modes.pure.available ? t("dash.pureOnly") : t("dash.notReady")}` : ""}
         />
         <SetupCard
           href="/integrations"
           icon="cloud"
-          label="Integrations"
-          value={clouds.data ? (connected.length ? plural(connected.length, "cloud") : "No cloud") : "–"}
-          detail={clouds.data ? (connected.length ? connected.map((cloud) => cloud.name).join(" · ") : "Connect one to run on real devices") : ""}
+          label={t("nav.integrations")}
+          value={clouds.data ? (connected.length ? tn("dash.clouds", connected.length) : t("dash.noCloud")) : "–"}
+          detail={clouds.data ? (connected.length ? connected.map((cloud) => cloud.name).join(" · ") : t("dash.connectCloud")) : ""}
         />
       </section>
 

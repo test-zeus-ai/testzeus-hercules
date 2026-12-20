@@ -16,9 +16,11 @@ import {
   type StatusFilter,
 } from "../lib/apiCalls";
 import { formatMs } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import { Icon } from "./Icon";
 
 const HEADERS_SHOWN = 6;
+// "All" is translated where the filters are drawn; status classes read the same in every language.
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "2", label: "2xx" },
@@ -29,9 +31,10 @@ const FILTERS: { id: StatusFilter; label: string }[] = [
 type DetailTab = "request" | "response" | "checks";
 
 function Masked() {
+  const { t } = useI18n();
   return (
-    <span className="api-masked" title="Masked by the run; the value is not kept">
-      masked
+    <span className="api-masked" title={t("qual.api.maskedTitle")}>
+      {t("qual.api.masked")}
     </span>
   );
 }
@@ -54,6 +57,7 @@ function Status({ call }: { call: HttpCall }) {
 }
 
 function CopyButton({ text, label, done }: { text: string; label: string; done: string }) {
+  const { t } = useI18n();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -72,15 +76,16 @@ function CopyButton({ text, label, done }: { text: string; label: string; done: 
     timer.current = window.setTimeout(() => setState("idle"), 2000);
   };
   return (
-    <button type="button" className="button button-small" onClick={() => void copy()} title={state === "failed" ? "The clipboard is unavailable here" : undefined}>
-      <Icon name={state === "copied" ? "check" : "copy"} size={13} /> {state === "copied" ? done : state === "failed" ? "Copy blocked" : label}
+    <button type="button" className="button button-small" onClick={() => void copy()} title={state === "failed" ? t("qual.api.clipboardOff") : undefined}>
+      <Icon name={state === "copied" ? "check" : "copy"} size={13} /> {state === "copied" ? done : state === "failed" ? t("qual.api.copyBlocked") : label}
     </button>
   );
 }
 
 function Headers({ pairs }: { pairs: [string, string][] }) {
+  const { t, tn } = useI18n();
   const [all, setAll] = useState(false);
-  if (!pairs.length) return <p className="muted small">No headers.</p>;
+  if (!pairs.length) return <p className="muted small">{t("qual.api.noHeaders")}</p>;
   const shown = all ? pairs : pairs.slice(0, HEADERS_SHOWN);
   return (
     <>
@@ -98,7 +103,7 @@ function Headers({ pairs }: { pairs: [string, string][] }) {
       </table>
       {pairs.length > HEADERS_SHOWN ? (
         <button type="button" className="link-button small" onClick={() => setAll((value) => !value)}>
-          {all ? "Show fewer headers" : `Show ${pairs.length - HEADERS_SHOWN} more header${pairs.length - HEADERS_SHOWN === 1 ? "" : "s"}`}
+          {all ? t("qual.api.fewerHeaders") : tn("qual.api.moreHeaders", pairs.length - HEADERS_SHOWN)}
         </button>
       ) : null}
     </>
@@ -106,8 +111,9 @@ function Headers({ pairs }: { pairs: [string, string][] }) {
 }
 
 function Body({ body, runId, evidence }: { body: string | null; runId: string; evidence: string }) {
+  const { t, intl } = useI18n();
   const view = bodyView(body);
-  if (!view) return <p className="muted small">No body.</p>;
+  if (!view) return <p className="muted small">{t("qual.api.noBody")}</p>;
   return (
     <>
       <pre className="api-body">
@@ -129,9 +135,9 @@ function Body({ body, runId, evidence }: { body: string | null; runId: string; e
       </pre>
       {view.truncated !== null ? (
         <p className="muted small">
-          {view.truncated.toLocaleString()} more characters were not kept.{" "}
+          {t("qual.api.truncated", { count: view.truncated.toLocaleString(intl) })}{" "}
           <a href={evidenceUrl(runId, evidence)} target="_blank" rel="noopener">
-            Open http.json
+            {t("qual.api.openHttp")}
           </a>
         </p>
       ) : null}
@@ -152,21 +158,24 @@ function Section({ title, meta, children }: { title: string; meta?: string; chil
 }
 
 function StepLink({ step, onStep }: { step: number; onStep: (step: number) => void }) {
+  const { t } = useI18n();
   return (
     <button type="button" className="link-button api-step-link" onClick={() => onStep(step)}>
-      Step {step}
+      {t("qual.api.step", { step })}
     </button>
   );
 }
 
 function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; onStep: (step: number) => void }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const [tab, setTab] = useState<DetailTab>(call.response ? "response" : "request");
   const failedChecks = call.checks.filter((check) => check.verdict === "failed").length;
   const results = call.checks.length + call.saves.length;
   const tabs: { id: DetailTab; label: string; count?: number }[] = [
-    { id: "request", label: "Request" },
-    { id: "response", label: "Response" },
-    { id: "checks", label: "Checks", count: results },
+    { id: "request", label: t("qual.api.request") },
+    { id: "response", label: t("qual.api.response") },
+    { id: "checks", label: t("qual.api.checks"), count: results },
   ];
   const contentType = (pairs: [string, string][]) => pairs.find(([name]) => name.toLowerCase() === "content-type")?.[1].split(";")[0];
   return (
@@ -179,22 +188,22 @@ function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; on
           </span>
         </div>
         <div className="api-detail-meta">
-          <span className={`api-status api-status-${statusClass(call)}`}>{statusText(call)}</span>
+          <span className={`api-status api-status-${statusClass(call)}`}>{statusText(call, i18n)}</span>
           <span>{formatMs(call.duration_ms)}</span>
           {call.response ? <span>{formatBytes(call.response.bytes)}</span> : null}
           <StepLink step={call.step} onStep={onStep} />
           {failedChecks ? (
             <span className="api-verdict api-verdict-failed">
-              {failedChecks} check{failedChecks === 1 ? "" : "s"} failed
+              {tn("qual.api.checksFailed", failedChecks)}
             </span>
           ) : null}
           <span className="api-actions">
-            <CopyButton text={curlCommand(call)} label="Copy as cURL" done="Copied" />
-            <CopyButton text={exchangeText(call)} label="Copy all" done="Copied" />
+            <CopyButton text={curlCommand(call)} label={t("qual.api.copyCurl")} done={t("qual.api.copied")} />
+            <CopyButton text={exchangeText(call)} label={t("qual.api.copyAll")} done={t("qual.api.copied")} />
           </span>
         </div>
       </div>
-      <div className="api-tabs" role="tablist" aria-label="Call details">
+      <div className="api-tabs" role="tablist" aria-label={t("qual.api.details")}>
         {tabs.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={`api-tab${tab === item.id ? " api-tab-on" : ""}`} onClick={() => setTab(item.id)}>
             {item.label}
@@ -205,25 +214,25 @@ function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; on
       <div className="api-tab-body" role="tabpanel">
         {tab === "request" ? (
           <>
-            <Section title="Headers" meta={String(call.request.headers.length)}>
+            <Section title={t("qual.api.headers")} meta={String(call.request.headers.length)}>
               <Headers pairs={call.request.headers} />
             </Section>
-            <Section title="Body" meta={contentType(call.request.headers)}>
+            <Section title={t("qual.api.body")} meta={contentType(call.request.headers)}>
               <Body body={call.request.body} runId={runId} evidence={call.evidence} />
             </Section>
           </>
         ) : tab === "response" ? (
           call.response ? (
             <>
-              <Section title="Headers" meta={String(call.response.headers.length)}>
+              <Section title={t("qual.api.headers")} meta={String(call.response.headers.length)}>
                 <Headers pairs={call.response.headers} />
               </Section>
-              <Section title="Body" meta={[contentType(call.response.headers), call.response.bytes !== null ? formatBytes(call.response.bytes) : null].filter(Boolean).join(" · ")}>
+              <Section title={t("qual.api.body")} meta={[contentType(call.response.headers), call.response.bytes !== null ? formatBytes(call.response.bytes) : null].filter(Boolean).join(" · ")}>
                 <Body body={call.response.body} runId={runId} evidence={call.evidence} />
               </Section>
             </>
           ) : (
-            <p className="callout callout-fail">No response came back: {call.error ?? "the request failed"}.</p>
+            <p className="callout callout-fail">{t("qual.api.noResponse", { error: call.error ?? t("qual.api.requestFailed") })}</p>
           )
         ) : results ? (
           <ul className="api-checks">
@@ -233,7 +242,7 @@ function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; on
                 <div className="api-check-text">
                   <p>{check.text || check.check}</p>
                   <p className="mono muted">
-                    {check.check}: expected <WithMasks text={check.expected} />, got <WithMasks text={check.actual} />
+                    {check.check}: {t("qual.api.expected")} <WithMasks text={check.expected} />, {t("qual.api.got")} <WithMasks text={check.actual} />
                   </p>
                 </div>
                 <StepLink step={check.step} onStep={onStep} />
@@ -241,7 +250,7 @@ function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; on
             ))}
             {call.saves.map((save, index) => (
               <li key={`s-${index}`} className="api-check">
-                <span className="api-verdict api-verdict-saved">saved</span>
+                <span className="api-verdict api-verdict-saved">{t("qual.api.saved")}</span>
                 <div className="api-check-text">
                   <p>
                     <span className="mono">{`{{${save.name}}}`}</span> = <WithMasks text={save.value} />
@@ -252,7 +261,7 @@ function CallDetail({ call, runId, onStep }: { call: HttpCall; runId: string; on
             ))}
           </ul>
         ) : (
-          <p className="muted small">No check or save used this response.</p>
+          <p className="muted small">{t("qual.api.noChecks")}</p>
         )}
       </div>
     </div>
@@ -275,6 +284,7 @@ export function ApiCalls({
   onSelect: (step: number) => void;
   onStep: (step: number) => void;
 }) {
+  const { t, tn } = useI18n();
   const [text, setText] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const list = useRef<HTMLUListElement>(null);
@@ -298,19 +308,19 @@ export function ApiCalls({
       <div className="api-list">
         <div className="api-toolbar">
           <label className="visually-hidden" htmlFor="api-filter">
-            Filter API calls
+            {t("qual.api.filterLabel")}
           </label>
-          <input id="api-filter" className="api-filter" type="search" placeholder="Filter by URL, method or status" value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" />
-          <div className="segmented segmented-small" role="group" aria-label="Status">
+          <input id="api-filter" className="api-filter" type="search" placeholder={t("qual.api.filterPlaceholder")} value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" />
+          <div className="segmented segmented-small" role="group" aria-label={t("qual.api.status")}>
             {FILTERS.map((item) => (
               <button key={item.id} type="button" className={`segment${status === item.id ? " segment-on" : ""}`} aria-pressed={status === item.id} onClick={() => setStatus(item.id)}>
-                {item.label}
+                {item.id === "all" ? t("qual.api.all") : item.label}
               </button>
             ))}
           </div>
         </div>
         {visible.length ? (
-          <ul className="api-rows" role="listbox" aria-label="API calls" ref={list} onKeyDown={onKey}>
+          <ul className="api-rows" role="listbox" aria-label={t("qual.api.list")} ref={list} onKeyDown={onKey}>
             {visible.map((call) => {
               const { host, path } = splitUrl(call.url);
               const on = call.step === current?.step;
@@ -330,7 +340,7 @@ export function ApiCalls({
                       <WithMasks text={path} />
                     </span>
                     <span className="muted">
-                      {host} · Step {call.step}
+                      {host} · {t("qual.api.step", { step: call.step })}
                     </span>
                   </span>
                   <Status call={call} />
@@ -349,21 +359,23 @@ export function ApiCalls({
           </ul>
         ) : (
           <p className="muted small api-empty">
-            No call matches the filter; {calls.length} call{calls.length === 1 ? " is" : "s are"} hidden.
+            {tn("qual.api.noMatch", calls.length)}
           </p>
         )}
         <p className="muted small api-foot">
-          {visible.length} of {calls.length} call{calls.length === 1 ? "" : "s"} · {formatMs(total)} in total
-          {more ? " · more calls than the list keeps; the rest are in each step's http.json" : ""}
+          {tn("qual.api.foot", calls.length, { shown: visible.length, total: formatMs(total) })}
+          {more ? t("qual.api.footMore") : ""}
         </p>
       </div>
-      {current ? <CallDetail key={current.step} call={current} runId={runId} onStep={onStep} /> : <p className="muted api-empty">Select a call.</p>}
+      {current ? <CallDetail key={current.step} call={current} runId={runId} onStep={onStep} /> : <p className="muted api-empty">{t("qual.api.select")}</p>}
     </div>
   );
 }
 
 /** The call a step sent or checked, in brief, on the Steps tab. */
 export function ApiCallCard({ call, step, onOpen }: { call: HttpCall; step: number; onOpen: () => void }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const checks = call.checks.filter((check) => check.step === step);
   const saves = call.saves.filter((save) => save.step === step);
   const failed = checks.filter((check) => check.verdict === "failed").length;
@@ -374,20 +386,20 @@ export function ApiCallCard({ call, step, onOpen }: { call: HttpCall; step: numb
         <span className="mono api-card-url">
           <WithMasks text={call.url} />
         </span>
-        <span className={`api-status api-status-${statusClass(call)}`}>{statusText(call)}</span>
+        <span className={`api-status api-status-${statusClass(call)}`}>{statusText(call, i18n)}</span>
       </div>
       <div className="api-card-row muted small">
-        <span>{call.step === step ? "Sent by this step" : `Uses the response of step ${call.step}`}</span>
+        <span>{call.step === step ? t("qual.api.sentByStep") : t("qual.api.usesResponse", { step: call.step })}</span>
         <span>{formatMs(call.duration_ms)}</span>
         {call.response ? <span>{formatBytes(call.response.bytes)}</span> : null}
-        {checks.length ? <span>{failed ? `${failed} of ${checks.length} checks failed` : `${checks.length} check${checks.length === 1 ? "" : "s"} passed`}</span> : null}
+        {checks.length ? <span>{failed ? t("qual.api.someFailed", { failed, count: checks.length }) : tn("qual.api.passed", checks.length)}</span> : null}
         {saves.map((save) => (
           <span key={save.name}>
-            saved <span className="mono">{`{{${save.name}}}`}</span>
+            {t("qual.api.saved")} <span className="mono">{`{{${save.name}}}`}</span>
           </span>
         ))}
         <button type="button" className="link-button api-card-open" onClick={onOpen}>
-          Open in API calls <Icon name="chevron" size={11} />
+          {t("qual.api.open")} <Icon name="chevron" size={11} />
         </button>
       </div>
     </div>

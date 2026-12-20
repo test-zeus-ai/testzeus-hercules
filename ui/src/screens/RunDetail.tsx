@@ -20,7 +20,8 @@ import { httpCallCount, type HttpCalls } from "../lib/apiCalls";
 import { api, evidenceName, evidenceUrl, post, remove } from "../lib/api";
 import { agentName, decisionUsage, deleteRunPrompt, engineLabels, formatCost, formatDuration, formatMs, formatTime, runSeconds, shortPath } from "../lib/format";
 import type { DebugAction } from "../lib/control";
-import { mergeResult, orderedSteps, stepLabel, type ApprovalRequest, type PlannedStep, type TimelineStep } from "../lib/timeline";
+import { useI18n, rich } from "../lib/i18n";
+import { mergeResult, noteText, noticeText, orderedSteps, stepLabel, type ApprovalRequest, type PlannedStep, type TimelineStep } from "../lib/timeline";
 import { FINAL_STATUSES, type ApprovalView, type CaseEntry, type CloudRun, type DecisionView, type RerunScope, type RunView, type TestCase } from "../lib/types";
 import { useRunTimeline } from "../lib/useRunTimeline";
 import { pathUrl } from "../lib/caseTree";
@@ -54,6 +55,8 @@ export function ordinal(value: number): string {
 }
 
 function StepTimeline({ steps, selected, current, onSelect }: { steps: TimelineStep[]; selected: number | null; current: number | null; onSelect: (index: number) => void }) {
+  const i18n = useI18n();
+  const { t, tn, locale } = i18n;
   const onKey = (event: KeyboardEvent<HTMLOListElement>) => {
     if (selected === null || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
@@ -62,7 +65,7 @@ function StepTimeline({ steps, selected, current, onSelect }: { steps: TimelineS
     (event.currentTarget.querySelector(`[data-step="${next}"]`) as HTMLElement | null)?.focus();
   };
   return (
-    <ol className="timeline" aria-label="Steps" onKeyDown={onKey}>
+    <ol className="timeline" aria-label={t("run.tl.label")} onKeyDown={onKey}>
       {steps.map((step) => (
         <li key={step.index} className={`tl-item tl-${step.status}${step.index === current ? " tl-current" : ""}${step.index === selected ? " tl-selected" : ""}`}>
           <button type="button" className="tl-button" data-step={step.index} aria-pressed={step.index === selected} aria-current={step.index === current ? "step" : undefined} onClick={() => onSelect(step.index)}>
@@ -74,15 +77,15 @@ function StepTimeline({ steps, selected, current, onSelect }: { steps: TimelineS
               <span className="tl-meta">
                 <StatusChip status={step.status} />
                 {step.durationMs !== null ? <span>{formatMs(step.durationMs)}</span> : null}
-                {step.decisions > 0 ? <span>{step.decisions} decision{step.decisions === 1 ? "" : "s"}</span> : null}
-                {step.attempts > 0 ? <span>{step.attempts} retr{step.attempts === 1 ? "y" : "ies"}</span> : null}
-                {step.sequence !== null ? <span title="A field this step depends on was set first">ran {ordinal(step.sequence)}</span> : null}
+                {step.decisions > 0 ? <span>{tn("run.tl.decisions", step.decisions)}</span> : null}
+                {step.attempts > 0 ? <span>{tn("run.tl.retries", step.attempts)}</span> : null}
+                {step.sequence !== null ? <span title={t("run.tl.ranTitle")}>{t("run.tl.ran", { nth: locale === "en" ? ordinal(step.sequence) : String(step.sequence) })}</span> : null}
               </span>
               {step.notes.length ? (
                 <span className="tl-notes">
                   {step.notes.map((note) => (
                     <span key={note} className="muted">
-                      {note}
+                      {noteText(note, i18n)}
                     </span>
                   ))}
                 </span>
@@ -96,6 +99,7 @@ function StepTimeline({ steps, selected, current, onSelect }: { steps: TimelineS
 }
 
 function Screenshot({ runId, step, live, liveSeq }: { runId: string; step: TimelineStep | null; live: boolean; liveSeq: number | null }) {
+  const { t } = useI18n();
   const [kind, setKind] = useState<ShotKind>("som");
   const shots = step?.screenshots ?? [];
   const som = shots.find((ref) => ref.endsWith("som.jpg"));
@@ -107,24 +111,24 @@ function Screenshot({ runId, step, live, liveSeq }: { runId: string; step: Timel
       <figcaption className="shot-head">
         <span>
           {live ? <span className="live-dot" aria-hidden="true" /> : null}
-          {live ? "Latest screenshot" : "Screenshot"}
-          {step ? <span className="muted"> · step {step.index}</span> : null}
+          {live ? t("run.shot.latest") : t("run.shot.title")}
+          {step ? <span className="muted">{t("run.shot.ofStep", { step: step.index })}</span> : null}
         </span>
-        <span className="segmented segmented-small" role="group" aria-label="Screenshot kind">
+        <span className="segmented segmented-small" role="group" aria-label={t("run.shot.kind")}>
           <button type="button" className={`segment${kind === "som" ? " segment-on" : ""}`} aria-pressed={kind === "som"} onClick={() => setKind("som")} disabled={!som}>
-            Marked
+            {t("run.shot.marked")}
           </button>
           <button type="button" className={`segment${kind === "plain" ? " segment-on" : ""}`} aria-pressed={kind === "plain"} onClick={() => setKind("plain")} disabled={!plain}>
-            Plain
+            {t("run.shot.plain")}
           </button>
         </span>
       </figcaption>
       {url ? (
-        <a href={url} target="_blank" rel="noopener" className="shot-frame" title="Open full size">
-          <img src={url} alt={`${kind === "som" ? "Screenshot with numbered element marks" : "Screenshot"} of step ${step?.index ?? ""}`} />
+        <a href={url} target="_blank" rel="noopener" className="shot-frame" title={t("run.shot.open")}>
+          <img src={url} alt={t(kind === "som" ? "run.shot.altMarked" : "run.shot.alt", { step: step?.index ?? "" })} />
         </a>
       ) : (
-        <div className="shot-empty">{step?.status === "pending" ? "This step has not run yet." : step?.status === "skipped" ? "This step did not run." : "No screenshot for this step."}</div>
+        <div className="shot-empty">{step?.status === "pending" ? t("run.shot.pending") : step?.status === "skipped" ? t("run.shot.skipped") : t("run.shot.none")}</div>
       )}
     </figure>
   );
@@ -155,17 +159,18 @@ function EvidenceLinks({ run }: { run: RunView }) {
 
 /** The run's browser recording (Playwright's video of the whole session), with a download link. */
 function RecordingPanel({ runId, videoRef }: { runId: string; videoRef: string }) {
+  const { t } = useI18n();
   const url = evidenceUrl(runId, videoRef);
   return (
     <section className="panel panel-recording" aria-labelledby="recording-title">
-      <h2 id="recording-title">Recording</h2>
+      <h2 id="recording-title">{t("run.recording")}</h2>
       <video className="recording" src={url} controls preload="metadata" playsInline>
-        Your browser cannot play this recording; <a href={url}>download it</a> instead.
+        {rich(t("run.recordingFallback"), { link: <a href={url}>{t("run.recordingDownloadIt")}</a> })}
       </video>
       <p className="recording-meta muted small">
-        The whole browser session, as recorded by the run.{" "}
+        {t("run.recordingNote")}{" "}
         <a href={url} download={evidenceName(videoRef)}>
-          Download ({evidenceName(videoRef).split(".").pop()?.toUpperCase()})
+          {t("run.recordingDownload", { ext: evidenceName(videoRef).split(".").pop()?.toUpperCase() ?? "" })}
         </a>
       </p>
     </section>
@@ -173,6 +178,8 @@ function RecordingPanel({ runId, videoRef }: { runId: string; videoRef: string }
 }
 
 export function RunDetailScreen({ runId }: { runId: string }) {
+  const i18n = useI18n();
+  const { t, intl } = i18n;
   const client = useQueryClient();
   const [, navigate] = useLocation();
   const [pinned, setPinned] = useState<number | null>(null);
@@ -286,15 +293,15 @@ export function RunDetailScreen({ runId }: { runId: string }) {
     return (
       <section className="page">
         <p className="crumbs">
-          <Link href="/runs">Runs</Link>
+          <Link href="/runs">{t("nav.runs")}</Link>
         </p>
-        <p className="callout callout-fail">Could not load run {runId}: {(run.error as Error).message}</p>
+        <p className="callout callout-fail">{t("run.loadError", { id: runId, message: (run.error as Error).message })}</p>
       </section>
     );
   }
   const view = run.data;
   const result = view?.result;
-  const decider = result ? decisionUsage(result) : null;
+  const decider = result ? decisionUsage(result, i18n) : null;
   // Only a recording inside the run's directory is served.
   const video = result?.evidence.video;
   const videoRef = video && (video.startsWith(`hercules://runs/${runId}/`) || !/^(\/|[a-z]+:)/i.test(video)) ? video : null;
@@ -317,12 +324,12 @@ export function RunDetailScreen({ runId }: { runId: string }) {
   // The call card stands in for the step's http.json link.
   const stepEvidence = selected ? selected.evidence.filter((ref) => !(stepCall && ref.endsWith("/http.json"))) : [];
   const approvalStep = approval?.step ? steps.find((step) => step.index === approval.step) : undefined;
-  const engines = view ? engineLabels(view) : null;
+  const engines = view ? engineLabels(view, i18n) : null;
 
   return (
     <section className="page page-run" aria-labelledby="run-title">
       <p className="crumbs">
-        <Link href="/runs">Runs</Link> <Icon name="chevron" size={12} /> <span className="mono">{runId}</span>
+        <Link href="/runs">{t("nav.runs")}</Link> <Icon name="chevron" size={12} /> <span className="mono">{runId}</span>
       </p>
       <header className="run-head">
         <div className="run-head-main">
@@ -330,73 +337,73 @@ export function RunDetailScreen({ runId }: { runId: string }) {
           <div className="run-chips">
             {status ? <StatusChip status={status} /> : null}
             {engines ? (
-              <span className={`tag tag-labelled tag-${engines.mode}`} title={engines.requested ? `Asked for ${engines.requested}; the run chose ${engines.mode}` : undefined}>
-                <span className="tag-key">Mode</span> {engines.mode}
-                {engines.requested ? <span className="muted"> (from {engines.requested})</span> : null}
+              <span className={`tag tag-labelled tag-${engines.mode}`} title={engines.requested ? t("run.modeAsked", { requested: engines.requested, mode: engines.mode }) : undefined}>
+                <span className="tag-key">{t("run.mode")}</span> {engines.mode}
+                {engines.requested ? <span className="muted">{t("run.modeFrom", { requested: engines.requested })}</span> : null}
               </span>
             ) : null}
             {engines ? (
               <span className={`tag tag-labelled${engines.deciderKnown ? "" : " tag-pending"}`}>
-                <span className="tag-key">Decider</span> {engines.decider}
+                <span className="tag-key">{t("run.decider")}</span> {engines.decider}
               </span>
             ) : null}
-            <span className="tag">egress {result?.engines.egress ?? view?.egress ?? "default"}</span>
+            <span className="tag">{t("run.egress", { policy: result?.engines.egress ?? view?.egress ?? t("run.egressDefault") })}</span>
             {result?.engines.llm ? <span className="tag mono">{result.engines.llm}</span> : null}
           </div>
         </div>
         <div className="run-actions">
           {savedCase ? (
-            <Link href={`/cases/${pathUrl(savedCase.name)}`} className="button" title={`Edit ${savedCase.name}`}>
-              <Icon name="cases" size={13} /> Edit case
+            <Link href={`/cases/${pathUrl(savedCase.name)}`} className="button" title={t("run.editCaseTitle", { name: savedCase.name })}>
+              <Icon name="cases" size={13} /> {t("run.editCase")}
             </Link>
           ) : null}
           {isDraft ? (
             <>
               <button type="button" className="button button-primary" onClick={() => act.mutate({ path: "approve" })} disabled={act.isPending}>
-                <Icon name="check" size={14} /> Approve and run
+                <Icon name="check" size={14} /> {t("run.approveRun")}
               </button>
               <button type="button" className="button button-ghost" onClick={() => act.mutate({ path: "approve", body: { decision: "reject" } })} disabled={act.isPending}>
-                Reject
+                {t("run.reject")}
               </button>
             </>
           ) : null}
           {view?.resumable ? (
-            <button type="button" className="button button-primary" onClick={() => act.mutate({ path: "resume" })} disabled={act.isPending} title="Continue from the last completed step">
-              <Icon name="play" size={13} /> Resume run
+            <button type="button" className="button button-primary" onClick={() => act.mutate({ path: "resume" })} disabled={act.isPending} title={t("run.resumeTitle")}>
+              <Icon name="play" size={13} /> {t("run.resume")}
             </button>
           ) : null}
           {view && !finished ? (
             <button type="button" className="button button-danger" onClick={() => act.mutate({ path: "cancel" })} disabled={act.isPending}>
-              <Icon name="stop" size={13} /> Cancel run
+              <Icon name="stop" size={13} /> {t("run.cancel")}
             </button>
           ) : null}
           {finished && view?.status === "passed" && result?.automation ? (
-            <button type="button" className="button" onClick={() => setExporting(true)} title="Turn this run into a Playwright or pytest test">
-              <Icon name="copy" size={13} /> Export as code
+            <button type="button" className="button" onClick={() => setExporting(true)} title={t("run.exportTitle")}>
+              <Icon name="copy" size={13} /> {t("run.export")}
             </button>
           ) : null}
           {canRunOnCloud ? (
-            <button type="button" className="button" onClick={() => setCloudDialog(true)} title="Run the exported test on BrowserStack, Sauce Labs or TestMu AI">
-              <Icon name="cloud" size={14} /> Run on a cloud
+            <button type="button" className="button" onClick={() => setCloudDialog(true)} title={t("run.cloudTitle")}>
+              <Icon name="cloud" size={14} /> {t("run.cloud")}
             </button>
           ) : null}
           {finished ? (
             <>
-              <button type="button" className="button" onClick={() => setRerunScope("whole")} disabled={act.isPending} title="Run the case again; change its options first">
-                <Icon name="rerun" size={14} /> Re-run
+              <button type="button" className="button" onClick={() => setRerunScope("whole")} disabled={act.isPending} title={t("runs.rerunTitle")}>
+                <Icon name="rerun" size={14} /> {t("runs.rerun")}
               </button>
-              <button type="button" className="button button-ghost" onClick={() => setRerunScope("failed_only")} disabled={act.isPending || view?.status === "passed"} title="Re-run only if this run did not pass">
-                Re-run if failed
+              <button type="button" className="button button-ghost" onClick={() => setRerunScope("failed_only")} disabled={act.isPending || view?.status === "passed"} title={t("run.rerunFailedTitle")}>
+                {t("run.rerunFailed")}
               </button>
               <button
                 type="button"
                 className="button button-danger"
                 onClick={() => {
-                  if (window.confirm(deleteRunPrompt(runId))) drop.mutate();
+                  if (window.confirm(deleteRunPrompt(runId, i18n))) drop.mutate();
                 }}
                 disabled={drop.isPending}
               >
-                Delete run
+                {t("run.delete")}
               </button>
             </>
           ) : null}
@@ -406,48 +413,46 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       {view ? (
         <dl className="run-facts">
           <div>
-            <dt>Started</dt>
-            <dd>{formatTime(view.started_at ?? view.created_at)}</dd>
+            <dt>{t("run.fact.started")}</dt>
+            <dd>{formatTime(view.started_at ?? view.created_at, intl)}</dd>
           </div>
           <div>
-            <dt>Duration</dt>
+            <dt>{t("dash.col.duration")}</dt>
             <dd>{formatDuration(runSeconds(view))}</dd>
           </div>
           <div>
-            <dt>Steps</dt>
-            <dd>
-              {steps.filter((step) => step.status === "passed").length}/{timeline.totalSteps ?? view.total_steps ?? "?"} passed
-            </dd>
+            <dt>{t("run.fact.steps")}</dt>
+            <dd>{t("run.fact.stepsPassed", { passed: steps.filter((step) => step.status === "passed").length, total: timeline.totalSteps ?? view.total_steps ?? "?" })}</dd>
           </div>
           <div>
-            <dt>Assertions</dt>
-            <dd>{result ? `${result.assertions.passed}/${result.assertions.total} passed` : "–"}</dd>
+            <dt>{t("run.fact.assertions")}</dt>
+            <dd>{result ? t("run.fact.stepsPassed", { passed: result.assertions.passed, total: result.assertions.total }) : "–"}</dd>
           </div>
           <div>
-            <dt>Cost</dt>
+            <dt>{t("runs.col.cost")}</dt>
             <dd>{formatCost(result?.cost.usd)}</dd>
           </div>
           <div>
-            <dt>Local model tokens</dt>
-            <dd>{result ? `${result.cost.tokens_in.toLocaleString()} in / ${result.cost.tokens_out.toLocaleString()} out` : "–"}</dd>
+            <dt>{t("run.fact.tokens")}</dt>
+            <dd>{result ? t("run.fact.tokensValue", { in: result.cost.tokens_in.toLocaleString(intl), out: result.cost.tokens_out.toLocaleString(intl) }) : "–"}</dd>
           </div>
           {decider ? (
             <div>
               <dt>{decider.engine}</dt>
-              <dd title={decider.tokens === null ? undefined : `${decider.calls}; estimated prompt tokens (${decider.engine} reports its cost, not token counts)`}>
+              <dd title={decider.tokens === null ? undefined : t("run.fact.deciderTitle", { calls: decider.calls, engine: decider.engine })}>
                 {decider.text}
               </dd>
             </div>
           ) : null}
           {view.started_by === "agent" ? (
             <div>
-              <dt>Started by</dt>
-              <dd>{agentName(view.agent)}</dd>
+              <dt>{t("run.fact.startedBy")}</dt>
+              <dd>{agentName(view.agent, i18n)}</dd>
             </div>
           ) : null}
           {view.parent_run_id ? (
             <div>
-              <dt>Re-run of</dt>
+              <dt>{t("run.fact.rerunOf")}</dt>
               <dd>
                 <Link href={`/runs/${view.parent_run_id}`} className="mono">
                   {view.parent_run_id}
@@ -457,7 +462,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
           ) : null}
         </dl>
       ) : (
-        <p className="muted">Loading run…</p>
+        <p className="muted">{t("run.loading")}</p>
       )}
 
       {exporting ? <ExportDialog runId={runId} native={native} onClose={() => setExporting(false)} /> : null}
@@ -483,7 +488,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       {timeline.errors.length > 0 && !view?.reason ? <p className="callout callout-fail">{timeline.errors.at(-1)}</p> : null}
       {result?.failure ? (
         <p className="callout callout-note">
-          Classified as <strong>{result.failure.category.replace("_", " ")}</strong> ({Math.round(result.failure.confidence * 100)}%){result.failure.signals.length ? `: ${result.failure.signals.join(", ")}` : ""}
+          {t("run.classified")} <strong>{result.failure.category.replace("_", " ")}</strong> ({Math.round(result.failure.confidence * 100)}%){result.failure.signals.length ? `: ${result.failure.signals.join(", ")}` : ""}
         </p>
       ) : null}
       {result?.hints.length ? (
@@ -512,8 +517,8 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       {open && status ? (
         <section className="panel panel-live" aria-labelledby="live-title">
           <div className="panel-head">
-            <h2 id="live-title">Live run</h2>
-            {timeline.control.notice ? <span className="muted small">{timeline.control.notice}</span> : null}
+            <h2 id="live-title">{t("run.live")}</h2>
+            {timeline.control.notice ? <span className="muted small">{noticeText(timeline.control.notice, i18n)}</span> : null}
           </div>
           <DebugToolbar status={status} pausedAt={pausedAt} busy={debug.isPending} onAction={onDebug} />
           {streamError ? (
@@ -534,7 +539,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
 
       {isDraft && view?.draft_steps ? (
         <div className="draft">
-          <h2>Drafted steps</h2>
+          <h2>{t("run.drafted")}</h2>
           <ol>
             {view.draft_steps.map((step, offset) => (
               <li key={offset}>{step}</li>
@@ -545,24 +550,24 @@ export function RunDetailScreen({ runId }: { runId: string }) {
 
       {finished ? <CloudRunsPanel runId={runId} highlight={newCloudRun} onRunOnCloud={canRunOnCloud ? () => setCloudDialog(true) : undefined} /> : null}
 
-      <div className="segmented run-tabs" role="tablist" aria-label="Run views">
+      <div className="segmented run-tabs" role="tablist" aria-label={t("run.views")}>
         <button type="button" role="tab" id="tab-run" aria-selected={tab === "run"} aria-controls="panel-run" className={`segment${tab === "run" ? " segment-on" : ""}`} onClick={() => setTab("run")}>
-          Steps
+          {t("run.tab.steps")}
         </button>
         <button type="button" role="tab" id="tab-plan" aria-selected={tab === "plan"} aria-controls="panel-plan" className={`segment${tab === "plan" ? " segment-on" : ""}`} onClick={() => setTab("plan")}>
-          Plan
+          {t("run.tab.plan")}
           {result?.plan ? (
             <span className="muted small">
               {" "}
-              {result.plan.passed}/{result.plan.criteria} criteria
-              {result.plan.amendments ? ` · ${result.plan.amendments} amended` : ""}
-              {result.plan.lint_errors + result.plan.lint_warnings ? ` · ${result.plan.lint_errors + result.plan.lint_warnings} lint` : ""}
+              {t("run.tab.criteria", { passed: result.plan.passed, total: result.plan.criteria })}
+              {result.plan.amendments ? t("run.tab.amended", { count: result.plan.amendments }) : ""}
+              {result.plan.lint_errors + result.plan.lint_warnings ? t("run.tab.lint", { count: result.plan.lint_errors + result.plan.lint_warnings }) : ""}
             </span>
           ) : null}
         </button>
         {httpCount > 0 ? (
           <button type="button" role="tab" id="tab-api" aria-selected={tab === "api"} aria-controls="panel-api" className={`segment${tab === "api" ? " segment-on" : ""}`} onClick={() => setTab("api")}>
-            API calls <span className={`segment-count${httpFailed ? " api-count-failed" : ""}`}>{httpCalls.length || httpCount}</span>
+            {t("run.tab.api")} <span className={`segment-count${httpFailed ? " api-count-failed" : ""}`}>{httpCalls.length || httpCount}</span>
           </button>
         ) : null}
       </div>
@@ -582,9 +587,9 @@ export function RunDetailScreen({ runId }: { runId: string }) {
               }}
             />
           ) : httpQuery.isError ? (
-            <p className="callout callout-fail">Could not load the API calls: {(httpQuery.error as Error).message}</p>
+            <p className="callout callout-fail">{t("run.apiError", { message: (httpQuery.error as Error).message })}</p>
           ) : (
-            <p className="muted">Loading the API calls…</p>
+            <p className="muted">{t("run.apiLoading")}</p>
           )}
         </section>
       ) : null}
@@ -596,7 +601,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
           ) : planQuery.isError ? (
             <p className="muted">{(planQuery.error as Error).message}</p>
           ) : (
-            <p className="muted">Loading the plan…</p>
+            <p className="muted">{t("run.planLoading")}</p>
           )}
         </section>
       ) : null}
@@ -604,18 +609,18 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       <div className={`run-grid${tabIn}`} id="panel-run" role="tabpanel" aria-labelledby="tab-run" hidden={tab !== "run"}>
         <div className="panel panel-timeline">
           <div className="panel-head">
-            <h2>Steps</h2>
+            <h2>{t("run.tab.steps")}</h2>
             {!following ? (
               <button type="button" className="link-button" onClick={() => setPinned(null)}>
-                {!finished ? "Follow live" : failedStep ? "Back to the failing step" : "Back to the last step"}
+                {!finished ? t("run.followLive") : failedStep ? t("run.backToFailing") : t("run.backToLast")}
               </button>
             ) : !finished ? (
               <span className="muted small">
-                <span className="live-dot" aria-hidden="true" /> following
+                <span className="live-dot" aria-hidden="true" /> {t("run.following")}
               </span>
             ) : null}
           </div>
-          {steps.length ? <StepTimeline steps={steps} selected={selectedIndex} current={timeline.currentStep} onSelect={setPinned} /> : <p className="muted">Waiting for the run to start…</p>}
+          {steps.length ? <StepTimeline steps={steps} selected={selectedIndex} current={timeline.currentStep} onSelect={setPinned} /> : <p className="muted">{t("run.waitingStart")}</p>}
         </div>
 
         <div className="panel panel-step">
@@ -623,19 +628,19 @@ export function RunDetailScreen({ runId }: { runId: string }) {
             <>
               <div className="panel-head">
                 <h2>
-                  Step {selected.index} <StatusChip status={selected.status} />
+                  {t("run.step", { step: selected.index })} <StatusChip status={selected.status} />
                 </h2>
                 {selected.durationMs !== null ? <span className="muted">{formatMs(selected.durationMs)}</span> : null}
               </div>
               <p className="step-action">{stepLabel(selected)}</p>
               <div className="compare">
                 <div className="compare-col">
-                  <h3>Expected</h3>
-                  <p>{selected.expected ?? <span className="muted">No expectation on this step; it passes when the action succeeds.</span>}</p>
+                  <h3>{t("run.expected")}</h3>
+                  <p>{selected.expected ?? <span className="muted">{t("run.noExpectation")}</span>}</p>
                 </div>
                 <div className={`compare-col${selected.status === "failed" ? " compare-bad" : ""}`}>
-                  <h3>Actual</h3>
-                  <p>{selected.actual ?? <span className="muted">{selected.status === "passed" ? "As expected." : selected.status === "pending" ? "Not run yet." : selected.status === "skipped" ? "Did not run." : "–"}</span>}</p>
+                  <h3>{t("run.actual")}</h3>
+                  <p>{selected.actual ?? <span className="muted">{selected.status === "passed" ? t("run.asExpected") : selected.status === "pending" ? t("run.notRunYet") : selected.status === "skipped" ? t("run.didNotRun") : "–"}</span>}</p>
                 </div>
               </div>
               {stepCall && !liveShot && !shotStep?.screenshots.length ? null : <Screenshot runId={runId} step={shotStep} live={liveShot !== null} liveSeq={liveShot?.seq ?? null} />}
@@ -662,14 +667,14 @@ export function RunDetailScreen({ runId }: { runId: string }) {
               ) : null}
             </>
           ) : (
-            <p className="muted">Select a step.</p>
+            <p className="muted">{t("run.selectStep")}</p>
           )}
         </div>
 
         <div className="panel panel-decisions">
           <div className="panel-head">
-            <h2>Decision inspector</h2>
-            {selected ? <span className="muted">step {selected.index}</span> : null}
+            <h2>{t("run.inspector")}</h2>
+            {selected ? <span className="muted">{t("run.stepLower", { step: selected.index })}</span> : null}
           </div>
           <DecisionInspector decisions={decisions.data?.decisions} loading={decisions.isFetching} error={decisions.isError ? (decisions.error as Error).message : null} />
         </div>
@@ -681,7 +686,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
 
       {view ? (
         <section className="panel panel-evidence" aria-labelledby="evidence-title">
-          <h2 id="evidence-title">Evidence</h2>
+          <h2 id="evidence-title">{t("run.evidence")}</h2>
           <EvidenceLinks run={view} />
           <p className="muted small mono" title={view.run_dir}>{shortPath(view.run_dir)}</p>
         </section>

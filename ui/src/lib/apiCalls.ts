@@ -1,5 +1,7 @@
 /** The run page's API calls (`GET /api/runs/{id}/http`): types, and the helpers the viewer uses to show and copy them. */
 
+import { EN, type Translator } from "./i18n";
+
 export interface HttpMessage {
   headers: [string, string][];
   body: string | null;
@@ -86,8 +88,8 @@ export function callFailed(call: HttpCall): boolean {
   return cls === "4" || cls === "5" || cls === "error" || call.checks.some((check) => check.verdict === "failed");
 }
 
-export function statusText(call: HttpCall): string {
-  if (call.error || !call.response) return "No response";
+export function statusText(call: HttpCall, tr: Translator = EN): string {
+  if (call.error || !call.response) return tr.t("qual.api.noResponseShort");
   return `${call.response.status ?? ""} ${call.response.reason}`.trim();
 }
 

@@ -7,6 +7,7 @@ import { targetSummary } from "../lib/environmentForm";
 import { formFromSettings, rerunOptionsBody, runOptionsBody, validateRunOptions, type RunOptions } from "../lib/runOptions";
 import { folderOptions, within } from "../lib/caseTree";
 import type { CaseListing, Environment, ModelsReport, RerunScope, RunView, TestCase } from "../lib/types";
+import { useI18n, rich } from "../lib/i18n";
 import { AnimatedHeight } from "./AnimatedHeight";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
@@ -43,7 +44,8 @@ interface BatchCreated {
  * text is hidden, so clicks, keys and the option list stay the select's.
  */
 function EnvironmentSelect({ selected, ...select }: { selected?: Environment } & SelectHTMLAttributes<HTMLSelectElement>) {
-  const name = selected?.name ?? (select.value ? `${String(select.value)} (not saved)` : "");
+  const { t } = useI18n();
+  const name = selected?.name ?? (select.value ? t("start.notSaved", { name: String(select.value) }) : "");
   return (
     <span className={`select-with-icon${name ? " has-display" : ""}`}>
       <select {...select} />
@@ -64,6 +66,8 @@ function EnvironmentSelect({ selected, ...select }: { selected?: Environment } &
 }
 
 export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { onClose: () => void; onStarted: (runId: string, batch?: string) => void; initial?: StartRunInitial; rerun?: RerunOf }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const cases = useQuery({ queryKey: ["cases"], queryFn: () => api<CaseListing>("/api/cases", { guard: isCaseList }), enabled: !rerun });
   const envs = useQuery({ queryKey: ["environments"], queryFn: () => api<{ environments: Environment[] }>("/api/environments") });
   const models = useQuery({ queryKey: ["models", false], queryFn: () => api<ModelsReport>("/api/models", { guard: isModelsReport }) });
@@ -110,7 +114,7 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
     mutationFn: (body: Record<string, unknown>) => post<BatchCreated>("/api/runs/batch", body),
     onSuccess: (created) => {
       if (created.runs.length) onStarted(created.runs[0].run_id, created.batch);
-      else setLocalError(`Nothing ran: ${created.skipped.map((skip) => `${skip.name} (${skip.reason})`).join("; ")}`);
+      else setLocalError(t("start.err.nothingRan", { reasons: created.skipped.map((skip) => `${skip.name} (${skip.reason})`).join("; ") }));
     },
   });
 
@@ -124,14 +128,14 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
       document.getElementById(invalid)?.focus();
       return;
     }
-    if (baseUrl.trim() && !BASE_URL_PATTERN.test(baseUrl.trim())) return setLocalError("The base URL must be an http(s) URL with a host.");
+    if (baseUrl.trim() && !BASE_URL_PATTERN.test(baseUrl.trim())) return setLocalError(t("start.err.baseUrl"));
     if (rerun) {
       start.mutate({ scope: rerun.scope, ...rerunOptionsBody({ environment: requestedEnvironment, baseUrl, mode, egress, headed, options }) });
       return;
     }
     const body: Record<string, unknown> = { mode };
     if (!editor && source === "folder") {
-      if (!folderReady) return setLocalError(folderCases.length ? "Every case in this folder is a draft or does not load." : "This folder has no cases.");
+      if (!folderReady) return setLocalError(folderCases.length ? t("start.err.folderDrafts") : t("start.err.folderEmpty"));
       if (baseUrl.trim()) body.base_url = baseUrl.trim();
       if (requestedEnvironment) body.environment = requestedEnvironment;
       if (egress) body.egress = egress;
@@ -143,10 +147,10 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
       body.gherkin = editor.gherkin;
       if (editor.testData && Object.keys(editor.testData).length) body.test_data = editor.testData;
     } else if (source === "saved") {
-      if (!chosenCase) return setLocalError("Pick a saved case.");
+      if (!chosenCase) return setLocalError(t("start.err.pickCase"));
       body.case_path = chosenCase;
     } else {
-      if (!description.trim()) return setLocalError("Describe the steps, one per line.");
+      if (!description.trim()) return setLocalError(t("start.err.describe"));
       body.description = description;
     }
     if (baseUrl.trim()) body.base_url = baseUrl.trim();
@@ -162,33 +166,35 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
   const selectedEnv = savedEnvs.find((env) => env.name === environment);
 
   return (
-    <Modal title={rerun ? (rerun.scope === "failed_only" ? "Re-run if failed" : "Re-run") : "Start a run"} onClose={onClose} wide>
+    <Modal title={rerun ? (rerun.scope === "failed_only" ? t("start.rerunFailedTitle") : t("start.rerunTitle")) : t("start.title")} onClose={onClose} wide>
       <form className="form" onSubmit={submit} noValidate>
         {rerun ? (
           <div className="field rerun-of">
-            <span className="field-label">What to run</span>
+            <span className="field-label">{t("start.what")}</span>
             <p>
-              <strong>{rerun.run.title ?? rerun.run.case_id ?? rerun.run.run_id}</strong> again: a re-run of <span className="mono">{rerun.run.run_id}</span>
-              {rerun.scope === "failed_only" ? ", only if that run did not pass" : ""}. Saved case files are read again. The options below start as that run's; change any of them first.
+              {rich(t(rerun.scope === "failed_only" ? "start.rerunWhatFailed" : "start.rerunWhat"), {
+                title: <strong>{rerun.run.title ?? rerun.run.case_id ?? rerun.run.run_id}</strong>,
+                id: <span className="mono">{rerun.run.run_id}</span>,
+              })}
             </p>
           </div>
         ) : editor ? (
           <div className="field rerun-of">
-            <span className="field-label">What to run</span>
+            <span className="field-label">{t("start.what")}</span>
             <p>
-              <strong>{editor.name ?? "The new case"}</strong> as it is in the editor, unsaved changes included.
+              {rich(t("start.editorWhat"), { name: <strong>{editor.name ?? t("start.newCase")}</strong> })}
             </p>
           </div>
         ) : (
           <>
             <fieldset className="field">
-              <legend>What to run</legend>
-              <div className="segmented" role="radiogroup" aria-label="Source">
+              <legend>{t("start.what")}</legend>
+              <div className="segmented" role="radiogroup" aria-label={t("start.source")}>
                 {(
                   [
-                    ["saved", "Saved case"],
-                    ["folder", "Folder"],
-                    ["description", "Plain language (draft)"],
+                    ["saved", t("start.source.saved")],
+                    ["folder", t("start.source.folder")],
+                    ["description", t("start.source.description")],
                   ] as const
                 ).map(([id, label]) => (
                   <label key={id} className={`segment${source === id ? " segment-on" : ""}`}>
@@ -211,7 +217,7 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
 
             <AnimatedHeight swapKey={source}>
               {source === "saved" ? (
-                <Field id="start-case" label="Case" required>
+                <Field id="start-case" label={t("start.case")} required>
                   <select
                     value={chosenCase}
                     onChange={(event) => {
@@ -220,7 +226,7 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
                     }}
                     disabled={validCases.length === 0}
                   >
-                    {validCases.length === 0 ? <option value="">No saved cases yet</option> : null}
+                    {validCases.length === 0 ? <option value="">{t("start.noCases")}</option> : null}
                     {validCases.map((entry) => (
                       <option key={entry.path} value={entry.path} title={entry.name}>
                         {entry.title ?? entry.name}
@@ -232,12 +238,12 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
                 <div className="field-row">
                   <Field
                     id="start-folder"
-                    label="Folder"
+                    label={t("start.folder")}
                     required
-                    help={`${folderReady} ${folderReady === 1 ? "case runs" : "cases run"}, one run each${folderSkipped ? `; ${folderSkipped} ${folderSkipped === 1 ? "draft or broken case is" : "drafts or broken cases are"} skipped` : ""}.`}
+                    help={`${tn("start.folderRuns", folderReady)}${folderSkipped ? tn("start.folderSkipped", folderSkipped) : ""}${t("start.period")}`}
                   >
                     <select value={folder} onChange={(event) => setFolder(event.target.value)}>
-                      <option value="">All cases</option>
+                      <option value="">{t("start.allCases")}</option>
                       {folderOptions(cases.data?.folders ?? []).map((option) => (
                         <option key={option.path} value={option.path}>
                           {option.path}
@@ -247,12 +253,12 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
                   </Field>
                   <label className="field field-check field-check-inline">
                     <input type="checkbox" checked={subfolders} onChange={(event) => setSubfolders(event.target.checked)} />
-                    <span>Include subfolders</span>
+                    <span>{t("start.subfolders")}</span>
                   </label>
                 </div>
               ) : (
-                <Field id="start-description" label="Steps, one per line" required help="Becomes a draft: review the steps on the run page, then approve it.">
-                  <textarea rows={6} value={description} onChange={(event) => setDescription(event.target.value)} placeholder={"Open /login\nSign in as the demo user\nCheck the welcome message"} />
+                <Field id="start-description" label={t("start.steps")} required help={t("start.stepsHelp")}>
+                  <textarea rows={6} value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t("start.stepsPlaceholder")} />
                 </Field>
               )}
             </AnimatedHeight>
@@ -262,59 +268,59 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
         <div className="field-row">
           <Field
             id="start-environment"
-            label="Environment"
+            label={t("start.environment")}
             help={
               !rerun && source === "folder"
-                ? "Each case runs in its own environment; pick one to run them all there."
+                ? t("start.envFolderHelp")
                 : caseEnvironment
-                  ? `The case runs in ${caseEnvironment}; pick another to run it there instead.`
+                  ? t("start.envCaseHelp", { env: caseEnvironment })
                   : undefined
             }
           >
             <EnvironmentSelect selected={selectedEnv} value={environment} onChange={(event) => setChosenEnvironment(event.target.value)}>
               <option value="" disabled={Boolean(caseEnvironment)}>
-                {!rerun && source === "folder" ? "Each case's own" : "None"}
+                {!rerun && source === "folder" ? t("start.envOwn") : t("common.none")}
               </option>
-              {environment && envs.data && !selectedEnv ? <option value={environment}>{environment} (not saved)</option> : null}
+              {environment && envs.data && !selectedEnv ? <option value={environment}>{t("start.notSaved", { name: environment })}</option> : null}
               {savedEnvs.map((env) => (
-                <option key={env.name} value={env.name} title={targetSummary(env)}>
+                <option key={env.name} value={env.name} title={targetSummary(env, i18n)}>
                   {env.name}
                 </option>
               ))}
             </EnvironmentSelect>
           </Field>
-          <Field id="start-base-url" label="Base URL">
-            <input type="url" inputMode="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="http://localhost:3000 (optional)" />
+          <Field id="start-base-url" label={t("start.baseUrl")}>
+            <input type="url" inputMode="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={t("start.baseUrlPlaceholder")} />
           </Field>
         </div>
 
         <div className="field-row">
-          <Field id="start-mode" label="Mode">
+          <Field id="start-mode" label={t("start.mode")}>
             <select value={mode} onChange={(event) => setMode(event.target.value)}>
-              <option value="auto">Auto</option>
-              <option value="pure">Pure (local model only)</option>
+              <option value="auto">{t("start.mode.auto")}</option>
+              <option value="pure">{t("start.mode.pure")}</option>
               <option value="hybrid" disabled={hybrid ? !hybrid.key_set : false}>
-                Hybrid (JEV decides)
-                {hybrid && !hybrid.key_set ? " — key not set" : ""}
+                {t("start.mode.hybrid")}
+                {hybrid && !hybrid.key_set ? t("start.mode.noKey") : ""}
               </option>
             </select>
           </Field>
-          <Field id="start-egress" label="Egress">
+          <Field id="start-egress" label={t("start.egress")}>
             <select value={egress} onChange={(event) => setEgress(event.target.value)}>
-              <option value="">Project default ({models.data?.egress_policy ?? "local"})</option>
-              <option value="local">local: nothing leaves this machine</option>
-              <option value="hybrid-text">hybrid-text: page text to JEV</option>
-              <option value="hybrid">hybrid: text, screenshots when unsure</option>
+              <option value="">{t("start.egress.default", { policy: models.data?.egress_policy ?? "local" })}</option>
+              <option value="local">{t("start.egress.local")}</option>
+              <option value="hybrid-text">{t("start.egress.hybridText")}</option>
+              <option value="hybrid">{t("start.egress.hybrid")}</option>
             </select>
           </Field>
         </div>
 
         <RunOptionsFields value={options} errors={optionErrors} onChange={setOptions} />
 
-        <OptionGroup title="Advanced" summary={headed ? "browser window shown" : null}>
+        <OptionGroup title={t("start.advanced")} summary={headed ? t("start.headedSummary") : null}>
           <label className="field field-check">
             <input type="checkbox" checked={headed} onChange={(event) => setHeaded(event.target.checked)} />
-            <span>Show the browser window</span>
+            <span>{t("start.headed")}</span>
           </label>
         </OptionGroup>
 
@@ -325,10 +331,10 @@ export function StartRunDialog({ onClose, onStarted, initial = {}, rerun }: { on
         ) : null}
         <footer className="form-actions">
           <button type="button" className="button button-ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </button>
           <button type="submit" className="button button-primary" disabled={start.isPending || startBatch.isPending}>
-            {start.isPending || startBatch.isPending ? "Starting…" : rerun ? "Start re-run" : source === "folder" ? `Run ${folderReady} ${folderReady === 1 ? "case" : "cases"}` : "Start run"}
+            {start.isPending || startBatch.isPending ? t("start.starting") : rerun ? t("start.startRerun") : source === "folder" ? tn("start.runFolder", folderReady) : t("start.startRun")}
           </button>
         </footer>
       </form>

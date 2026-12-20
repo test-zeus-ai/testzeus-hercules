@@ -3,7 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Router, Switch } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import { CasesScreen, DISCARD_PROMPT, caseHeading, caseNameFromParam } from "./Cases";
+import { EN } from "../lib/i18n";
+import { CasesScreen, caseHeading, caseNameFromParam } from "./Cases";
+
+/** The English prompt the screen asks before it drops unsaved edits. */
+const DISCARD_PROMPT = EN.t("cases.discard");
 
 const LOGIN = `Feature: Login
   Scenario: Sign in

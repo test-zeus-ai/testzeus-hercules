@@ -19,6 +19,7 @@ import {
 } from "../lib/cloudDevices";
 import { formatDateTime } from "../lib/format";
 import { isCloudDevices } from "../lib/guards";
+import { useI18n } from "../lib/i18n";
 import type { Cloud, CloudDevices } from "../lib/types";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
@@ -51,14 +52,16 @@ export function useCloudDevices(cloud: Cloud) {
 
 /** One line on the card: how many devices the saved list has and when it was fetched. */
 export function CloudDevicesSummary({ catalog }: { catalog: CloudDevices }) {
+  const i18n = useI18n();
+  const { t, intl } = i18n;
   return (
     <div className="cloud-devices-summary small">
       <Icon name="phone" size={13} />
       <span>
-        {devicesSummary(catalog)}
+        {devicesSummary(catalog, i18n)}
         <span className="cloud-devices-fetched muted">
-          Fetched {formatDateTime(catalog.fetched_at)}
-          {catalog.stale ? <span className="tag tag-check-warn">older settings</span> : null}
+          {t("setup.dev.fetched", { when: formatDateTime(catalog.fetched_at, intl) })}
+          {catalog.stale ? <span className="tag tag-check-warn">{t("setup.dev.older")}</span> : null}
         </span>
       </span>
     </div>
@@ -69,6 +72,7 @@ type Tab = "mobile" | "desktop";
 
 /** The saved list of a cloud's mobile devices and desktop browsers, filterable, with a refresh. */
 export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud: Cloud; catalog: CloudDevices; refresh: ReturnType<typeof useCloudDevices>["refresh"]; onClose: () => void }) {
+  const { t, intl } = useI18n();
   const [tab, setTab] = useState<Tab>(catalog.mobile.length || !catalog.desktop.length ? "mobile" : "desktop");
   const [mobileFilter, setMobileFilter] = useState<MobileFilter>(EMPTY_MOBILE_FILTER);
   const [desktopFilter, setDesktopFilter] = useState<DesktopFilter>(EMPTY_DESKTOP_FILTER);
@@ -78,20 +82,21 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
   const updateMobile = (change: Partial<MobileFilter>) => setMobileFilter({ ...mobileFilter, ...change });
   const updateDesktop = (change: Partial<DesktopFilter>) => setDesktopFilter({ ...desktopFilter, ...change });
   const tabs: Array<[Tab, string, number]> = [
-    ["mobile", "Mobile", catalog.mobile.length],
-    ["desktop", "Desktop", catalog.desktop.length],
+    ["mobile", t("setup.dev.mobile"), catalog.mobile.length],
+    ["desktop", t("setup.dev.desktop"), catalog.desktop.length],
   ];
 
   return (
-    <Modal title={`${cloud.name} devices`} onClose={onClose} wide>
+    <Modal title={t("setup.dev.title", { cloud: cloud.name })} onClose={onClose} wide>
       <div className="cloud-devices">
         <div className="cloud-devices-head">
           <p className="small muted">
             {catalog.username}
-            {catalog.region ? ` · region ${catalog.region}` : ""} · fetched {formatDateTime(catalog.fetched_at)}
+            {catalog.region ? t("setup.dev.region", { region: catalog.region }) : ""}
+            {t("setup.dev.fetchedLower", { when: formatDateTime(catalog.fetched_at, intl) })}
           </p>
           <button type="button" className="button button-small" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-            <Icon name="rerun" size={13} /> {refresh.isPending ? "Fetching…" : "Refresh"}
+            <Icon name="rerun" size={13} /> {refresh.isPending ? t("setup.card.fetching") : t("setup.dev.refresh")}
           </button>
         </div>
         {refresh.error ? (
@@ -101,7 +106,7 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
         ) : null}
         {catalog.stale ? (
           <p className="callout callout-note">
-            <Icon name="alert" size={13} /> This list was fetched with another user name or region. Refresh to see the devices for the current settings.
+            <Icon name="alert" size={13} /> {t("setup.dev.stale")}
           </p>
         ) : null}
         {catalog.notes.map((note) => (
@@ -110,7 +115,7 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
           </p>
         ))}
 
-        <div className="segmented" role="tablist" aria-label="Device kind">
+        <div className="segmented" role="tablist" aria-label={t("setup.dev.kind")}>
           {tabs.map(([id, label, count]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={`segment${tab === id ? " segment-on" : ""}`} onClick={() => setTab(id)}>
               {label} <span className="segment-count">{count}</span>
@@ -121,29 +126,29 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
         {tab === "mobile" ? (
           <>
             <div className="cloud-devices-filters">
-              <Field id={`devices-${cloud.id}-search`} label="Search">
+              <Field id={`devices-${cloud.id}-search`} label={t("setup.dev.search")}>
                 <input type="search" value={mobileFilter.query} onChange={(event) => updateMobile({ query: event.target.value })} placeholder="Pixel, iPhone 16, 17.4…" />
               </Field>
-              <Field id={`devices-${cloud.id}-platform`} label="Platform">
+              <Field id={`devices-${cloud.id}-platform`} label={t("setup.dev.platform")}>
                 <select value={mobileFilter.platform} onChange={(event) => updateMobile({ platform: event.target.value as MobileFilter["platform"] })}>
-                  <option value="">All</option>
+                  <option value="">{t("setup.dev.all")}</option>
                   <option value="android">Android</option>
                   <option value="ios">iOS</option>
                 </select>
               </Field>
-              <Field id={`devices-${cloud.id}-kind`} label="Type">
+              <Field id={`devices-${cloud.id}-kind`} label={t("setup.dev.type")}>
                 <select value={mobileFilter.kind} onChange={(event) => updateMobile({ kind: event.target.value as MobileFilter["kind"] })}>
-                  <option value="">All</option>
-                  <option value="phone">Phones</option>
-                  <option value="tablet">Tablets</option>
+                  <option value="">{t("setup.dev.all")}</option>
+                  <option value="phone">{t("setup.dev.phones")}</option>
+                  <option value="tablet">{t("setup.dev.tablets")}</option>
                 </select>
               </Field>
               {mixesRealAndVirtual(catalog.mobile) ? (
-                <Field id={`devices-${cloud.id}-real`} label="Device">
+                <Field id={`devices-${cloud.id}-real`} label={t("setup.dev.device")}>
                   <select value={mobileFilter.real} onChange={(event) => updateMobile({ real: event.target.value as MobileFilter["real"] })}>
-                    <option value="">All</option>
-                    <option value="real">Real</option>
-                    <option value="virtual">Emulators and simulators</option>
+                    <option value="">{t("setup.dev.all")}</option>
+                    <option value="real">{t("setup.dev.real")}</option>
+                    <option value="virtual">{t("setup.dev.virtual")}</option>
                   </select>
                 </Field>
               ) : null}
@@ -153,9 +158,9 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
                 <table className="table">
                   <thead>
                     <tr>
-                      <th scope="col">Device</th>
-                      <th scope="col">OS</th>
-                      <th scope="col">Type</th>
+                      <th scope="col">{t("setup.dev.device")}</th>
+                      <th scope="col">{t("setup.dev.os")}</th>
+                      <th scope="col">{t("setup.dev.type")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -173,8 +178,8 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
                           {platformLabel(device.platform)} {device.os_version}
                         </td>
                         <td>
-                          <span className="tag">{device.real ? "Real" : device.platform === "ios" ? "Simulator" : "Emulator"}</span>
-                          <span className="tag">{device.kind === "tablet" ? "Tablet" : "Phone"}</span>
+                          <span className="tag">{device.real ? t("setup.dev.real") : device.platform === "ios" ? t("setup.dev.simulator") : t("setup.dev.emulator")}</span>
+                          <span className="tag">{device.kind === "tablet" ? t("setup.dev.tablet") : t("setup.dev.phone")}</span>
                           {device.tier ? <span className="tag">{device.tier}</span> : null}
                           {device.status ? <span className={`tag${device.status.toLowerCase() === "available" ? " tag-check-ok" : ""}`}>{device.status}</span> : null}
                         </td>
@@ -184,18 +189,18 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
                 </table>
               </div>
             ) : (
-              <p className="muted cloud-devices-empty">{catalog.mobile.length ? "No device matches these filters." : `${cloud.name} listed no mobile devices for this account.`}</p>
+              <p className="muted cloud-devices-empty">{catalog.mobile.length ? t("setup.dev.noMatch") : t("setup.dev.noMobile", { cloud: cloud.name })}</p>
             )}
           </>
         ) : (
           <>
             <div className="cloud-devices-filters">
-              <Field id={`devices-${cloud.id}-desktop-search`} label="Search">
+              <Field id={`devices-${cloud.id}-desktop-search`} label={t("setup.dev.search")}>
                 <input type="search" value={desktopFilter.query} onChange={(event) => updateDesktop({ query: event.target.value })} placeholder="Chrome, Sonoma, 130…" />
               </Field>
-              <Field id={`devices-${cloud.id}-os`} label="Operating system">
+              <Field id={`devices-${cloud.id}-os`} label={t("setup.dev.osFull")}>
                 <select value={desktopFilter.os} onChange={(event) => updateDesktop({ os: event.target.value })}>
-                  <option value="">All</option>
+                  <option value="">{t("setup.dev.all")}</option>
                   {oses.map((os) => (
                     <option key={os} value={os}>
                       {os}
@@ -209,9 +214,9 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
                 <table className="table">
                   <thead>
                     <tr>
-                      <th scope="col">Operating system</th>
-                      <th scope="col">Browser</th>
-                      <th scope="col">Versions</th>
+                      <th scope="col">{t("setup.dev.osFull")}</th>
+                      <th scope="col">{t("setup.dev.browser")}</th>
+                      <th scope="col">{t("setup.dev.versions")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -240,7 +245,7 @@ export function CloudDevicesDialog({ cloud, catalog, refresh, onClose }: { cloud
                 </table>
               </div>
             ) : (
-              <p className="muted cloud-devices-empty">{catalog.desktop.length ? "No browser matches these filters." : `${cloud.name} listed no desktop browsers for this account.`}</p>
+              <p className="muted cloud-devices-empty">{catalog.desktop.length ? t("setup.dev.noBrowserMatch") : t("setup.dev.noDesktop", { cloud: cloud.name })}</p>
             )}
           </>
         )}

@@ -2,6 +2,8 @@
 // criteria (author or inferred), risks, coverage, lint, amendments and each criterion's result; and the edits a
 // reviewer may make before the run starts (step text, criteria, order), applied without changing anything else.
 
+import { EN, type Translator } from "./i18n";
+
 export type CriterionOrigin = "author" | "inferred";
 export type CriterionStatus = "passed" | "failed" | "unverified" | "not_run";
 
@@ -206,17 +208,17 @@ export function moveSourceStep(plan: Plan, number: number, delta: -1 | 1): Plan 
 }
 
 /** Problems the daemon would refuse an edited plan for (it checks the plan again). */
-export function editProblems(plan: Plan): string[] {
+export function editProblems(plan: Plan, tr: Translator = EN): string[] {
   const problems: string[] = [];
   for (const step of plan.steps) {
-    if (!step.text.trim()) problems.push(`Plan step ${step.id} needs a text.`);
+    if (!step.text.trim()) problems.push(tr.t("run.plan.err.stepText", { id: step.id }));
     for (const criterion of step.criteria ?? []) {
-      if (!criterion.text.trim()) problems.push(`Criterion ${criterion.id} needs a text.`);
+      if (!criterion.text.trim()) problems.push(tr.t("run.plan.err.criterionText", { id: criterion.id }));
     }
   }
   const covered = new Set(plan.steps.map((step) => step.step));
   for (const source of plan.source_steps) {
-    if (!covered.has(source.number)) problems.push(`Step ${source.number} has no plan step.`);
+    if (!covered.has(source.number)) problems.push(tr.t("run.plan.err.noPlanStep", { step: source.number }));
   }
   return problems;
 }

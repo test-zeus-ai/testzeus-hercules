@@ -1,6 +1,7 @@
 // The structured TestCase form: conversion to and from TestCase JSON, and the same checks
 // the daemon applies (it validates again on save; these give instant, per-field feedback).
 
+import { EN, type Translator } from "./i18n";
 import type { TestCase } from "./types";
 
 export const CASE_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -111,17 +112,17 @@ export function testDataOf(rows: FormDatum[]): NonNullable<TestCase["test_data"]
   return testData;
 }
 
-export function validateTestData(rows: FormDatum[]): FormErrors {
+export function validateTestData(rows: FormDatum[], tr: Translator = EN): FormErrors {
   const errors: FormErrors = {};
   const keys = new Set<string>();
   rows.forEach((datum, offset) => {
     const key = datum.key.trim();
-    if (!DATA_KEY_PATTERN.test(key)) errors[`testData.${offset}.key`] = "Names start with a letter or '_' and use letters, digits or '_'.";
-    else if (RESERVED_PLACEHOLDERS.includes(key)) errors[`testData.${offset}.key`] = `'${key}' is a built-in placeholder.`;
-    else if (keys.has(key)) errors[`testData.${offset}.key`] = "This name is used twice.";
+    if (!DATA_KEY_PATTERN.test(key)) errors[`testData.${offset}.key`] = tr.t("cases.err.dataKey");
+    else if (RESERVED_PLACEHOLDERS.includes(key)) errors[`testData.${offset}.key`] = tr.t("cases.err.builtin", { key });
+    else if (keys.has(key)) errors[`testData.${offset}.key`] = tr.t("cases.err.twice");
     keys.add(key);
     if (datum.secret && !SECRET_NAME_PATTERN.test(datum.value.trim())) {
-      errors[`testData.${offset}.value`] = "Secrets name an environment variable, e.g. SHOP_PASSWORD.";
+      errors[`testData.${offset}.value`] = tr.t("cases.err.secret");
     }
   });
   return errors;
@@ -141,30 +142,30 @@ function matchingStep(base: TestCase | undefined, step: FormStep): { semantic?: 
   return kept;
 }
 
-export function validateCaseForm(value: CaseFormValue, environmentNames: Iterable<string> = []): FormErrors {
+export function validateCaseForm(value: CaseFormValue, environmentNames: Iterable<string> = [], tr: Translator = EN): FormErrors {
   const errors: FormErrors = {};
   if (!CASE_ID_PATTERN.test(value.id.trim())) {
-    errors.id = "Use lowercase letters, digits, '.', '_' or '-' (start with a letter or digit, at most 100).";
+    errors.id = tr.t("cases.err.id");
   }
   const title = value.title.trim();
-  if (!title) errors.title = "A title is required.";
-  else if (title.length > 300) errors.title = "Keep the title under 300 characters.";
+  if (!title) errors.title = tr.t("cases.err.title");
+  else if (title.length > 300) errors.title = tr.t("cases.err.titleLong");
   if (value.baseUrl.trim() && !BASE_URL_PATTERN.test(value.baseUrl.trim())) {
-    errors.baseUrl = "Use an http(s) URL with a host, e.g. http://localhost:3000.";
+    errors.baseUrl = tr.t("cases.err.baseUrl");
   }
   if (value.viewport.trim() && !VIEWPORT_PATTERN.test(value.viewport.trim())) {
-    errors.viewport = "Use WIDTHxHEIGHT, e.g. 1280x800.";
+    errors.viewport = tr.t("cases.err.viewport");
   }
   if (value.environmentRef.trim() && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.environmentRef.trim())) {
-    errors.environmentRef = "Environment names use lowercase letters, digits, '_' or '-'.";
+    errors.environmentRef = tr.t("cases.err.envName");
   }
-  if (value.steps.length === 0) errors.steps = "Add at least one step.";
-  if (value.steps.length > MAX_STEPS) errors.steps = `A case has at most ${MAX_STEPS} steps.`;
+  if (value.steps.length === 0) errors.steps = tr.t("cases.err.noSteps");
+  if (value.steps.length > MAX_STEPS) errors.steps = tr.t("cases.err.maxSteps", { max: MAX_STEPS });
   value.steps.forEach((step, offset) => {
-    if (!step.action.trim()) errors[`steps.${offset}.action`] = "Describe the action.";
-    else if (step.action.length > 2000) errors[`steps.${offset}.action`] = "Keep the action under 2000 characters.";
+    if (!step.action.trim()) errors[`steps.${offset}.action`] = tr.t("cases.err.action");
+    else if (step.action.length > 2000) errors[`steps.${offset}.action`] = tr.t("cases.err.actionLong");
   });
-  Object.assign(errors, validateTestData(value.testData));
+  Object.assign(errors, validateTestData(value.testData, tr));
   const keys = value.testData.map((datum) => datum.key.trim());
   const known = new Set([...BUILTIN_PLACEHOLDERS, ...DOWNLOAD_PLACEHOLDERS, ...keys, ...environmentNames]);
   value.steps.forEach((step, offset) => {
@@ -172,7 +173,7 @@ export function validateCaseForm(value: CaseFormValue, environmentNames: Iterabl
       for (const match of text.matchAll(PLACEHOLDER)) {
         const name = match[1].trim();
         if (!known.has(name)) {
-          errors[`steps.${offset}.placeholders`] = `Unknown placeholder {{${name}}}: add it to the test data or to the environment's variables, or save it in an earlier step.`;
+          errors[`steps.${offset}.placeholders`] = tr.t("cases.err.unknown", { placeholder: `{{${name}}}` });
         }
       }
     }
