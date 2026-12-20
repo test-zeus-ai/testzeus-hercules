@@ -38,24 +38,48 @@ READ_ONLY_ALLOWLIST: frozenset[str] = frozenset(
 )
 
 
-def parse_json_or_sse(raw: bytes) -> Any:
-    """Decode either JSON or Streamable HTTP SSE (`data: {...}`) responses."""
+def parse_json_or_sse(raw: bytes, expected_id: int | None = None) -> Any:
+    """Decode JSON or Streamable HTTP SSE (`data: {...}`) responses.
+
+    When ``expected_id`` is provided, scans all SSE events (or JSON batch items)
+    and returns the JSON-RPC response whose ``id`` matches ``expected_id``,
+    skipping interleaved server notifications or server-initiated requests.
+    """
     text = raw.decode("utf-8", "replace").strip()
     if not text:
         return None
+    candidates: list[Any] = []
     try:
-        return json.loads(text)
+        parsed = json.loads(text)
+        if isinstance(parsed, list):
+            candidates.extend(parsed)
+        else:
+            candidates.append(parsed)
     except ValueError:
-        pass
-    for line in text.splitlines():
-        if line.startswith("data:"):
-            payload = line[5:].strip()
-            if payload and payload != "[DONE]":
-                try:
-                    return json.loads(payload)
-                except ValueError:
-                    continue
-    return text
+        for line in text.splitlines():
+            if line.startswith("data:"):
+                payload = line[5:].strip()
+                if payload and payload != "[DONE]":
+                    try:
+                        item = json.loads(payload)
+                        if isinstance(item, list):
+                            candidates.extend(item)
+                        else:
+                            candidates.append(item)
+                    except ValueError:
+                        continue
+    if not candidates:
+        return text
+    if expected_id is not None:
+        for item in candidates:
+            if (
+                isinstance(item, dict)
+                and item.get("id") == expected_id
+                and ("result" in item or "error" in item)
+            ):
+                return item
+        raise ValueError(f"No JSON-RPC response matching id={expected_id} found in payload")
+    return candidates[0]
 
 
 @dataclass
@@ -97,14 +121,7 @@ class ReadOnlyMCPHarness:
         self._req_id += 1
         return self._req_id
 
-    def rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": self._next_id(),
-            "method": method,
-        }
-        if params is not None:
-            payload["params"] = params
+    def _build_request(self, payload: dict[str, Any]) -> urllib.request.Request:
         req = urllib.request.Request(
             self.endpoint,
             data=json.dumps(payload).encode("utf-8"),
@@ -112,22 +129,49 @@ class ReadOnlyMCPHarness:
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
                 "User-Agent": "testzeus-hercules-mcp-example/1.0",
             },
         )
         if self.session_id:
             req.add_header("Mcp-Session-Id", self.session_id)
+        return req
+
+    def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
+        payload: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "method": method,
+        }
+        if params is not None:
+            payload["params"] = params
+        req = self._build_request(payload)
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             if "mcp-session-id" in hdrs:
                 self.session_id = hdrs["mcp-session-id"]
-            parsed = parse_json_or_sse(resp.read())
+            resp.read()
+
+    def rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        req_id = self._next_id()
+        payload: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": method,
+        }
+        if params is not None:
+            payload["params"] = params
+        req = self._build_request(payload)
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            if "mcp-session-id" in hdrs:
+                self.session_id = hdrs["mcp-session-id"]
+            parsed = parse_json_or_sse(resp.read(), expected_id=req_id)
             if not isinstance(parsed, dict):
                 raise TypeError(f"Expected JSON-RPC object, got {type(parsed).__name__}")
             return parsed
 
     def initialize(self) -> dict[str, Any]:
-        return self.rpc(
+        init_res = self.rpc(
             "initialize",
             {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
@@ -135,10 +179,32 @@ class ReadOnlyMCPHarness:
                 "clientInfo": {"name": "testzeus-hercules-mcp-harness", "version": "1.0.0"},
             },
         )
+        if "result" in init_res and "error" not in init_res:
+            self.notify("notifications/initialized")
+        return init_res
 
-    def list_tools(self) -> list[dict[str, Any]]:
-        res = self.rpc("tools/list", {})
-        return list(res.get("result", {}).get("tools", []))
+    def list_tools(self, max_pages: int = 50) -> list[dict[str, Any]]:
+        tools: list[dict[str, Any]] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        for _ in range(max_pages):
+            params: dict[str, Any] = {}
+            if cursor is not None:
+                params["cursor"] = cursor
+            res = self.rpc("tools/list", params)
+            result = res.get("result", {})
+            if isinstance(result, dict):
+                page_tools = result.get("tools", [])
+                if isinstance(page_tools, list):
+                    tools.extend(page_tools)
+                next_cursor = result.get("nextCursor")
+                if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
+                    break
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
+            else:
+                break
+        return tools
 
     def call_read_only_tool(
         self, name: str, arguments: dict[str, Any] | None = None
@@ -163,8 +229,13 @@ class ReadOnlyMCPHarness:
                 errors.append(f"Tool at index {idx} is missing a valid name")
                 continue
             names.append(str(tool["name"]))
-            if "inputSchema" not in tool:
-                errors.append(f"Tool '{tool['name']}' is missing inputSchema")
+            schema = tool.get("inputSchema")
+            if not isinstance(schema, dict) or (
+                "type" in schema and not isinstance(schema["type"], str)
+            ):
+                errors.append(
+                    f"Tool '{tool['name']}' has missing or invalid inputSchema (expected JSON object)"
+                )
 
         if len(names) < min_tools:
             errors.append(f"Expected at least {min_tools} tools, found {len(names)}")
