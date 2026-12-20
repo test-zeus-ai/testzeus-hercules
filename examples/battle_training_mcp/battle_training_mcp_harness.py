@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
@@ -108,14 +109,39 @@ def validate_initialize_result(init_res: dict[str, Any]) -> list[str]:
     return errors
 
 
-def _iter_sse_lines(resp: Any):
+def _remaining_timeout(deadline: float | None) -> float | None:
+    """Return remaining seconds before ``deadline`` or raise ``TimeoutError``."""
+    if deadline is None:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("SSE response exceeded overall RPC deadline")
+    return remaining
+
+
+def _set_response_socket_timeout(resp: Any, remaining: float) -> None:
+    """Tighten underlying socket timeout so a stalled read cannot outlive the deadline."""
+    raw = getattr(getattr(resp, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None and hasattr(sock, "settimeout"):
+        try:
+            sock.settimeout(remaining)
+        except OSError:
+            pass
+
+
+def _iter_sse_lines(resp: Any, deadline: float | None = None):
     """Yield decoded SSE lines incrementally, splitting on CRLF, LF, or lone CR."""
     buf = bytearray()
     skip_next_lf = False
     first_line = True
     read_fn = getattr(resp, "read1", None) or (lambda _n: resp.read(1))
     while True:
+        remaining = _remaining_timeout(deadline)
+        if remaining is not None:
+            _set_response_socket_timeout(resp, remaining)
         chunk = read_fn(4096)
+        _remaining_timeout(deadline)
         if not chunk:
             break
         for b in chunk:
@@ -221,7 +247,7 @@ class ReadOnlyMCPHarness:
         self,
         endpoint: str = MCP_ENDPOINT,
         allowlist: frozenset[str] = READ_ONLY_ALLOWLIST,
-        timeout: int = TIMEOUT_SECONDS,
+        timeout: float = TIMEOUT_SECONDS,
     ) -> None:
         self.endpoint = endpoint
         self.allowlist = allowlist
@@ -264,28 +290,35 @@ class ReadOnlyMCPHarness:
                 self.session_id = hdrs["mcp-session-id"]
             resp.read()
 
-    def _send_response(self, req_id: Any, result: dict[str, Any]) -> None:
+    def _send_response(
+        self, req_id: Any, result: dict[str, Any], deadline: float | None = None
+    ) -> None:
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": req_id,
             "result": result,
         }
         req = self._build_request(payload)
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        remaining = _remaining_timeout(deadline)
+        timeout = self.timeout if remaining is None else remaining
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             if "mcp-session-id" in hdrs:
                 self.session_id = hdrs["mcp-session-id"]
             resp.read()
 
-    def _read_sse_for_id(self, resp: Any, expected_id: int) -> dict[str, Any]:
+    def _read_sse_for_id(
+        self, resp: Any, expected_id: int, deadline: float | None = None
+    ) -> dict[str, Any]:
         """Consume an SSE response incrementally and stop once ``expected_id`` arrives."""
         data_lines: list[str] = []
-        for line in _iter_sse_lines(resp):
+        for line in _iter_sse_lines(resp, deadline=deadline):
+            _remaining_timeout(deadline)
             if line == "":
                 if data_lines:
                     for item in _decode_sse_payload("\n".join(data_lines)):
                         if _is_ping_request(item):
-                            self._send_response(item["id"], {})
+                            self._send_response(item["id"], {}, deadline=deadline)
                             continue
                         if _matches_rpc_id(item, expected_id):
                             return item
@@ -295,7 +328,7 @@ class ReadOnlyMCPHarness:
         if data_lines:
             for item in _decode_sse_payload("\n".join(data_lines)):
                 if _is_ping_request(item):
-                    self._send_response(item["id"], {})
+                    self._send_response(item["id"], {}, deadline=deadline)
                     continue
                 if _matches_rpc_id(item, expected_id):
                     return item
@@ -311,13 +344,14 @@ class ReadOnlyMCPHarness:
         if params is not None:
             payload["params"] = params
         req = self._build_request(payload)
+        deadline = time.monotonic() + self.timeout
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             if "mcp-session-id" in hdrs:
                 self.session_id = hdrs["mcp-session-id"]
             content_type = hdrs.get("content-type", "").lower()
             if "text/event-stream" in content_type:
-                return self._read_sse_for_id(resp, expected_id=req_id)
+                return self._read_sse_for_id(resp, expected_id=req_id, deadline=deadline)
             parsed = parse_json_or_sse(resp.read(), expected_id=req_id)
             if not isinstance(parsed, dict):
                 raise TypeError(f"Expected JSON-RPC object, got {type(parsed).__name__}")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
@@ -25,6 +26,7 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
     omit_jsonrpc_mode: ClassVar[bool] = False
     missing_page2_tools_mode: ClassVar[bool] = False
     duplicate_tool_name_mode: ClassVar[bool] = False
+    endless_heartbeat_sse_mode: ClassVar[bool] = False
     enforce_negotiated_version: ClassVar[str | None] = None
     init_override: ClassVar[dict[str, Any] | None] = None
     ping_ack_event: ClassVar[threading.Event] = threading.Event()
@@ -263,6 +265,22 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        if self.endless_heartbeat_sse_mode:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Mcp-Session-Id", "hercules-sess-1")
+            self.end_headers()
+            for _ in range(50):
+                if self.release_stream.is_set():
+                    break
+                try:
+                    self.wfile.write(b": heartbeat\n\n")
+                    self.wfile.flush()
+                except OSError:
+                    break
+                time.sleep(0.05)
+            return
+
         if self.omit_jsonrpc_mode:
             events = [{k: v for k, v in ev.items() if k != "jsonrpc"} for ev in events]
 
@@ -312,6 +330,7 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         _MockMCPHandler.omit_jsonrpc_mode = False
         _MockMCPHandler.missing_page2_tools_mode = False
         _MockMCPHandler.duplicate_tool_name_mode = False
+        _MockMCPHandler.endless_heartbeat_sse_mode = False
         _MockMCPHandler.enforce_negotiated_version = None
         _MockMCPHandler.init_override = None
         _MockMCPHandler.ping_ack_event = threading.Event()
@@ -454,6 +473,17 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         self.assertFalse(report.passed)
         self.assertEqual(report.tool_count, 1)
         self.assertTrue(any("Duplicate tool name 'get_status'" in err for err in report.errors))
+
+    def test_endless_sse_heartbeats_hit_overall_deadline(self) -> None:
+        _MockMCPHandler.endless_heartbeat_sse_mode = True
+        harness = mod.ReadOnlyMCPHarness(
+            endpoint=f"http://127.0.0.1:{self.port}/mcp", timeout=0.25
+        )
+        t0 = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            harness.initialize()
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 1.5)
 
 
 if __name__ == "__main__":
