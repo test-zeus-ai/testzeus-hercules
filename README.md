@@ -562,8 +562,11 @@ Playwright Test or pytest-playwright code (`hercules export`, see
 [Exporting runs as code](docs/guide/exporting-code.md)). Cases run in Chromium, Chrome, Edge,
 Firefox or WebKit, with any Playwright launch and context option: locale, time zone, a
 signed-in auth JSON, headers, a proxy (see [Browsers and browser options](docs/guide/browsers.md)). A run can also
-drive a remote Chromium over CDP, such as [Browser Use](https://browser-use.com) cloud browsers: set
-`HERCULES_CDP_ENDPOINT` (see [A remote browser over CDP](docs/guide/browsers.md#a-remote-browser-over-cdp)). Mobile web and native app testing are in v2 (see
+drive a remote Chromium in a fresh context. Set `HERCULES_CDP_ENDPOINT` to a browser-level CDP URL
+from [Browser Use](https://browser-use.com) or an already running browser, such as a browser
+with a [Cloudbrowser CDP link](https://cloudbrowser.tv/docs/connections). See
+[A remote browser over CDP](docs/guide/browsers.md#a-remote-browser-over-cdp) for session and sign-in behavior.
+Mobile web and native app testing are in v2 (see
 [Mobile testing](docs/guide/mobile-testing.md)).
 
 ## Contributing
