@@ -27,7 +27,8 @@ a first miss, scrolling after later ones) and decide again without the elements 
 failed, at most ``max_recoveries`` times and ``max_actions`` actions. When acting on the
 case reading still fails (at once, for a control the reading only inferred), the step is
 read once more on the page as it is (``reread``): the model plans what the step still
-needs, given what was done. A failure never repeats the actions that already succeeded.
+needs, given what was done. A failure never repeats the actions that already succeeded, and a click or
+key press that reports an error is tried again only when the page shows it did not land (unchanged address and text).
 The page is let settle (a navigation in flight, the page's data requests, network idle,
 then the DOM, animations and loading indicators during perception; all bounded) before it
 is perceived, continued from, or checked. Expectations no literal check can hold are judged by a
@@ -139,6 +140,9 @@ _VISUAL_PASS = 0.6
 _VISUAL_PURPOSE = "visual"
 # Choosing an option: from a drop-down (select) or by ticking a radio button or checkbox (check).
 _CHOICE_KINDS = frozenset({"select", "check"})
+# Actions that are not idempotent (a second click counts twice): one that reports an error is repeated only when the
+# page shows it did not land.
+_ONCE_KINDS = frozenset({"click", "press"})
 # Failures of an action on the case reading after which the step is read again on the page as it is.
 _REREAD_ERRORS = frozenset({"TargetNotFound", "LowConfidence", "ActionFailed", "TargetGone", "AmbiguousStep"})
 _PAGE_TEXT_CLIP = 6000
@@ -1253,9 +1257,14 @@ class StepRunner(AutomationRecorder):
         if deps.control is not None:
             await self._human_checks(state, md)
         before = self._page_url()
+        mark = await self._page_mark() if state["kind"] in _ONCE_KINDS else None
         result = await self._perform(state["kind"], locator, intent, state.get("value"), index=state["index"])
         deps.events.emit("action", step=state["index"], action=state["kind"], target=f"md_{md}", ok=bool(result.ok))
         update: dict[str, Any] = {"locator": locator, "actions": state["actions"] + 1, **recorded}
+        if state["kind"] in _ONCE_KINDS and not result.ok and getattr(result, "kind", None) is None and getattr(result, "retry", True):
+            result, stop = await self._landed(state, update, md, mark, result)
+            if stop:
+                return update
         failure = getattr(result, "kind", None)
         entry = state["kind"] in ("fill", "select")
         if not result.ok and entry and failure in _DEPENDENCY_KINDS:
@@ -1298,6 +1307,31 @@ class StepRunner(AutomationRecorder):
             if state["kind"] in ("upload", "download"):
                 update["primary"] = state.get("primary") or (problem, "ActionFailed")
         return update
+
+    async def _page_mark(self) -> tuple[str, str] | None:
+        """The page's address and visible text, to tell whether an action that reported an error changed it (None: unread)."""
+        try:
+            return self._page_url(), await self.deps.actions.page_text(self.deps.page)
+        except Exception:  # an unreadable page is "unknown", never "unchanged"
+            return None
+
+    async def _landed(self, state: StepState, update: dict[str, Any], md: int, mark: tuple[str, str] | None, result: Any) -> tuple[Any, bool]:
+        """A click or key press that reported an error may still have landed (the page kept busy past the time limit, a
+        navigation cut it short). It is never repeated unless the page shows it did not land (#245): the page unchanged
+        lets recovery try again; a changed page counts it as done (noted on the step); a page that cannot be compared
+        fails the step. Returns the result to go on with and whether the step's course ends here."""
+        redact = self.deps.data.redact
+        after = await self._page_mark()
+        name = redact(_element_name(state["snapshot"], md))
+        if mark is not None and after == mark:
+            return result, False
+        if mark is None or after is None:
+            problem = redact(f"the {state['kind']} on '{name}' reported an error ({result.detail}) and the page could not be compared with before it: it may have been done, so it is not repeated")
+            update.update(outcome="fail", problem=problem, error_class="ActionUncertain")
+            return result, True
+        note = redact(f"the {state['kind']} on '{name}' reported an error ({result.detail}) but the page changed after it: it was counted as done and not repeated")
+        update["notes"] = update.get("notes", state.get("notes", ())) + (note,)
+        return dataclasses.replace(result, ok=True, detail=note), False
 
     # ------------------------------------------------------------------ fields
 
