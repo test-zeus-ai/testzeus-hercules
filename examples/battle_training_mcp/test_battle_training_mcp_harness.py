@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
 
 import battle_training_mcp_harness as mod
@@ -14,6 +14,9 @@ import battle_training_mcp_harness as mod
 class _MockMCPHandler(BaseHTTPRequestHandler):
     initialized_sessions: ClassVar[set[str]] = set()
     invalid_schema_mode: ClassVar[bool] = False
+    page2_error_mode: ClassVar[bool] = False
+    multiline_open_sse_mode: ClassVar[bool] = False
+    release_stream: ClassVar[threading.Event] = threading.Event()
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -75,19 +78,26 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
                         },
                     }
                 else:
-                    resp = {
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "result": {
-                            "tools": [
-                                {
-                                    "name": "submit_move",
-                                    "description": "Submit a move",
-                                    "inputSchema": {"type": "object", "properties": {}},
-                                }
-                            ]
-                        },
-                    }
+                    if self.page2_error_mode:
+                        resp = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {"code": -32603, "message": "Internal pagination failure"},
+                        }
+                    else:
+                        resp = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "tools": [
+                                    {
+                                        "name": "submit_move",
+                                        "description": "Submit a move",
+                                        "inputSchema": {"type": "object", "properties": {}},
+                                    }
+                                ]
+                            },
+                        }
                 events.append(resp)
         elif method == "tools/call":
             resp = {
@@ -101,6 +111,23 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
                 {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "unknown"}}
             )
 
+        if self.multiline_open_sse_mode:
+            chunks: list[str] = []
+            for ev in events:
+                pretty = json.dumps(ev, indent=2)
+                data_block = "\n".join(f"data: {ln}" for ln in pretty.splitlines())
+                chunks.append(f"event: message\n{data_block}\n\n")
+            payload = "".join(chunks).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Mcp-Session-Id", "hercules-sess-1")
+            self.end_headers()
+            self.wfile.write(payload)
+            self.wfile.flush()
+            # Keep the stream open briefly to prove the client stops once the matching ID arrives
+            self.release_stream.wait(timeout=3.0)
+            return
+
         payload = "".join(f"event: message\ndata: {json.dumps(ev)}\n\n" for ev in events).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -113,7 +140,7 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
 class TestBattleTrainingMCPHarness(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.server = HTTPServer(("127.0.0.1", 0), _MockMCPHandler)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _MockMCPHandler)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -126,6 +153,12 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
     def setUp(self) -> None:
         _MockMCPHandler.initialized_sessions.clear()
         _MockMCPHandler.invalid_schema_mode = False
+        _MockMCPHandler.page2_error_mode = False
+        _MockMCPHandler.multiline_open_sse_mode = False
+        _MockMCPHandler.release_stream = threading.Event()
+
+    def tearDown(self) -> None:
+        _MockMCPHandler.release_stream.set()
 
     def test_verify_server_and_read_only_guard(self) -> None:
         harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
@@ -148,6 +181,21 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         report = harness.verify_server(min_tools=2)
         self.assertFalse(report.passed)
         self.assertTrue(any("invalid inputSchema" in err for err in report.errors))
+
+    def test_verify_server_fails_on_paginated_rpc_error(self) -> None:
+        _MockMCPHandler.page2_error_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1)
+        self.assertFalse(report.passed)
+        self.assertTrue(any("tools/list RPC error" in err for err in report.errors))
+
+    def test_multiline_sse_and_open_stream_stops_on_match(self) -> None:
+        _MockMCPHandler.multiline_open_sse_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp", timeout=1)
+        report = harness.verify_server(min_tools=2)
+        self.assertTrue(report.passed)
+        self.assertEqual(report.tool_count, 2)
+        self.assertEqual(report.tools, ["get_status", "submit_move"])
 
 
 if __name__ == "__main__":

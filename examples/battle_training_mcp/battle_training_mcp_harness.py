@@ -38,6 +38,45 @@ READ_ONLY_ALLOWLIST: frozenset[str] = frozenset(
 )
 
 
+def _decode_sse_payload(payload: str) -> list[Any]:
+    payload = payload.strip()
+    if not payload or payload == "[DONE]":
+        return []
+    try:
+        item = json.loads(payload)
+    except ValueError:
+        return []
+    return item if isinstance(item, list) else [item]
+
+
+def _matches_rpc_id(item: Any, expected_id: int) -> bool:
+    return (
+        isinstance(item, dict)
+        and item.get("id") == expected_id
+        and ("result" in item or "error" in item)
+    )
+
+
+def _iter_sse_events(text: str) -> list[Any]:
+    """Decode complete SSE events, joining multi-line ``data:`` fields with newlines."""
+    items: list[Any] = []
+    data_lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip("\r")
+        if line == "":
+            if data_lines:
+                items.extend(_decode_sse_payload("\n".join(data_lines)))
+                data_lines = []
+        elif line.startswith("data:"):
+            val = line[5:]
+            if val.startswith(" "):
+                val = val[1:]
+            data_lines.append(val)
+    if data_lines:
+        items.extend(_decode_sse_payload("\n".join(data_lines)))
+    return items
+
+
 def parse_json_or_sse(raw: bytes, expected_id: int | None = None) -> Any:
     """Decode JSON or Streamable HTTP SSE (`data: {...}`) responses.
 
@@ -56,27 +95,12 @@ def parse_json_or_sse(raw: bytes, expected_id: int | None = None) -> Any:
         else:
             candidates.append(parsed)
     except ValueError:
-        for line in text.splitlines():
-            if line.startswith("data:"):
-                payload = line[5:].strip()
-                if payload and payload != "[DONE]":
-                    try:
-                        item = json.loads(payload)
-                        if isinstance(item, list):
-                            candidates.extend(item)
-                        else:
-                            candidates.append(item)
-                    except ValueError:
-                        continue
+        candidates.extend(_iter_sse_events(text))
     if not candidates:
         return text
     if expected_id is not None:
         for item in candidates:
-            if (
-                isinstance(item, dict)
-                and item.get("id") == expected_id
-                and ("result" in item or "error" in item)
-            ):
+            if _matches_rpc_id(item, expected_id):
                 return item
         raise ValueError(f"No JSON-RPC response matching id={expected_id} found in payload")
     return candidates[0]
@@ -151,6 +175,28 @@ class ReadOnlyMCPHarness:
                 self.session_id = hdrs["mcp-session-id"]
             resp.read()
 
+    def _read_sse_for_id(self, resp: Any, expected_id: int) -> dict[str, Any]:
+        """Consume an SSE response incrementally and stop once ``expected_id`` arrives."""
+        data_lines: list[str] = []
+        for raw_line in resp:
+            line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+            if line == "":
+                if data_lines:
+                    for item in _decode_sse_payload("\n".join(data_lines)):
+                        if _matches_rpc_id(item, expected_id):
+                            return item
+                    data_lines = []
+            elif line.startswith("data:"):
+                val = line[5:]
+                if val.startswith(" "):
+                    val = val[1:]
+                data_lines.append(val)
+        if data_lines:
+            for item in _decode_sse_payload("\n".join(data_lines)):
+                if _matches_rpc_id(item, expected_id):
+                    return item
+        raise ValueError(f"No JSON-RPC response matching id={expected_id} found in SSE stream")
+
     def rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         req_id = self._next_id()
         payload: dict[str, Any] = {
@@ -165,6 +211,9 @@ class ReadOnlyMCPHarness:
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             if "mcp-session-id" in hdrs:
                 self.session_id = hdrs["mcp-session-id"]
+            content_type = hdrs.get("content-type", "").lower()
+            if "text/event-stream" in content_type:
+                return self._read_sse_for_id(resp, expected_id=req_id)
             parsed = parse_json_or_sse(resp.read(), expected_id=req_id)
             if not isinstance(parsed, dict):
                 raise TypeError(f"Expected JSON-RPC object, got {type(parsed).__name__}")
@@ -192,18 +241,22 @@ class ReadOnlyMCPHarness:
             if cursor is not None:
                 params["cursor"] = cursor
             res = self.rpc("tools/list", params)
-            result = res.get("result", {})
-            if isinstance(result, dict):
-                page_tools = result.get("tools", [])
-                if isinstance(page_tools, list):
-                    tools.extend(page_tools)
-                next_cursor = result.get("nextCursor")
-                if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
-                    break
-                seen_cursors.add(next_cursor)
-                cursor = next_cursor
-            else:
+            if "error" in res:
+                raise RuntimeError(f"tools/list RPC error: {res['error']}")
+            result = res.get("result")
+            if not isinstance(result, dict):
+                raise RuntimeError(
+                    f"tools/list returned invalid result payload: {type(result).__name__}"
+                )
+            page_tools = result.get("tools", [])
+            if not isinstance(page_tools, list):
+                raise RuntimeError("tools/list returned non-list 'tools' field")
+            tools.extend(page_tools)
+            next_cursor = result.get("nextCursor")
+            if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
                 break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
         return tools
 
     def call_read_only_tool(
@@ -222,7 +275,11 @@ class ReadOnlyMCPHarness:
         if not isinstance(server_info, dict) or not server_info.get("name"):
             errors.append("Missing serverInfo.name in initialize response")
 
-        tools = self.list_tools()
+        try:
+            tools = self.list_tools()
+        except RuntimeError as exc:
+            errors.append(str(exc))
+            tools = []
         names: list[str] = []
         for idx, tool in enumerate(tools):
             if not isinstance(tool, dict) or not tool.get("name"):
