@@ -19,6 +19,10 @@ updates:
     directory: "/ui"
     schedule:
       interval: "weekly"
+    ignore:
+      # jsdom 31.3 Blobs cannot be read by Vitest 5.1 (the export download test crashes); lift once Vitest supports it.
+      - dependency-name: "jsdom"
+        versions: [">=31.3.0"]
     groups:
       ui-minor-and-patch:
         update-types: ["minor", "patch"]
