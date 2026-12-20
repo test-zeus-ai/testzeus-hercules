@@ -6,11 +6,13 @@ import { ProPromo } from "./components/ProPromo";
 import { TESTZEUS_SITE, withUtm } from "./lib/links";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Icon, type IconName } from "./components/Icon";
+import { LanguagePicker } from "./components/LanguagePicker";
 import { Notifications } from "./components/Notifications";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
 import { dissolvePage } from "./lib/pageDissolve";
 import { useFont } from "./lib/font";
 import { useTheme } from "./lib/theme";
+import { I18nProvider, useI18n, type MessageKey } from "./lib/i18n";
 import type { Health } from "./lib/types";
 import { CasesScreen } from "./screens/Cases";
 import { DashboardScreen } from "./screens/Dashboard";
@@ -23,14 +25,14 @@ import { ModelsScreen } from "./screens/Models";
 import { RunDetailScreen } from "./screens/RunDetail";
 import { RunsScreen } from "./screens/Runs";
 
-const NAV: Array<{ href: string; label: string; icon: IconName; match: (path: string) => boolean; beta?: boolean }> = [
-  { href: "/", label: "Dashboard", icon: "dashboard", match: (path) => path === "/" },
-  { href: "/cases", label: "Cases", icon: "cases", match: (path) => path.startsWith("/cases") },
-  { href: "/runs", label: "Runs", icon: "runs", match: (path) => path.startsWith("/runs") },
-  { href: "/explore", label: "Explore", icon: "compass", match: (path) => path.startsWith("/explore"), beta: true },
-  { href: "/environments", label: "Environments", icon: "envs", match: (path) => path.startsWith("/environments") },
-  { href: "/models", label: "Models", icon: "models", match: (path) => path.startsWith("/models") },
-  { href: "/integrations", label: "Integrations", icon: "cloud", match: (path) => path.startsWith("/integrations") },
+const NAV: Array<{ href: string; label: MessageKey; icon: IconName; match: (path: string) => boolean; beta?: boolean }> = [
+  { href: "/", label: "nav.dashboard", icon: "dashboard", match: (path) => path === "/" },
+  { href: "/cases", label: "nav.cases", icon: "cases", match: (path) => path.startsWith("/cases") },
+  { href: "/runs", label: "nav.runs", icon: "runs", match: (path) => path.startsWith("/runs") },
+  { href: "/explore", label: "nav.explore", icon: "compass", match: (path) => path.startsWith("/explore"), beta: true },
+  { href: "/environments", label: "nav.environments", icon: "envs", match: (path) => path.startsWith("/environments") },
+  { href: "/models", label: "nav.models", icon: "models", match: (path) => path.startsWith("/models") },
+  { href: "/integrations", label: "nav.integrations", icon: "cloud", match: (path) => path.startsWith("/integrations") },
 ];
 
 const SIDEBAR_KEY = "hercules.sidebar.collapsed";
@@ -60,17 +62,18 @@ function Home() {
 }
 
 function SignedOut() {
+  const { t } = useI18n();
   return (
     <div className="signed-out" role="alertdialog" aria-modal="true" aria-labelledby="signed-out-title">
       <div className="signed-out-card">
         <Wordmark className="signed-out-brand" aria-hidden="true" />
-        <h2 id="signed-out-title">Signed out of Hercules</h2>
-        <p>The daemon no longer knows this browser (it was restarted, or the session ended).</p>
+        <h2 id="signed-out-title">{t("app.signedOut.title")}</h2>
+        <p>{t("app.signedOut.why")}</p>
         <p>
-          Run <code>hercules ui</code> in a terminal to get a new one-time sign-in link.
+          {t("app.signedOut.howBefore")} <code>hercules ui</code> {t("app.signedOut.howAfter")}
         </p>
         <p className="signed-out-foot">
-          Hercules is an open-source QA engine by{" "}
+          {t("app.signedOut.foot")}{" "}
           <a href={withUtm(TESTZEUS_SITE, "signed-out")} target="_blank" rel="noopener noreferrer">
             TestZeus
           </a>
@@ -82,6 +85,15 @@ function SignedOut() {
 }
 
 export function App() {
+  return (
+    <I18nProvider>
+      <Shell />
+    </I18nProvider>
+  );
+}
+
+function Shell() {
+  const { t } = useI18n();
   const [location] = useLocation();
   useTheme();
   useFont();
@@ -114,16 +126,16 @@ export function App() {
   return (
     <div className={`shell${collapsed ? " shell-collapsed" : ""}${animating ? " shell-animating" : ""}`}>
       <a className="skip-link" href="#main">
-        Skip to content
+        {t("app.skip")}
       </a>
       <aside className="sidebar">
-        <button type="button" className="sidebar-toggle" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"} title={collapsed ? "Expand" : "Collapse"}>
+        <button type="button" className="sidebar-toggle" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? t("app.sidebar.expand") : t("app.sidebar.collapse")} title={collapsed ? t("app.sidebar.expandShort") : t("app.sidebar.collapseShort")}>
           <Icon name="chevron" size={14} />
         </button>
-        <Link href="/" className="brand" aria-label="Hercules, a QA engine by TestZeus: dashboard">
+        <Link href="/" className="brand" aria-label={t("app.brand")}>
           <BrandLockup />
         </Link>
-        <nav aria-label="Main">
+        <nav aria-label={t("app.nav")}>
           <ul className="nav">
             {NAV.map((item) => {
               const current = item.match(location);
@@ -133,7 +145,7 @@ export function App() {
                     href={item.href}
                     className={`nav-link${current ? " nav-current" : ""}`}
                     aria-current={current ? "page" : undefined}
-                    title={collapsed ? item.label : undefined}
+                    title={collapsed ? t(item.label) : undefined}
                     onClick={(event) => {
                       // A plain click to another page dissolves the current one from the click (keyboard: from the tab).
                       if (current || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -142,9 +154,9 @@ export function App() {
                     }}
                   >
                     <Icon name={item.icon} size={17} />
-                    <span className="nav-label">{item.label}</span>
-                    {item.beta ? <span className="nav-beta">Beta</span> : null}
-                    {item.href === "/runs" && active > 0 ? <span className="nav-badge" aria-label={`${active} active`}>{active}</span> : null}
+                    <span className="nav-label">{t(item.label)}</span>
+                    {item.beta ? <span className="nav-beta">{t("app.beta")}</span> : null}
+                    {item.href === "/runs" && active > 0 ? <span className="nav-badge" aria-label={t("app.active", { count: active })}>{active}</span> : null}
                   </Link>
                 </li>
               );
@@ -157,22 +169,23 @@ export function App() {
             href="/settings"
             className={`nav-link settings-link${location.startsWith("/settings") ? " nav-current" : ""}`}
             aria-current={location.startsWith("/settings") ? "page" : undefined}
-            title={collapsed ? "Settings" : undefined}
+            title={collapsed ? t("nav.settings") : undefined}
           >
             <Icon name="settings" size={16} />
-            <span className="nav-label">Settings</span>
+            <span className="nav-label">{t("nav.settings")}</span>
           </Link>
+          <LanguagePicker className="sidebar-lang" />
           {health.data ? (
             <p className="daemon-info" title={health.data.project_dir}>
               <span className="daemon-dot" aria-hidden="true" /> v{health.data.version}
               <span className="daemon-project">{health.data.project_dir.split("/").pop()}</span>
             </p>
           ) : health.isError ? (
-            <p className="daemon-info daemon-down">Daemon unreachable</p>
+            <p className="daemon-info daemon-down">{t("app.daemonDown")}</p>
           ) : null}
-          <a className="made-by" href={withUtm(TESTZEUS_SITE, "made-by")} target="_blank" rel="noopener noreferrer" title="testzeus.com (new tab)">
-            <span className="nav-label">Made by</span> <Wordmark className="made-by-wordmark" aria-hidden="true" />
-            <span className="visually-hidden">TestZeus (testzeus.com, new tab)</span>
+          <a className="made-by" href={withUtm(TESTZEUS_SITE, "made-by")} target="_blank" rel="noopener noreferrer" title={t("app.madeByTitle")}>
+            <span className="nav-label">{t("app.madeBy")}</span> <Wordmark className="made-by-wordmark" aria-hidden="true" />
+            <span className="visually-hidden">{t("app.madeByHidden")}</span>
           </a>
         </div>
       </aside>
@@ -192,9 +205,9 @@ export function App() {
             <Route path="/settings" component={SettingsScreen} />
             <Route>
               <section className="page">
-                <h1>Not found</h1>
+                <h1>{t("app.notFound")}</h1>
                 <p>
-                  <Link href="/">Back to the dashboard</Link>
+                  <Link href="/">{t("app.backToDashboard")}</Link>
                 </p>
               </section>
             </Route>

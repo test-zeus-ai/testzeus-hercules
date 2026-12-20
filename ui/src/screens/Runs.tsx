@@ -8,17 +8,18 @@ import { StatusChip } from "../components/StatusChip";
 import { api, remove } from "../lib/api";
 import { isRunList } from "../lib/guards";
 import { stepLabel } from "../lib/timeline";
-import { agentName, deleteRunPrompt, failingStep, formatCost, formatDateTime, formatDuration, localZoneName, runMode, runSeconds } from "../lib/format";
+import { agentName, failingStep, formatCost, formatDateTime, formatDuration, localZoneName, runMode, runSeconds } from "../lib/format";
 import { FINAL_STATUSES, type RunView } from "../lib/types";
+import { useI18n, type MessageKey } from "../lib/i18n";
 
 const FILTERS = [
-  { id: "all", label: "All" },
-  { id: "active", label: "Active" },
-  { id: "failed", label: "Failed" },
-  { id: "passed", label: "Passed" },
-  { id: "error", label: "Error" },
-  { id: "cancelled", label: "Cancelled" },
-] as const;
+  { id: "all", label: "runs.filter.all" },
+  { id: "active", label: "runs.filter.active" },
+  { id: "failed", label: "runs.filter.failed" },
+  { id: "passed", label: "runs.filter.passed" },
+  { id: "error", label: "runs.filter.error" },
+  { id: "cancelled", label: "runs.filter.cancelled" },
+] as const satisfies ReadonlyArray<{ id: string; label: MessageKey }>;
 type FilterId = (typeof FILTERS)[number]["id"];
 
 /** Newest runs the list shows; older ones stay in .hercules/runs and open by their URL. */
@@ -56,6 +57,7 @@ function useFilters() {
 }
 
 export function RunsScreen() {
+  const { t, tn, locale } = useI18n();
   const [, navigate] = useLocation();
   const client = useQueryClient();
   const filters = useFilters();
@@ -91,80 +93,86 @@ export function RunsScreen() {
     <section className="page" aria-labelledby="runs-title">
       <header className="page-head">
         <div>
-          <h1 id="runs-title">Runs</h1>
-          <p className="page-sub">Queued, running and finished runs of this project, newest first.</p>
+          <h1 id="runs-title">{t("nav.runs")}</h1>
+          <p className="page-sub">{t("runs.sub")}</p>
         </div>
         <button type="button" className="button button-primary" onClick={() => setStarting(true)}>
-          <Icon name="play" size={14} /> Start a run
+          <Icon name="play" size={14} /> {t("dash.start")}
         </button>
       </header>
 
       <div className="toolbar" role="search">
-        <div className="segmented" role="group" aria-label="Filter by status">
+        <div className="segmented" role="group" aria-label={t("runs.filterStatus")}>
           {FILTERS.map((item) => (
             <button key={item.id} type="button" className={`segment${filters.status === item.id ? " segment-on" : ""}`} aria-pressed={filters.status === item.id} onClick={() => {
                 if (item.id === filters.status) return;
                 filters.setStatus(item.id);
                 setSwitches((count) => count + 1);
               }}>
-              {item.label}
+              {t(item.label)}
               <span className="segment-count">{counts[item.id] ?? 0}</span>
             </button>
           ))}
         </div>
         <div className="field-inline">
-          <select aria-label="Filter by mode" value={filters.mode} onChange={(event) => filters.setMode(event.target.value)}>
-            <option value="any">Any mode</option>
-            <option value="pure">Pure</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="test">Test decider</option>
+          <select aria-label={t("runs.filterMode")} value={filters.mode} onChange={(event) => filters.setMode(event.target.value)}>
+            <option value="any">{t("runs.mode.any")}</option>
+            <option value="pure">{t("runs.mode.pure")}</option>
+            <option value="hybrid">{t("runs.mode.hybrid")}</option>
+            <option value="test">{t("runs.mode.test")}</option>
           </select>
         </div>
         <label className="search">
           <Icon name="search" size={14} />
-          <span className="visually-hidden">Search runs</span>
-          <input type="search" placeholder="Case, title or run id" value={filters.query} onChange={(event) => filters.setQuery(event.target.value)} />
+          <span className="visually-hidden">{t("runs.search")}</span>
+          <input type="search" placeholder={t("runs.searchPlaceholder")} value={filters.query} onChange={(event) => filters.setQuery(event.target.value)} />
         </label>
       </div>
 
       {filters.batch ? (
         <p className="callout callout-note batch-note" role="note">
           <span>
-            Showing the {all.length} {all.length === 1 ? "run" : "runs"} of one folder run{batchFolder !== null ? <> of <strong>{batchFolder || "all cases"}</strong></> : null}.
+            {tn("runs.batch", all.length)}
+            {batchFolder !== null ? (
+              <>
+                {t("runs.batchOf")} <strong>{batchFolder || t("runs.allCases")}</strong>
+              </>
+            ) : null}
+            {t("start.period")}
           </span>
           <button type="button" className="link-button" onClick={filters.clearBatch}>
-            Show all runs
+            {t("runs.showAll")}
           </button>
         </p>
       ) : null}
 
       {all.length >= RUN_LIMIT ? (
         <p className="callout callout-note" role="note">
-          Showing the newest {RUN_LIMIT} runs; filters and counts cover these only. Older runs stay in <code>.hercules/runs</code> and open at <code>/runs/&lt;run id&gt;</code>.
+          {t("runs.limitBefore", { limit: RUN_LIMIT })} <code>.hercules/runs</code> {t("runs.limitMiddle")} <code>/runs/&lt;run id&gt;</code>{t("start.period")}
         </p>
       ) : null}
 
-      {runs.isError ? <p className="callout callout-fail">Could not load runs: {(runs.error as Error).message}</p> : null}
+      {runs.isError ? <p className="callout callout-fail">{t("runs.loadError", { message: (runs.error as Error).message })}</p> : null}
       {drop.error ? (
         <p className="callout callout-fail" role="alert">
           {(drop.error as Error).message}
         </p>
       ) : null}
-      {runs.isPending ? <p className="muted">Loading runs…</p> : null}
+      {runs.isPending ? <p className="muted">{t("runs.loading")}</p> : null}
 
       {runs.data && visible.length === 0 ? (
         <div key={switches} className={`empty${switches ? " stagger-in" : ""}`}>
           {all.length === 0 ? (
             <div className="empty-hero">
               <Bugsy />
-              <p className="empty-title">No runs yet.</p>
-              <p>Start a run from one of your cases and watch it live here.</p>
+              <p className="empty-title">{t("runs.emptyTitle")}</p>
+              <p>{t("runs.emptyBody")}</p>
               <button type="button" className="button" onClick={() => setStarting(true)}>
-                Start the first run
+                {t("runs.startFirst")}
               </button>
             </div>
           ) : (
-            <p>No runs match these filters.</p>
+            <p>{t("runs.noMatch")}</p>
           )}
         </div>
       ) : null}
@@ -174,19 +182,19 @@ export function RunsScreen() {
           <table className="table runs-table">
             <thead>
               <tr>
-                <th scope="col">Status</th>
-                <th scope="col">Case</th>
-                <th scope="col">Mode</th>
-                <th scope="col">Started ({localZoneName()})</th>
+                <th scope="col">{t("dash.col.status")}</th>
+                <th scope="col">{t("dash.col.case")}</th>
+                <th scope="col">{t("dash.col.mode")}</th>
+                <th scope="col">{t("runs.col.started", { zone: localZoneName(new Date(), locale) })}</th>
                 <th scope="col" className="num">
-                  Duration
+                  {t("dash.col.duration")}
                 </th>
                 <th scope="col" className="num">
-                  Cost
+                  {t("runs.col.cost")}
                 </th>
-                <th scope="col">Failing step</th>
+                <th scope="col">{t("runs.col.failing")}</th>
                 <th scope="col">
-                  <span className="visually-hidden">Actions</span>
+                  <span className="visually-hidden">{t("runs.col.actions")}</span>
                 </th>
               </tr>
             </thead>
@@ -208,19 +216,19 @@ export function RunsScreen() {
                       </Link>
                       <span className="run-meta mono">
                         {run.run_id}
-                        {run.parent_run_id ? " · re-run" : ""}
-                        {run.started_by === "agent" ? ` · via ${agentName(run.agent)}` : ""}
+                        {run.parent_run_id ? t("runs.rerunTag") : ""}
+                        {run.started_by === "agent" ? t("runs.via", { agent: agentName(run.agent, t("notify.agent")) }) : ""}
                       </span>
                       {run.status === "running" && run.current_step ? (
                         <span className="run-progress">
-                          Step {run.current_step}/{run.total_steps ?? "?"}: {run.current_action}
+                          {t("runs.progress", { step: run.current_step, total: run.total_steps ?? "?", action: run.current_action ?? "" })}
                         </span>
                       ) : null}
                     </td>
                     <td>
                       <span className={`tag tag-${runMode(run)}`}>{runMode(run)}</span>
                     </td>
-                    <td className="nowrap">{formatDateTime(run.started_at ?? run.created_at)}</td>
+                    <td className="nowrap">{formatDateTime(run.started_at ?? run.created_at, locale)}</td>
                     <td className="num">{formatDuration(runSeconds(run))}</td>
                     <td className="num">{formatCost(run.result?.cost.usd)}</td>
                     <td className="cell-failing">
@@ -237,20 +245,20 @@ export function RunsScreen() {
                       )}
                     </td>
                     <td className="cell-actions">
-                      <button type="button" className="button button-small" disabled={!final} onClick={() => setRerunOf({ run, scope: "whole" })} title="Run the case again; change its options first">
-                        <Icon name="rerun" size={13} /> Re-run
+                      <button type="button" className="button button-small" disabled={!final} onClick={() => setRerunOf({ run, scope: "whole" })} title={t("runs.rerunTitle")}>
+                        <Icon name="rerun" size={13} /> {t("runs.rerun")}
                       </button>
                       <button
                         type="button"
                         className="button button-small button-ghost button-danger-text"
                         disabled={!final || drop.isPending}
                         onClick={() => {
-                          if (window.confirm(deleteRunPrompt(run.run_id))) drop.mutate(run.run_id);
+                          if (window.confirm(t("runs.deletePrompt", { id: run.run_id }))) drop.mutate(run.run_id);
                         }}
-                        aria-label={`Delete run ${run.run_id}`}
-                        title={final ? "Delete this run and its evidence" : "Cancel the run before deleting it"}
+                        aria-label={t("runs.deleteLabel", { id: run.run_id })}
+                        title={final ? t("runs.deleteTitle") : t("runs.deleteBlocked")}
                       >
-                        Delete
+                        {t("runs.delete")}
                       </button>
                     </td>
                   </tr>

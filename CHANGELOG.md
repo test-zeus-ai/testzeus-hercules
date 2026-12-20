@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- UI language switcher with Simplified Chinese (#228, requested by @19863333636): pick English or
+  简体中文 in the sidebar or under Settings; the choice is remembered, and the first visit follows
+  the browser's language. The Dashboard, Runs list, start-run dialog, Settings, sidebar, status
+  labels and notifications are translated; case names, steps, readings and logs are never translated.
+
 ## 2.2.0 (2026-12-12)
 
 - **A run's browser can be a remote Chromium over CDP, such as Browser Use**: set

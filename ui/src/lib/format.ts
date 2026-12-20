@@ -28,27 +28,27 @@ export function formatPercent(probability: number | null | undefined): string {
   return `${Math.round(percent)}%`;
 }
 
-export function formatTime(iso: string | null | undefined): string {
+export function formatTime(iso: string | null | undefined, locale?: string): string {
   if (!iso) return "–";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "–";
   const today = new Date();
   const sameDay = date.toDateString() === today.toDateString();
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return sameDay ? time : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+  const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return sameDay ? time : `${date.toLocaleDateString(locale, { month: "short", day: "numeric" })} ${time}`;
 }
 
-/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time). */
-export function formatDateTime(iso: string | null | undefined): string {
+/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time), in the UI's language (English by default). */
+export function formatDateTime(iso: string | null | undefined, locale: string = "en-US"): string {
   if (!iso) return "–";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "–";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+  return date.toLocaleString(locale, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: locale.startsWith("en") ? true : undefined });
 }
 
 /** The device's time zone as a short name ("IST", "PST", or "GMT+5:30" where no short name exists). */
-export function localZoneName(at: Date = new Date()): string {
-  return new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "local time";
+export function localZoneName(at: Date = new Date(), locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "local time";
 }
 
 /** Seconds a run took (result), or has been running so far. */
@@ -100,8 +100,8 @@ const AGENT_NAMES: Record<string, string> = {
 };
 
 /** The display name of the coding agent that started a run. */
-export function agentName(agent: string | null | undefined): string {
-  return (agent && AGENT_NAMES[agent]) || "a coding agent";
+export function agentName(agent: string | null | undefined, fallback = "a coding agent"): string {
+  return (agent && AGENT_NAMES[agent]) || fallback;
 }
 
 /** A path as the UI shows it: inside a run folder from ``.hercules/`` on, under a home folder as ``~/...``, else as is.

@@ -4,6 +4,7 @@
 // then (it reloaded, or the browser put a background tab to sleep), so that is still news.
 
 import { FINISHED, MISSIONS, type SessionView, type Severity } from "../explore";
+import { EN, type Translator } from "../i18n";
 import { agentName, formatCost, formatDuration, runSeconds } from "../format";
 import { FINAL_STATUSES, type BatchSummary, type RunStatus, type RunView } from "../types";
 import type { NotifyPrefs } from "./prefs";
@@ -239,94 +240,96 @@ export function runName(run: RunView): string {
   return run.title || run.case_id || run.run_id;
 }
 
-function byAgent(run: RunView): string | null {
-  return run.started_by === "agent" ? `started by ${agentName(run.agent)}` : null;
+function byAgent(run: RunView, tr: Translator): string | null {
+  return run.started_by === "agent" ? tr.t("notify.byAgent", { agent: agentName(run.agent, tr.t("notify.agent")) }) : null;
 }
 
 function join(...parts: Array<string | null | undefined | false>): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-function stepsDone(run: RunView): string | null {
-  return run.total_steps ? `${run.steps_done} of ${run.total_steps} steps done` : null;
+function stepsDone(run: RunView, tr: Translator): string | null {
+  return run.total_steps ? tr.t("notify.stepsDone", { done: run.steps_done, total: run.total_steps }) : null;
 }
 
-function runMessage(run: RunView): Draft {
+function runMessage(run: RunView, tr: Translator): Draft {
   const name = runName(run);
-  const base = { href: `/runs/${run.run_id}`, action: "View run" };
+  const base = { href: `/runs/${run.run_id}`, action: tr.t("notify.viewRun") };
   const seconds = runSeconds(run);
   const took = seconds === null ? null : formatDuration(seconds);
   switch (run.status) {
     case "passed":
-      return { ...base, type: "success", title: `${name} passed`, body: join(took, byAgent(run)) };
+      return { ...base, type: "success", title: tr.t("notify.passed", { name }), body: join(took, byAgent(run, tr)) };
     case "failed":
-      return { ...base, type: "error", title: `${name} failed`, body: join(run.reason || stepsDone(run), byAgent(run)) };
+      return { ...base, type: "error", title: tr.t("notify.failed", { name }), body: join(run.reason || stepsDone(run, tr), byAgent(run, tr)) };
     case "cancelled":
-      return { ...base, type: "info", title: `${name} was cancelled`, body: join(stepsDone(run), byAgent(run)) };
+      return { ...base, type: "info", title: tr.t("notify.cancelled", { name }), body: join(stepsDone(run, tr), byAgent(run, tr)) };
     default:
-      return { ...base, type: "error", title: `${name} stopped with an error`, body: join(run.reason, byAgent(run)) };
+      return { ...base, type: "error", title: tr.t("notify.errored", { name }), body: join(run.reason, byAgent(run, tr)) };
   }
 }
 
-function batchMessage({ batch, folder, total, counts }: BatchSummary): Draft {
+function batchMessage({ batch, folder, total, counts }: BatchSummary, tr: Translator): Draft {
   const passed = counts.passed ?? 0;
   const failed = (counts.failed ?? 0) + (counts.error ?? 0);
   const cancelled = counts.cancelled ?? 0;
+  const tally = join(tr.t("notify.batchPassed", { count: passed }), failed > 0 && tr.t("notify.batchFailed", { count: failed }), cancelled > 0 && tr.t("notify.batchCancelled", { count: cancelled }));
   return {
     type: failed ? "error" : "success",
-    title: `${folder || "Folder run"}: ${join(`${passed} passed`, failed > 0 && `${failed} failed`, cancelled > 0 && `${cancelled} cancelled`)}`,
-    body: `${total} ${total === 1 ? "run" : "runs"} finished`,
+    title: `${folder || tr.t("notify.folderRun")}: ${tally}`,
+    body: tr.tn("notify.batchFinished", total),
     href: `/runs?batch=${encodeURIComponent(batch)}`,
-    action: "View runs",
+    action: tr.t("notify.viewRuns"),
   };
 }
 
-function approvalMessage(run: RunView): Draft {
+function approvalMessage(run: RunView, tr: Translator): Draft {
   const name = runName(run);
-  const base = { type: "warning" as const, href: `/runs/${run.run_id}`, action: "Review" };
-  if (run.status === "needs_plan_approval") return { ...base, title: `Review the plan for ${name}`, body: join("The run waits for your go-ahead", byAgent(run)) };
+  const base = { type: "warning" as const, href: `/runs/${run.run_id}`, action: tr.t("notify.review") };
+  if (run.status === "needs_plan_approval") return { ...base, title: tr.t("notify.reviewPlan", { name }), body: join(tr.t("notify.waitsGoAhead"), byAgent(run, tr)) };
   const asked = run.approval;
-  if (!asked) return { ...base, title: `Approve the steps for ${name}`, body: join("Drafted from a description; it starts once you approve", byAgent(run)) };
-  const deadline = asked.asked_at && asked.timeout_s ? new Date(Date.parse(asked.asked_at) + asked.timeout_s * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : null;
-  const step = asked.step ? `Step ${asked.step}` : null;
+  if (!asked) return { ...base, title: tr.t("notify.approveSteps", { name }), body: join(tr.t("notify.drafted"), byAgent(run, tr)) };
+  const deadline = asked.asked_at && asked.timeout_s ? new Date(Date.parse(asked.asked_at) + asked.timeout_s * 1000).toLocaleTimeString(tr.locale, { hour: "2-digit", minute: "2-digit" }) : null;
+  const step = asked.step ? tr.t("notify.step", { step: asked.step }) : null;
   const what = asked.action || asked.reason;
-  return { ...base, title: `${name} needs your approval`, body: join(step && what ? `${step}: ${what}` : step || what, deadline && `answer by ${deadline}`) };
+  return { ...base, title: tr.t("notify.needsApproval", { name }), body: join(step && what ? `${step}: ${what}` : step || what, deadline && tr.t("notify.answerBy", { time: deadline })) };
 }
 
 const SEVERITY_ORDER: readonly Severity[] = ["P0", "P1", "P2", "P3"];
 
-function exploreMessage(session: SessionView): Draft {
+function exploreMessage(session: SessionView, tr: Translator): Draft {
   const mission = MISSIONS.find((item) => item.id === session.spec.mission)?.label ?? "Explore";
-  const base = { href: `/explore/${session.id}`, action: "Review findings" };
+  const base = { href: `/explore/${session.id}`, action: tr.t("notify.reviewFindings") };
   const findings = session.findings.length;
-  const counted = `${findings} ${findings === 1 ? "finding" : "findings"}`;
+  const counted = tr.tn("notify.findings", findings);
   const bySeverity = SEVERITY_ORDER.map((severity) => [severity, session.findings.filter((item) => (item.severity ?? item.proposed_severity) === severity).length] as const);
   const serious = bySeverity.filter(([severity, n]) => n > 0 && (severity === "P0" || severity === "P1")).map(([severity, n]) => `${n} ${severity}`);
   const summary = join(formatDuration(session.elapsed_s), formatCost(session.cost_usd));
   switch (session.status) {
     case "failed":
-      return { ...base, type: "error", title: `${mission} session failed`, body: join(session.message, findings > 0 && `${counted} so far`), action: "Open session" };
+      return { ...base, type: "error", title: tr.t("notify.sessionFailed", { mission }), body: join(session.message, findings > 0 && tr.t("notify.soFar", { findings: counted })), action: tr.t("notify.openSession") };
     case "stopped":
-      return { ...base, type: "info", title: `${mission} session stopped: ${counted} so far`, body: summary };
+      return { ...base, type: "info", title: tr.t("notify.sessionStopped", { mission, findings: counted }), body: summary };
     default:
-      return { ...base, type: serious.length ? "warning" : "success", title: `${mission} session finished: ${counted}${serious.length ? ` (${serious.join(", ")})` : ""}`, body: summary };
+      return { ...base, type: serious.length ? "warning" : "success", title: `${tr.t("notify.sessionFinished", { mission, findings: counted })}${serious.length ? ` (${serious.join(", ")})` : ""}`, body: summary };
   }
 }
 
-export function message(event: Exclude<NotifyEvent, { kind: "approval-cleared" }>): Message {
-  const draft = draftOf(event);
+/** A notifier event as a toast's text, in the UI's language (English by default). */
+export function message(event: Exclude<NotifyEvent, { kind: "approval-cleared" }>, tr: Translator = EN): Message {
+  const draft = draftOf(event, tr);
   return { ...draft, sticky: draft.type === "error" || draft.type === "warning" };
 }
 
-function draftOf(event: Exclude<NotifyEvent, { kind: "approval-cleared" }>): Draft {
+function draftOf(event: Exclude<NotifyEvent, { kind: "approval-cleared" }>, tr: Translator): Draft {
   switch (event.kind) {
     case "run":
-      return runMessage(event.run);
+      return runMessage(event.run, tr);
     case "batch":
-      return batchMessage(event.summary);
+      return batchMessage(event.summary, tr);
     case "approval":
-      return approvalMessage(event.run);
+      return approvalMessage(event.run, tr);
     case "explore":
-      return exploreMessage(event.session);
+      return exploreMessage(event.session, tr);
   }
 }

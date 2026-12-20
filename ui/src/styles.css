@@ -481,6 +481,24 @@ code {
   font-size: var(--text-sm);
 }
 
+/* The language picker in the sidebar; a narrow sidebar has no room for it (Settings keeps one). */
+.sidebar-lang select {
+  min-height: 28px;
+  padding: 3px var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.shell-collapsed .sidebar-lang {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .sidebar-lang {
+    display: none;
+  }
+}
+
 .theme-toggle {
   justify-content: flex-start;
   gap: var(--space-3);

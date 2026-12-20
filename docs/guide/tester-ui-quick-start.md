@@ -93,3 +93,33 @@ step links to the full description.
     - it is **Ready**, not a draft.
 13. Optionally, open the passed run and select **Export as code** to keep it as a
     Playwright test in your repository (see [Exporting runs as code](exporting-code.md)).
+
+## Language
+
+The UI speaks English and Simplified Chinese (简体中文). Pick the language at the bottom of
+the sidebar, or under **Settings › Appearance** (the only place when the sidebar is
+collapsed or the window is narrow). The choice is remembered in this browser; until you
+pick one, the UI follows the browser's language (any Chinese opens in Simplified Chinese,
+anything else in English).
+
+Only the UI's own labels change. Case names, steps, readings, failure summaries, logs and
+anything a model wrote stay as they were written. Dates follow the chosen language.
+The Dashboard, the Runs list, the start-run dialog, Settings, the sidebar, status labels and
+notifications are translated; other screens still show English for now.
+
+### Adding a language
+
+The dictionaries live in `ui/src/lib/i18n/`:
+
+1. Copy `zh-CN.ts` to a file for the new locale (for example `ja.ts`), typed
+   `Partial<Messages>`, and translate the strings. A key that is not in `en.ts` is a type
+   error; a key you leave out falls back to English. Keep every `{placeholder}` as it is.
+2. Plural keys end in `.one` / `.other` (and `.few`, `.many`, ... where the language has
+   them, following `Intl.PluralRules`); add the forms your language uses.
+3. Add the locale to `LOCALES` and `DICTIONARIES` in `translate.ts`, with its name written
+   in that language, and extend `detectLocale` if the browser should pick it.
+4. Run `npm test` in `ui/`: the dictionary tests check for orphan keys, missing keys and
+   placeholders that do not match English.
+
+A new UI string goes into `en.ts` first, then into the other dictionaries; components read
+it with `const { t } = useI18n()` and `t("key", { name })`.

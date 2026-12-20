@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useI18n } from "../lib/i18n";
 
 interface Props {
   children: ReactNode;
@@ -31,20 +32,26 @@ export class ErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     const { error } = this.state;
     if (!error) return this.props.children;
-    return (
-      <section className="crash" role="alert" aria-labelledby="crash-title">
-        <h1 id="crash-title">This screen stopped working</h1>
-        <p>Something in the page went wrong while showing it. Your runs and cases are not affected: they live in the daemon and in .hercules/.</p>
-        <p className="crash-detail">{error.message || error.name}</p>
-        <div className="crash-actions">
-          <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
-            Reload the page
-          </button>
-          <a className="button button-ghost" href="/">
-            Back to runs
-          </a>
-        </div>
-      </section>
-    );
+    return <Crash error={error} />;
   }
+}
+
+/** The crash screen, in the UI's language (English above the language provider). */
+function Crash({ error }: { error: Error }) {
+  const { t } = useI18n();
+  return (
+    <section className="crash" role="alert" aria-labelledby="crash-title">
+      <h1 id="crash-title">{t("crash.title")}</h1>
+      <p>{t("crash.body")}</p>
+      <p className="crash-detail">{error.message || error.name}</p>
+      <div className="crash-actions">
+        <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
+          {t("crash.reload")}
+        </button>
+        <a className="button button-ghost" href="/">
+          {t("crash.back")}
+        </a>
+      </div>
+    </section>
+  );
 }

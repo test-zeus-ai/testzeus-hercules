@@ -9,6 +9,7 @@ import { away, clearTitleBadge, deliver, type Delivery } from "../lib/notify/del
 import { exploreEvents, followUps, newRunTracker, newSessionTracker, runEvents, wanted, type NotifyEvent, type RunPoll, type RunTracker, type SessionTracker } from "../lib/notify/events";
 import { useNotifyPrefs, type NotifyPrefs } from "../lib/notify/prefs";
 import { FINAL_STATUSES } from "../lib/types";
+import { translator, useI18n } from "../lib/i18n";
 
 /** Runs the notifier looks at: the newest ones, which is where a run that just ended is. */
 export const NOTIFY_RUN_LIMIT = 100;
@@ -77,19 +78,22 @@ toast.configure({ sound: false });
  */
 export function Notifications() {
   const prefs = useNotifyPrefs();
+  const { t } = useI18n();
   return (
     <>
       {/* Watching starts once the daemon has said what config.yaml wants (one health check). */}
       {prefs ? <Watch prefs={prefs} /> : null}
-      <Toaster position="top-center" labels={{ region: "Notifications" }} />
+      <Toaster position="top-center" labels={{ region: t("notify.region") }} />
     </>
   );
 }
 
 function Watch({ prefs }: { prefs: NotifyPrefs }) {
   const [path, navigate] = useLocation();
-  const live = useRef<Delivery>({ prefs, path, navigate });
-  live.current = { prefs, path, navigate };
+  const { locale } = useI18n();
+  const tr = translator(locale);
+  const live = useRef<Delivery>({ prefs, path, navigate, tr });
+  live.current = { prefs, path, navigate, tr };
 
   const runTracker = useRef<RunTracker | null>(null);
   runTracker.current ??= newRunTracker(readMark(RUNS_MARK));
