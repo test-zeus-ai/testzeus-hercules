@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Check in</title></head>
+<body>
+  <h1>Daily check-in</h1>
+  <p id="counter">Check-ins: 0</p>
+  <button type="button" id="checkin">Check in</button>
+  <script>
+    // The check-in is saved, then shown: the first click keeps the page busy past the click's time limit and only
+    // counts once its request has come back, so the click is reported as failed and its effect arrives late (#245).
+    let count = 0;
+    let first = true;
+    document.getElementById('checkin').addEventListener('click', () => {
+      if (first) {
+        first = false;
+        const end = Date.now() + 1500;
+        while (Date.now() < end) { /* busy */ }
+      }
+      fetch('checkin_fetch.html?saved=' + Date.now()).then(() => {
+        count += 1;
+        document.getElementById('counter').textContent = 'Check-ins: ' + count;
+      });
+    });
+  </script>
+</body>
+</html>

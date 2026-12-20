@@ -15,7 +15,7 @@ from testzeus_hercules.cases.models import Step
 from testzeus_hercules.engine import step_graph
 from testzeus_hercules.engine.step_graph import StepLimits, _within
 
-from tests.v2.engine_fixtures.fakes import FakeActions, FakePerceiver, LabelDecider, clicks, intent
+from tests.v2.engine_fixtures.fakes import FakeActions, FakePerceiver, FakeResult, LabelDecider, clicks, intent
 from tests.v2.test_engine_step_graph import Harness, on_page
 
 
@@ -127,30 +127,25 @@ def test_cancelling_the_awaiter_stops_the_step_work() -> None:
     assert asyncio.run(go())
 
 
-class LandsWithError(FakeActions):
-    """A click on ``md`` that changes the page (``text_after``) and still reports an error (#245)."""
+class FailsAfterOrBeforeSending(FakeActions):
+    """A click on ``md`` that reports an error, after its input was sent (``dispatched``: it may have landed) or before."""
 
-    def __init__(self, md: int, text_after: str | None, *, unreadable: bool = False) -> None:
-        super().__init__(text="Check-ins: 0", fail_mds=[md])
-        self.text_after = text_after
-        self.unreadable = unreadable
-        self.reads = 0
+    def __init__(self, md: int, *, dispatched: bool) -> None:
+        super().__init__(text="Check-ins: 0")
+        self.md = md
+        self.dispatched = dispatched
+        self.failed = False
 
     async def click(self, locator: Any, *, timeout_ms: int = 0) -> Any:
-        result = await super().click(locator, timeout_ms=timeout_ms)
-        if self.text_after is not None:
-            self.text = self.text_after
-        return result
-
-    async def page_text(self, page: Any) -> str:
-        self.reads += 1
-        if self.unreadable and self.reads > 1:
-            raise RuntimeError("the page is gone")
-        return self.text
+        self.calls.append(("click", locator.md))
+        if locator.md == self.md and not self.failed:
+            self.failed = True
+            return FakeResult(ok=False, detail="clicked failed: Timeout 5000ms exceeded.", dispatched=self.dispatched)
+        return FakeResult(ok=True, detail="clicked")
 
 
-def test_a_click_that_reports_an_error_but_changed_the_page_is_not_repeated(tmp_path: Path) -> None:
-    actions = LandsWithError(6, "Check-ins: 1")
+def test_a_click_that_failed_after_it_was_sent_is_not_repeated(tmp_path: Path) -> None:
+    actions = FailsAfterOrBeforeSending(6, dispatched=True)
     h = Harness(tmp_path, actions=actions)
 
     outcome = h.run(Step(action='click "Sign in"'))
@@ -160,27 +155,55 @@ def test_a_click_that_reports_an_error_but_changed_the_page_is_not_repeated(tmp_
     assert any("counted as done and not repeated" in note for note in outcome.notes), outcome.notes
 
 
-def test_a_click_that_reports_an_error_and_left_the_page_as_it_was_is_tried_again(tmp_path: Path) -> None:
+def test_a_click_that_failed_before_it_was_sent_is_tried_again(tmp_path: Path) -> None:
     from tests.v2.test_engine_step_graph import _md6_else_first
     from testzeus_hercules.decide.backends.stub import StubDecider
 
-    actions = LandsWithError(6, None)
+    actions = FailsAfterOrBeforeSending(6, dispatched=False)
     h = Harness(tmp_path, actions=actions, decider=StubDecider({"target": _md6_else_first}))
 
     outcome = h.run(Step(action='click "Sign in"'))
 
     assert outcome.status == "passed", outcome.actual
     clicked = [call[1] for call in actions.calls if call[0] == "click"]
-    assert clicked[0] == 6 and len(clicked) == 2, "the page shows the first click did not land: recovery may try again"
+    assert clicked[0] == 6 and len(clicked) == 2, "nothing reached the page: recovery tries again"
+    assert not any("counted as done" in note for note in outcome.notes)
 
 
-def test_a_click_whose_landing_cannot_be_checked_fails_the_step_without_a_retry(tmp_path: Path) -> None:
-    actions = LandsWithError(6, "Check-ins: 1", unreadable=True)
-    h = Harness(tmp_path, actions=actions)
+_COVERED = """Locator.click: Timeout 500ms exceeded.
+Call log:
+  - waiting for locator("#c")
+    - locator resolved to <button id="c">covered</button>
+  - attempting click action
+    2 x waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <div id="o"></div> intercepts pointer events
+    - retrying click action
+      - waiting 100ms"""
+_SENT = """Locator.click: Timeout 500ms exceeded.
+Call log:
+  - waiting for locator("#b")
+    - locator resolved to <button id="b">busy</button>
+  - attempting click action
+    - waiting for element to be visible, enabled and stable
+    - element is visible, enabled and stable
+    - scrolling into view if needed
+    - done scrolling
+    - performing click action"""
 
-    outcome = h.run(Step(action='click "Sign in"'))
 
-    assert outcome.status == "failed"
-    assert outcome.error_class == "ActionUncertain"
-    assert "not repeated" in (outcome.actual or "")
-    assert [call for call in actions.calls if call[0] == "click"] == [("click", 6)]
+@pytest.mark.parametrize(
+    ("log", "sent"),
+    [
+        (_COVERED, False),
+        (_SENT, True),
+        (_SENT + "\n    - <div> intercepts pointer events\n  - retrying click action", False),  # held back, then retried
+        ('Locator.click: Timeout 500ms exceeded.\nCall log:\n  - waiting for locator("#x")', False),
+    ],
+)
+def test_a_click_counts_as_sent_only_when_its_last_attempt_performed_it(log: str, sent: bool) -> None:
+    from testzeus_hercules.act.browser import CLICK_DISPATCHED, _dispatched
+
+    assert _dispatched(log, CLICK_DISPATCHED) is sent

@@ -1,15 +1,21 @@
-"""End-to-end (#245): a click that lands but reports an error is never repeated.
+"""End-to-end (#245): a click is applied once, in real headless Chromium.
 
-The page's first "Check in" keeps the page busy past the click's time limit after counting the check-in, so Playwright
-reports the click as failed although it landed. The engine must not click again (by recovering onto the same button, or
-by re-reading the step on the page with the click missing from what was done): one click per step, so the readings after
-step 1 and step 2 are 1 and 2, in that order.
+On ``checkin.html`` the first "Check in" counts, then keeps the page busy past the click's time limit; on
+``checkin_fetch.html`` it keeps the page busy, then counts only when its request comes back (the effect arrives late).
+Either way Playwright reports a click that reached the page as failed. The engine must not click again (by recovering
+onto the same button, or by re-reading the step on the page with the click missing from what was done): one click per
+step, so the readings after step 1 and step 2 are 1 and 2, in that order.
+
+On ``checkin_overlay.html`` a loading cover receives the first click, which times out before it is sent while the page
+changes (the cover goes): that click never reached the page, so it is tried again and counts once.
 """
 
 import asyncio
 import json
 from pathlib import Path
 from typing import Any, Sequence
+
+import pytest
 
 from testzeus_hercules.cases.gherkin import compile_feature
 from testzeus_hercules.cases.models import RunResult
@@ -26,12 +32,13 @@ from tests.v2.engine_fixtures.fakes import DomPerceiver, LabelDecider, ScriptedI
 SCENARIO = """\
 Feature: Check in
   Scenario: Each click counts once
-    Given I open "/checkin.html"
+    Given I open "/{page}"
     When I click the "Check in" button
     Then I should see "Check-ins: 1"
     When I click the "Check in" button again
     Then I should see "Check-ins: 2"
 """
+NOTE = "counted as done and not repeated"
 
 
 class ClickUntilDone(ScriptedInterpreter):
@@ -44,7 +51,7 @@ class ClickUntilDone(ScriptedInterpreter):
         return (clicks("Check in", role="button").model_copy(update={"source": "page"}),)
 
 
-def run_checkin(tmp_path: Path) -> tuple[RunResult, Path, ClickUntilDone]:
+def run_checkin(tmp_path: Path, page: str) -> tuple[RunResult, Path]:
     chromium = require_chromium()
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
@@ -53,7 +60,7 @@ def run_checkin(tmp_path: Path) -> tuple[RunResult, Path, ClickUntilDone]:
     ctx = RunContext.create(settings, telemetry=telemetry)
     interpreter = ClickUntilDone(
         {
-            'I open "/checkin.html"': opens("/checkin.html"),
+            f'I open "/{page}"': opens(f"/{page}"),
             'I click the "Check in" button': clicks("Check in", role="button"),
             'I click the "Check in" button again': clicks("Check in", role="button"),
             'I should see "Check-ins: 1"': sees("Check-ins: 1"),
@@ -61,7 +68,7 @@ def run_checkin(tmp_path: Path) -> tuple[RunResult, Path, ClickUntilDone]:
         },
     )
     with serve_fixtures() as base_url:
-        case = compile_feature(SCENARIO, base_url=base_url)
+        case = compile_feature(SCENARIO.format(page=page), base_url=base_url)
         deps = RunDeps(
             decider=LabelDecider(),
             interpreter=interpreter,
@@ -70,16 +77,26 @@ def run_checkin(tmp_path: Path) -> tuple[RunResult, Path, ClickUntilDone]:
             env={"HERCULES_CHROMIUM": chromium},
         )
         result = asyncio.run(run_case(case, ctx, deps))
-    return result, ctx.paths.run_dir(ctx.run_id), interpreter
+    return result, ctx.paths.run_dir(ctx.run_id)
 
 
-def test_a_click_that_lands_with_an_error_is_not_repeated(tmp_path: Path) -> None:
-    result, run_dir, _ = run_checkin(tmp_path)
+def _decisions(run_dir: Path, step: int) -> list[Any]:
+    return [json.loads(line) for line in (run_dir / "steps" / str(step) / "decisions.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("page", ["checkin.html", "checkin_fetch.html"])
+def test_a_click_that_lands_with_an_error_is_not_repeated(tmp_path: Path, page: str) -> None:
+    result, run_dir = run_checkin(tmp_path, page)
 
     assert [step.status for step in result.steps] == ["passed"] * 5, result.summary_text()
     assert result.status == "passed"
-    # The first click is noted: it reported an error, the page changed, so it was counted as done and not repeated.
-    first = result.steps[1]
-    assert any("not repeated" in note for note in first.notes), first.notes
-    clicks_done = [json.loads(line) for line in (run_dir / "steps" / "2" / "decisions.jsonl").read_text().splitlines()]
-    assert len(clicks_done) == 1, "the button was chosen (and clicked) once"
+    # The first click is noted: it was sent to the page and reported an error, so it was counted as done.
+    assert any(NOTE in note for note in result.steps[1].notes), result.steps[1].notes
+    assert len(_decisions(run_dir, 2)) == 1, "the button was chosen (and clicked) once"
+
+
+def test_a_click_that_failed_before_it_was_sent_is_tried_again(tmp_path: Path) -> None:
+    result, _ = run_checkin(tmp_path, "checkin_overlay.html")
+
+    assert [step.status for step in result.steps] == ["passed"] * 5, result.summary_text()
+    assert not any(NOTE in note for note in result.steps[1].notes), "a click the cover received never counts as done"
