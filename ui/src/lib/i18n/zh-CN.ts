@@ -1,9 +1,14 @@
 import type { Messages } from "./en";
+import { casesZh } from "./messages/cases";
+import { exploreZh } from "./messages/explore";
+import { qualZh } from "./messages/qual";
+import { runZh } from "./messages/run";
+import { setupZh } from "./messages/setup";
 
 // Simplified Chinese. A key missing here falls back to English at runtime; a key that is not in en.ts is a type error.
 // Product and technical names (Hercules, TestZeus, Gherkin, JEV, egress policy values, file paths) stay as they are.
 
-export const zhCN: Partial<Messages> = {
+const core: Partial<Messages> = {
   "app.skip": "跳到正文",
   "app.sidebar.expand": "展开侧边栏",
   "app.sidebar.collapse": "收起侧边栏",
@@ -380,3 +385,5 @@ export const zhCN: Partial<Messages> = {
   "notify.sessionFinished": "{mission} 会话已完成：{findings}",
   "notify.agent": "编码智能体",
 };
+
+export const zhCN: Partial<Messages> = { ...core, ...casesZh, ...runZh, ...qualZh, ...exploreZh, ...setupZh };

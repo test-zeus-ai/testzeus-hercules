@@ -31,3 +31,19 @@ describe.each(LOCALES.filter((item) => item.code !== "en"))("the $label dictiona
     expect(missing).toEqual([]);
   });
 });
+
+describe("the English areas", () => {
+  it("keep their keys apart: each area's keys start with its name, and none repeats", async () => {
+    const { AREAS } = await import("./en");
+    const seen = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const [area, messages] of Object.entries(AREAS)) {
+      for (const key of Object.keys(messages)) {
+        if (area !== "core" && !key.startsWith(`${area}.`)) clashes.push(`${area}: ${key} lacks the "${area}." prefix`);
+        if (seen.has(key)) clashes.push(`${key} is in ${seen.get(key)} and ${area}`);
+        seen.set(key, area);
+      }
+    }
+    expect(clashes).toEqual([]);
+  });
+});

@@ -2,9 +2,16 @@
 //
 // Keys are flat and grouped by area ("nav.", "dash.", ...). `{name}` is a placeholder filled by t(key, { name }).
 // A key ending in ".one" / ".other" is a plural form; call tn(base, count) with the key minus that suffix.
+// Screens with many strings keep theirs in messages/<area>.ts, keys prefixed with the area ("cases.", "run.", ...).
 // Only the UI's own words belong here: case names, step text, readings, logs and model-written text are never translated.
 
-export const en = {
+import { casesEn } from "./messages/cases";
+import { exploreEn } from "./messages/explore";
+import { qualEn } from "./messages/qual";
+import { runEn } from "./messages/run";
+import { setupEn } from "./messages/setup";
+
+const core = {
   // App shell
   "app.skip": "Skip to content",
   "app.sidebar.expand": "Expand the sidebar",
@@ -408,6 +415,11 @@ export const en = {
   "notify.sessionFinished": "{mission} session finished: {findings}",
   "notify.agent": "a coding agent",
 } as const;
+
+export const en = { ...core, ...casesEn, ...runEn, ...qualEn, ...exploreEn, ...setupEn } as const;
+
+/** The area modules, for the test that keeps their keys apart. */
+export const AREAS = { core, cases: casesEn, run: runEn, qual: qualEn, explore: exploreEn, setup: setupEn } as const;
 
 export type MessageKey = keyof typeof en;
 export type Messages = { readonly [K in MessageKey]: string };
