@@ -40,7 +40,7 @@ classifiers = [
 ]
 dependencies = [
     "pillow>=13.0.0,<14",
-    "playwright>=1.65.2,<1.66",
+    "playwright>=1.65.2,<1.67",
     "pydantic>=2.14.4,<3",
     "pyyaml>=6.0.1,<7",
     "sqlalchemy>=2.1.9,<3",
