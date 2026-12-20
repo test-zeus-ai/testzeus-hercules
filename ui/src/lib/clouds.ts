@@ -1,6 +1,7 @@
 // Pure helpers for the test clouds: status text, what blocks a cloud run, the request body and
 // bundle link for one, labels and polling for the cloud runs of a run.
 
+import { EN, type MessageKey, type Translator } from "./i18n";
 import type { Cloud, CloudId, CloudRun, CloudRunOptions, CloudRunStatus } from "./types";
 
 export type CloudKind = "web" | "mobile";
@@ -26,16 +27,16 @@ export function cloudMonogram(name: string): string {
 }
 
 /** "Connected as alice · from environment", "Connected to https://farm · saved in Hercules" (a farm), "Not connected". */
-export function connectionLabel(cloud: Pick<Cloud, "connected" | "source" | "username"> & { self_hosted?: boolean }): string {
-  if (!cloud.connected) return "Not connected";
-  const who = cloud.username ? `Connected ${cloud.self_hosted ? "to" : "as"} ${cloud.username}` : "Connected";
-  return cloud.source === "env" ? `${who} · from environment` : who;
+export function connectionLabel(cloud: Pick<Cloud, "connected" | "source" | "username"> & { self_hosted?: boolean }, tr: Translator = EN): string {
+  if (!cloud.connected) return tr.t("setup.cloud.notConnected");
+  const who = cloud.username ? tr.t(cloud.self_hosted ? "setup.cloud.connectedTo" : "setup.cloud.connectedAs", { user: cloud.username }) : tr.t("setup.cloud.connected");
+  return cloud.source === "env" ? tr.t("setup.cloud.fromEnv", { who }) : who;
 }
 
 /** Why a test of this kind cannot run on the cloud from here, or null when it can. */
-export function cloudRunBlocker(cloud: Cloud, kind: CloudKind, egressAllows: boolean): string | null {
-  if (!egressAllows && !cloud.local_policy_ok) return "The egress policy is local, so nothing may leave this machine.";
-  if (!cloud.connected) return cloud.problem ?? "Not connected yet.";
+export function cloudRunBlocker(cloud: Cloud, kind: CloudKind, egressAllows: boolean, tr: Translator = EN): string | null {
+  if (!egressAllows && !cloud.local_policy_ok) return tr.t("setup.cloud.blockLocal");
+  if (!cloud.connected) return cloud.problem ?? tr.t("setup.cloud.notYet");
   return kind === "mobile" ? cloud.mobile_ready : cloud.web_ready;
 }
 
@@ -58,13 +59,13 @@ export const EMPTY_CLOUD_RUN_FORM: CloudRunForm = { browser: "", os: "windows", 
 const DEVICE = /^[A-Za-z0-9 ._()+-]{1,80}$/;
 const VERSION = /^[A-Za-z0-9._-]{1,20}$/;
 
-export function validateCloudRunForm(form: CloudRunForm, kind: CloudKind): Partial<Record<keyof CloudRunForm, string>> {
+export function validateCloudRunForm(form: CloudRunForm, kind: CloudKind, tr: Translator = EN): Partial<Record<keyof CloudRunForm, string>> {
   const errors: Partial<Record<keyof CloudRunForm, string>> = {};
   if (kind !== "mobile") return errors;
   const device = form.device.trim();
   const version = form.platformVersion.trim();
-  if (device && !DEVICE.test(device)) errors.device = "Letters, digits, spaces and . _ ( ) + - only (up to 80).";
-  if (version && !VERSION.test(version)) errors.platformVersion = "Like 14 or 17.5 (letters, digits, . _ - only).";
+  if (device && !DEVICE.test(device)) errors.device = tr.t("setup.cloud.valDevice");
+  if (version && !VERSION.test(version)) errors.platformVersion = tr.t("setup.cloud.valVersion");
   return errors;
 }
 
@@ -104,10 +105,10 @@ export const browserLabel = (id: string): string => BROWSER_LABELS[id] ?? id;
 export const osLabel = (id: string): string => OS_LABELS[id] ?? id;
 
 /** "Chrome · Windows" for a web run; "Pixel 8 · 14" (or "the run's device") for an app run. */
-export function cloudRunOptionsLabel(run: Pick<CloudRun, "kind" | "options">): string {
+export function cloudRunOptionsLabel(run: Pick<CloudRun, "kind" | "options">, tr: Translator = EN): string {
   const { options } = run;
-  if (run.kind === "web") return [options.browser ? browserLabel(options.browser) : null, options.os ? osLabel(options.os) : null].filter(Boolean).join(" · ") || "Default browser";
-  const parts = [options.device ?? "The run's device", options.platform_version ? `version ${options.platform_version}` : null];
+  if (run.kind === "web") return [options.browser ? browserLabel(options.browser) : null, options.os ? osLabel(options.os) : null].filter(Boolean).join(" · ") || tr.t("setup.cloud.defaultBrowser");
+  const parts = [options.device ?? tr.t("setup.cloud.runDevice"), options.platform_version ? tr.t("setup.cloud.version", { version: options.platform_version }) : null];
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -119,16 +120,17 @@ export function cloudRunSeconds(run: Pick<CloudRun, "created_at" | "started_at" 
   return Number.isFinite(end) ? Math.max(0, (end - start) / 1000) : null;
 }
 
-const STATUS_SENTENCE: Record<CloudRunStatus, string> = {
-  starting: "is starting",
-  running: "is running",
-  passed: "passed",
-  failed: "failed",
-  error: "could not run",
-  cancelled: "was cancelled",
+const STATUS_SENTENCE: Record<CloudRunStatus, MessageKey> = {
+  starting: "setup.cloud.status.starting",
+  running: "setup.cloud.status.running",
+  passed: "setup.cloud.status.passed",
+  failed: "setup.cloud.status.failed",
+  error: "setup.cloud.status.error",
+  cancelled: "setup.cloud.status.cancelled",
 };
 
 /** What a screen reader hears when a cloud run changes: "BrowserStack run passed". */
-export function cloudRunAnnouncement(run: Pick<CloudRun, "cloud_name" | "status">): string {
-  return `${run.cloud_name} run ${STATUS_SENTENCE[run.status] ?? run.status}`;
+export function cloudRunAnnouncement(run: Pick<CloudRun, "cloud_name" | "status">, tr: Translator = EN): string {
+  const key = STATUS_SENTENCE[run.status];
+  return key ? tr.t(key, { cloud: run.cloud_name }) : tr.t("setup.cloud.status.other", { cloud: run.cloud_name, status: run.status });
 }

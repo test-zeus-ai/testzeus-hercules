@@ -1,4 +1,5 @@
 import { amendmentsOf, lintOf, planGroups, planStepState, resultOf, type Criterion, type LintFinding, type Plan, type PlanStep } from "../lib/plan";
+import { useI18n } from "../lib/i18n";
 import { Icon } from "./Icon";
 import { StatusChip } from "./StatusChip";
 
@@ -14,14 +15,16 @@ export interface PlanEditing {
 const STATE_CHIP: Record<string, string> = { passed: "passed", failed: "failed", unmet: "unverified", amended: "recovering", not_run: "skipped", pending: "pending" };
 
 function OriginBadge({ origin }: { origin: Criterion["origin"] }) {
+  const { t } = useI18n();
   return (
-    <span className={`badge badge-${origin}`} title={origin === "author" ? "From the case's own words: failing it fails the step" : "Inferred by the model: drives recovery, and is a warning unless the run is strict"}>
+    <span className={`badge badge-${origin}`} title={origin === "author" ? t("run.plan.authorTitle") : t("run.plan.inferredTitle")}>
       {origin}
     </span>
   );
 }
 
 function CriterionRow({ plan, criterion, editing }: { plan: Plan; criterion: Criterion; editing?: PlanEditing }) {
+  const { t } = useI18n();
   const result = resultOf(plan, criterion.id);
   return (
     <li className={`plan-criterion plan-criterion-${criterion.origin}`}>
@@ -29,7 +32,7 @@ function CriterionRow({ plan, criterion, editing }: { plan: Plan; criterion: Cri
       {editing ? (
         <input
           className="plan-input"
-          aria-label={`Criterion ${criterion.id}`}
+          aria-label={t("run.plan.criterion", { id: criterion.id })}
           value={criterion.text}
           onChange={(event) => editing.onCriterionText(criterion.id, event.target.value)}
         />
@@ -39,18 +42,18 @@ function CriterionRow({ plan, criterion, editing }: { plan: Plan; criterion: Cri
       <span className="muted small mono">{criterion.check}</span>
       {result ? <StatusChip status={result.status === "not_run" ? "skipped" : result.status} compact /> : null}
       {result?.recovered ? (
-        <span className="tag" title="It was unmet once and drove a recovery">
-          recovered
+        <span className="tag" title={t("run.plan.recoveredTitle")}>
+          {t("run.plan.recovered")}
         </span>
       ) : null}
       {result?.actual ? <span className="muted small plan-actual">{result.actual}</span> : null}
       {editing ? (
         <span className="plan-edit-buttons">
           <button type="button" className="link-button" onClick={() => editing.onToggleOrigin(criterion.id)}>
-            Make {criterion.origin === "author" ? "inferred" : "author"}
+            {criterion.origin === "author" ? t("run.plan.makeInferred") : t("run.plan.makeAuthor")}
           </button>
-          <button type="button" className="link-button" onClick={() => editing.onRemoveCriterion(criterion.id)} aria-label={`Remove criterion ${criterion.id}`}>
-            Remove
+          <button type="button" className="link-button" onClick={() => editing.onRemoveCriterion(criterion.id)} aria-label={t("run.plan.removeCriterion", { id: criterion.id })}>
+            {t("run.plan.remove")}
           </button>
         </span>
       ) : null}
@@ -59,6 +62,7 @@ function CriterionRow({ plan, criterion, editing }: { plan: Plan; criterion: Cri
 }
 
 function PlanStepRow({ plan, step, editing, stepStatus }: { plan: Plan; step: PlanStep; editing?: PlanEditing; stepStatus?: Record<number, string> }) {
+  const { t } = useI18n();
   const state = planStepState(plan, step, stepStatus);
   const flags = step.risk?.flags ?? [];
   return (
@@ -67,12 +71,12 @@ function PlanStepRow({ plan, step, editing, stepStatus }: { plan: Plan; step: Pl
         <span className="mono plan-step-id">{step.id}</span>
         <span className="tag mono">{step.kind}</span>
         {editing && step.kind !== "verify" ? (
-          <input className="plan-input" aria-label={`Plan step ${step.id}`} value={step.text} onChange={(event) => editing.onStepText(step.id, event.target.value)} />
+          <input className="plan-input" aria-label={t("run.plan.step", { id: step.id })} value={step.text} onChange={(event) => editing.onStepText(step.id, event.target.value)} />
         ) : (
           <span className="plan-step-text">{step.text}</span>
         )}
-        {step.read === "page" ? <span className="muted small">read on the page when it runs</span> : null}
-        {step.needs?.length ? <span className="muted small">after step {step.needs.join(", ")}</span> : null}
+        {step.read === "page" ? <span className="muted small">{t("run.plan.readOnPage")}</span> : null}
+        {step.needs?.length ? <span className="muted small">{t("run.plan.after", { steps: step.needs.join(", ") })}</span> : null}
         {flags.map((flag) => (
           <span key={flag} className="badge badge-risk" title={step.risk?.reason ?? undefined}>
             <Icon name="alert" size={11} /> {flag.replace(/_/g, " ")}
@@ -81,7 +85,7 @@ function PlanStepRow({ plan, step, editing, stepStatus }: { plan: Plan; step: Pl
         {plan.results?.length || stepStatus ? <StatusChip status={STATE_CHIP[state] ?? state} compact /> : null}
       </div>
       {step.criteria?.length ? (
-        <ul className="plan-criteria" aria-label={`Success criteria of ${step.id}`}>
+        <ul className="plan-criteria" aria-label={t("run.plan.criteriaOf", { id: step.id })}>
           {step.criteria.map((criterion) => (
             <CriterionRow key={criterion.id} plan={plan} criterion={criterion} editing={editing} />
           ))}
@@ -92,6 +96,7 @@ function PlanStepRow({ plan, step, editing, stepStatus }: { plan: Plan; step: Pl
 }
 
 function LintList({ findings }: { findings: LintFinding[] }) {
+  const { t } = useI18n();
   if (!findings.length) return null;
   return (
     <ul className="plan-lint">
@@ -99,7 +104,7 @@ function LintList({ findings }: { findings: LintFinding[] }) {
         <li key={offset} className={`plan-lint-${finding.severity}`}>
           <strong>{finding.severity}</strong> <span className="mono small">{finding.code}</span> {finding.message}
           {finding.suggestion ? <span className="muted"> → {finding.suggestion}</span> : null}
-          <span className="muted small"> ({finding.source === "model" ? "model" : "fact"})</span>
+          <span className="muted small"> ({finding.source === "model" ? t("run.plan.model") : t("run.plan.fact")})</span>
         </li>
       ))}
     </ul>
@@ -109,15 +114,16 @@ function LintList({ findings }: { findings: LintFinding[] }) {
 /** The plan: per source step its plan steps, criteria (with results after the run), risks, lint and amendments as before → after.
  * ``stepStatus`` (step number to the run's status of that step) gives a plan step without a criterion result its step's outcome. */
 export function PlanPanel({ plan, editing, stepStatus }: { plan: Plan; editing?: PlanEditing; stepStatus?: Record<number, string> }) {
+  const { t } = useI18n();
   const groups = planGroups(plan);
   const general = lintOf(plan, null);
   const coverage = plan.coverage;
   return (
     <div className="plan">
       <p className="muted small">
-        {plan.steps.length} plan steps · {plan.source} · review {plan.review?.state ?? "generated"} · model <span className="mono">{plan.model ?? "none"}</span>
-        {coverage ? <> · coverage {coverage.checked ? `${coverage.gaps.filter((gap) => !gap.repaired).length ? "gaps open" : "covered"}${coverage.engine ? ` (${coverage.engine})` : ""}` : (coverage.note ?? "not audited")}</> : null}
-        {plan.timing ? <> · planned in {(plan.timing.total_ms / 1000).toFixed(1)} s{plan.timing.cached ? " (stored)" : ""}</> : null}
+        {t("run.plan.steps", { count: plan.steps.length })} · {plan.source} · {t("run.plan.reviewState", { state: plan.review?.state ?? t("run.plan.generated") })} · {t("run.plan.modelLabel")} <span className="mono">{plan.model ?? t("run.plan.none")}</span>
+        {coverage ? <> · {t("run.plan.coverage")} {coverage.checked ? `${coverage.gaps.filter((gap) => !gap.repaired).length ? t("run.plan.gapsOpen") : t("run.plan.covered")}${coverage.engine ? ` (${coverage.engine})` : ""}` : (coverage.note ?? t("run.plan.notAudited"))}</> : null}
+        {plan.timing ? <> · {t("run.plan.plannedIn", { seconds: (plan.timing.total_ms / 1000).toFixed(1) })}{plan.timing.cached ? t("run.plan.stored") : ""}</> : null}
       </p>
       <LintList findings={general} />
       <ol className="plan-sources">
@@ -133,11 +139,11 @@ export function PlanPanel({ plan, editing, stepStatus }: { plan: Plan; editing?:
                 </span>
                 {editing ? (
                   <span className="plan-edit-buttons">
-                    <button type="button" className="link-button" disabled={position === 0} onClick={() => editing.onMove(source.number, -1)} aria-label={`Move step ${source.number} up`}>
-                      Up
+                    <button type="button" className="link-button" disabled={position === 0} onClick={() => editing.onMove(source.number, -1)} aria-label={t("run.plan.moveUp", { step: source.number })}>
+                      {t("run.plan.up")}
                     </button>
-                    <button type="button" className="link-button" disabled={position === groups.length - 1} onClick={() => editing.onMove(source.number, 1)} aria-label={`Move step ${source.number} down`}>
-                      Down
+                    <button type="button" className="link-button" disabled={position === groups.length - 1} onClick={() => editing.onMove(source.number, 1)} aria-label={t("run.plan.moveDown", { step: source.number })}>
+                      {t("run.plan.down")}
                     </button>
                   </span>
                 ) : null}
@@ -149,7 +155,7 @@ export function PlanPanel({ plan, editing, stepStatus }: { plan: Plan; editing?:
                 ))}
               </ul>
               {amendments.length ? (
-                <ul className="plan-amendments" aria-label={`Amendments of step ${source.number}`}>
+                <ul className="plan-amendments" aria-label={t("run.plan.amendments", { step: source.number })}>
                   {amendments.map((amendment, offset) => (
                     <li key={offset}>
                       <span className={`badge badge-${amendment.source}`}>{amendment.source}</span> <strong>{amendment.kind.replace("_", " ")}</strong>

@@ -2,12 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { post, put, remove } from "../lib/api";
 import { RECOMMENDED_CLOUD, cloudMonogram, connectionLabel } from "../lib/clouds";
+import { useI18n, rich } from "../lib/i18n";
 import type { Cloud, CloudCheck, CloudRegionSaved, CloudRemoved, CloudSaved } from "../lib/types";
 import { CloudDevicesDialog, CloudDevicesSummary, devicesKey, useCloudDevices } from "./CloudDevices";
 import { CloudLogo } from "./CloudLogo";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
 
+/** A translated sentence with React nodes in its {placeholders} (code, names). */
 /** A cloud's logo on a square tile; its monogram when Hercules has no logo for it. Decorative: the name is shown beside it. */
 export function CloudMark({ cloud, name, small = false }: { cloud: string; name: string; small?: boolean }) {
   const logo = CloudLogo({ cloud });
@@ -21,6 +23,7 @@ export function CloudMark({ cloud, name, small = false }: { cloud: string; name:
 type Outcome = { tone: "ok" | "fail" | "note"; text: string };
 
 function Readiness({ label, reason }: { label: string; reason: string | null }) {
+  const { t } = useI18n();
   return (
     <div className={`cloud-ready-item${reason ? " cloud-ready-no" : ""}`}>
       <dt>{label}</dt>
@@ -28,13 +31,13 @@ function Readiness({ label, reason }: { label: string; reason: string | null }) 
         {reason ? (
           <>
             <span className="text-fail">
-              <Icon name="cross" size={12} /> not ready
+              <Icon name="cross" size={12} /> {t("setup.card.notReady")}
             </span>
             <span className="cloud-ready-reason">{reason}</span>
           </>
         ) : (
           <span className="text-pass">
-            <Icon name="check" size={12} /> ready
+            <Icon name="check" size={12} /> {t("setup.card.ready")}
           </span>
         )}
       </dd>
@@ -43,6 +46,7 @@ function Readiness({ label, reason }: { label: string; reason: string | null }) 
 }
 
 function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes: Outcome[]) => void }) {
+  const { t } = useI18n();
   const client = useQueryClient();
   const [username, setUsername] = useState("");
   const [accessKey, setAccessKey] = useState("");
@@ -57,14 +61,14 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
       setUsername("");
       setPool("");
       setTouched(false);
-      onOutcome([{ tone: saved.check.ok ? "ok" : "fail", text: saved.check.ok ? `Saved. ${saved.check.message}` : `Saved, but the check failed: ${saved.check.message}` }, ...(saved.note ? [{ tone: "note" as const, text: saved.note }] : [])]);
+      onOutcome([{ tone: saved.check.ok ? "ok" : "fail", text: saved.check.ok ? t("setup.card.saved", { message: saved.check.message }) : t("setup.card.savedFailed", { message: saved.check.message }) }, ...(saved.note ? [{ tone: "note" as const, text: saved.note }] : [])]);
       void client.invalidateQueries({ queryKey: ["clouds"] });
     },
   });
   const secret = cloud.secret_label;
   const errors = {
-    username: username.trim() ? (farm && !/^https?:\/\/[^\s/]+/i.test(username.trim()) ? "Start with http:// or https://." : undefined) : farm ? "Enter the farm's address." : "Enter the user name.",
-    accessKey: accessKey ? undefined : `Paste the ${secret}.`,
+    username: username.trim() ? (farm && !/^https?:\/\/[^\s/]+/i.test(username.trim()) ? t("setup.card.errScheme") : undefined) : farm ? t("setup.card.errFarm") : t("setup.card.errUser"),
+    accessKey: accessKey ? undefined : t("setup.card.errKey", { secret }),
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -72,26 +76,26 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
     if (!errors.username && !errors.accessKey) save.mutate();
   };
   return (
-    <form className="form cloud-form" onSubmit={submit} noValidate aria-label={`Connect ${cloud.name}`}>
+    <form className="form cloud-form" onSubmit={submit} noValidate aria-label={t("setup.card.connectLabel", { cloud: cloud.name })}>
       <div className="field-row">
-        <Field id={`cloud-${cloud.id}-username`} label={farm ? "Farm URL" : "User name"} error={touched ? errors.username : undefined} help={farm ? "Where your farm answers, for example https://hearth.example.com or http://localhost:8080." : undefined} required>
+        <Field id={`cloud-${cloud.id}-username`} label={farm ? t("setup.card.farmUrl") : t("setup.card.user")} error={touched ? errors.username : undefined} help={farm ? t("setup.card.farmHelp") : undefined} required>
           <input className="mono" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" placeholder={cloud.username ?? (farm ? "https://hearth.example.com" : "")} />
         </Field>
-        <Field id={`cloud-${cloud.id}-key`} label={farm ? "Key" : "Access key"} error={touched ? errors.accessKey : undefined} required>
+        <Field id={`cloud-${cloud.id}-key`} label={farm ? t("setup.card.key") : t("setup.card.accessKey")} error={touched ? errors.accessKey : undefined} required>
           <input className="mono" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" />
         </Field>
       </div>
       {farm ? (
-        <Field id={`cloud-${cloud.id}-pool`} label="Pool (optional)" help="Use this pool instead of the farm's default for the browser or device.">
+        <Field id={`cloud-${cloud.id}-pool`} label={t("setup.card.pool")} help={t("setup.card.poolHelp")}>
           <input className="mono" value={pool} onChange={(event) => setPool(event.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" placeholder={cloud.region ?? ""} />
         </Field>
       ) : null}
       <p className="cloud-form-links small">
         <a href={cloud.keys_url} target="_blank" rel="noopener noreferrer">
-          {farm ? "Where do I find my key? In Teams and keys" : "Where do I find my key?"} <Icon name="link" size={12} />
+          {farm ? t("setup.card.whereKeyFarm") : t("setup.card.whereKey")} <Icon name="link" size={12} />
         </a>
         <a href={cloud.signup_url} target="_blank" rel="noopener noreferrer">
-          {farm ? "No farm yet? Install Hearth" : "No account? Sign up"} <Icon name="link" size={12} />
+          {farm ? t("setup.card.noFarm") : t("setup.card.signup")} <Icon name="link" size={12} />
         </a>
       </p>
       {save.error ? (
@@ -101,7 +105,7 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
       ) : null}
       <footer className="form-actions">
         <button type="submit" className="button button-primary" disabled={save.isPending}>
-          <Icon name="plug" size={14} /> {save.isPending ? "Connecting…" : cloud.connected ? "Save new keys" : `Connect ${cloud.name}`}
+          <Icon name="plug" size={14} /> {save.isPending ? t("setup.card.connecting") : cloud.connected ? t("setup.card.saveKeys") : t("setup.card.connectLabel", { cloud: cloud.name })}
         </button>
       </footer>
     </form>
@@ -109,11 +113,12 @@ function ConnectForm({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes:
 }
 
 function RegionPicker({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes: Outcome[]) => void }) {
+  const { t } = useI18n();
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: (region: string) => put<CloudRegionSaved>(`/api/clouds/${cloud.id}/region`, { region }),
     onSuccess: (saved) => {
-      const checked: Outcome[] = saved.check ? [{ tone: saved.check.ok ? "ok" : "fail", text: saved.check.ok ? `Region ${saved.region} saved. ${saved.check.message}` : `Region saved, but the check failed: ${saved.check.message}` }] : [{ tone: "note", text: `Region ${saved.region} saved.` }];
+      const checked: Outcome[] = saved.check ? [{ tone: saved.check.ok ? "ok" : "fail", text: saved.check.ok ? t("setup.card.regionSaved", { region: saved.region ?? "", message: saved.check.message }) : t("setup.card.regionFailed", { message: saved.check.message }) }] : [{ tone: "note", text: t("setup.card.regionOnly", { region: saved.region ?? "" }) }];
       onOutcome([...checked, ...(saved.note ? [{ tone: "note" as const, text: saved.note }] : [])]);
       void client.invalidateQueries({ queryKey: ["clouds"] });
     },
@@ -122,15 +127,13 @@ function RegionPicker({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes
   const fromEnv = cloud.region_source === "env";
   return (
     <div className="cloud-region">
-      <Field id={`cloud-${cloud.id}-region`} label="Region" help={
+      <Field id={`cloud-${cloud.id}-region`} label={t("setup.card.region")} help={
           fromEnv ? (
-            <>
-              Set by the environment variable <code>{cloud.region_env}</code>, which wins over a region chosen here.
-            </>
+            <>{rich(t("setup.card.regionEnv"), { env: <code>{cloud.region_env}</code> })}</>
           ) : cloud.id === "testmu" ? (
-            "Where your devices are; the device list shows this region's."
+            t("setup.card.regionTestmu")
           ) : (
-            "The data center of your account; the keys are refused in any other."
+            t("setup.card.regionDefault")
           )
         }>
         <select className="mono" value={cloud.region ?? ""} onChange={(event) => save.mutate(event.target.value)} disabled={fromEnv || save.isPending}>
@@ -147,6 +150,8 @@ function RegionPicker({ cloud, onOutcome }: { cloud: Cloud; onOutcome: (outcomes
 
 /** One test cloud on the Integrations screen: status, what it can run here, connect, check, list devices, disconnect. */
 export function CloudCard({ cloud }: { cloud: Cloud }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const client = useQueryClient();
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [confirming, setConfirming] = useState(false);
@@ -165,7 +170,7 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
         setOutcomes([]);
         setShowDevices(true);
       },
-      onError: (error) => setOutcomes([{ tone: "fail", text: `Could not fetch the devices: ${(error as Error).message}` }]),
+      onError: (error) => setOutcomes([{ tone: "fail", text: t("setup.card.fetchFailed", { message: (error as Error).message }) }]),
     });
   const check = useMutation({
     mutationFn: () => post<CloudCheck>(`/api/clouds/${cloud.id}/check`),
@@ -176,7 +181,7 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
     mutationFn: () => remove<CloudRemoved>(`/api/clouds/${cloud.id}`),
     onSuccess: (result) => {
       setConfirming(false);
-      setOutcomes([{ tone: "note", text: result.removed ? "Saved keys removed." : "There were no saved keys to remove." }, ...(result.note ? [{ tone: "note" as const, text: result.note }] : [])]);
+      setOutcomes([{ tone: "note", text: result.removed ? t("setup.card.keysRemoved") : t("setup.card.noKeys") }, ...(result.note ? [{ tone: "note" as const, text: result.note }] : [])]);
       void client.invalidateQueries({ queryKey: ["clouds"] });
     },
     onError: (error) => {
@@ -191,31 +196,31 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
     <article className={`panel cloud-card${cloud.connected ? " cloud-card-on" : ""}`} aria-labelledby={titleId}>
       <header className="cloud-card-head">
         {/* The logo repeats the name's link for the mouse; keyboard and screen reader users get the name's. */}
-        <a className="cloud-site" href={cloud.website_url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true" title={`${cloud.name} website`}>
+        <a className="cloud-site" href={cloud.website_url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true" title={t("setup.card.website", { cloud: cloud.name })}>
           <CloudMark cloud={cloud.id} name={cloud.name} />
         </a>
         <div className="cloud-card-title">
           <h2 id={titleId}>
-            <a className="cloud-site-name" href={cloud.website_url} target="_blank" rel="noopener noreferrer" title={`${cloud.name} website (new tab)`}>
+            <a className="cloud-site-name" href={cloud.website_url} target="_blank" rel="noopener noreferrer" title={t("setup.card.websiteNewTab", { cloud: cloud.name })}>
               {cloud.name}
             </a>
           </h2>
-          {cloud.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">Recommended · free, self-hosted</span> : null}
+          {cloud.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">{t("setup.card.recommended")}</span> : null}
           <span className={`cloud-status${cloud.connected ? " cloud-status-on" : ""}`}>
             <span className="cloud-status-dot" aria-hidden="true" />
-            {connectionLabel(cloud)}
+            {connectionLabel(cloud, i18n)}
           </span>
         </div>
-        <a className="button button-small button-ghost cloud-dashboard" href={cloud.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${cloud.name} ${cloud.self_hosted ? "farm" : "dashboard"} (new tab)`}>
-          {cloud.self_hosted ? "Open farm" : "Dashboard"} <Icon name="link" size={12} />
+        <a className="button button-small button-ghost cloud-dashboard" href={cloud.dashboard_url} target="_blank" rel="noopener noreferrer" aria-label={t(cloud.self_hosted ? "setup.card.openFarmLabel" : "setup.card.openDashLabel", { cloud: cloud.name })}>
+          {cloud.self_hosted ? t("setup.card.openFarm") : t("setup.card.dashboard")} <Icon name="link" size={12} />
         </a>
       </header>
 
       <dl className="cloud-ready">
-        <Readiness label="Web" reason={cloud.web_ready} />
-        <Readiness label="Native apps" reason={cloud.mobile_ready} />
+        <Readiness label={t("setup.card.web")} reason={cloud.web_ready} />
+        <Readiness label={t("setup.card.native")} reason={cloud.mobile_ready} />
       </dl>
-      {cloud.regions.length ? <RegionPicker cloud={cloud} onOutcome={setOutcomes} /> : cloud.region ? <p className="small muted">{cloud.self_hosted ? "Pool" : "Region"} {cloud.region}</p> : null}
+      {cloud.regions.length ? <RegionPicker cloud={cloud} onOutcome={setOutcomes} /> : cloud.region ? <p className="small muted">{t(cloud.self_hosted ? "setup.card.poolValue" : "setup.card.regionValue", { region: cloud.region })}</p> : null}
       {cloud.problem ? (
         <p className="callout callout-warn">
           <Icon name="alert" size={13} /> {cloud.problem}
@@ -225,13 +230,13 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
       {fromEnv ? (
         <div className="callout callout-note cloud-env">
           <span>
-            The {cloud.self_hosted ? "farm address and key come" : "keys come"} from the environment variables <code>{cloud.username_env}</code> and <code>{cloud.access_key_env}</code>, which win over {cloud.self_hosted ? "the ones" : "keys"} saved here. To change or disconnect, edit or unset them where the daemon starts, then restart it.
+            {rich(t(cloud.self_hosted ? "setup.card.envFarm" : "setup.card.envKeys"), { user: <code>{cloud.username_env}</code>, key: <code>{cloud.access_key_env}</code> })}
           </span>
         </div>
       ) : cloud.connected ? (
         <details className="option-group option-details cloud-replace">
           <summary>
-            <span className="option-group-title">Replace the saved keys</span>
+            <span className="option-group-title">{t("setup.card.replaceKeys")}</span>
           </summary>
           <div className="option-group-body">
             <ConnectForm cloud={cloud} onOutcome={setOutcomes} />
@@ -254,31 +259,31 @@ export function CloudCard({ cloud }: { cloud: Cloud }) {
       {cloud.connected ? (
         <footer className="cloud-card-actions">
           <button type="button" className="button" onClick={() => check.mutate()} disabled={check.isPending}>
-            <Icon name="rerun" size={13} /> {check.isPending ? "Testing…" : "Test connection"}
+            <Icon name="rerun" size={13} /> {check.isPending ? t("setup.card.testing") : t("setup.card.test")}
           </button>
           {devices.catalog ? (
             <button type="button" className="button" onClick={() => setShowDevices(true)}>
-              <Icon name="phone" size={13} /> View devices
+              <Icon name="phone" size={13} /> {t("setup.card.viewDevices")}
             </button>
           ) : (
             <button type="button" className="button" onClick={fetchDevices} disabled={devices.refresh.isPending}>
-              <Icon name="phone" size={13} /> {devices.refresh.isPending ? "Fetching…" : "Fetch devices"}
+              <Icon name="phone" size={13} /> {devices.refresh.isPending ? t("setup.card.fetching") : t("setup.card.fetchDevices")}
             </button>
           )}
           {cloud.source === "file" ? (
             confirming ? (
-              <span className="cloud-confirm" role="group" aria-label="Confirm disconnect">
-                <span className="small">Remove the saved keys?</span>
+              <span className="cloud-confirm" role="group" aria-label={t("setup.card.confirmLabel")}>
+                <span className="small">{t("setup.card.confirm")}</span>
                 <button type="button" className="button button-danger button-small" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
-                  Remove
+                  {t("setup.card.remove")}
                 </button>
                 <button type="button" className="button button-ghost button-small" onClick={() => setConfirming(false)}>
-                  Keep
+                  {t("setup.card.keep")}
                 </button>
               </span>
             ) : (
               <button type="button" className="button button-danger" onClick={() => setConfirming(true)}>
-                Disconnect
+                {t("setup.card.disconnect")}
               </button>
             )
           ) : null}

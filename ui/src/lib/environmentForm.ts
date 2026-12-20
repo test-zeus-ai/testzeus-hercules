@@ -1,3 +1,4 @@
+import { EN, type Translator } from "./i18n";
 import { BASE_URL_PATTERN, BUILTIN_PLACEHOLDERS, DATA_KEY_PATTERN, PLACEHOLDER, RESERVED_PLACEHOLDERS, SECRET_NAME_PATTERN, VIEWPORT_PATTERN } from "./caseForm";
 import type { FormDatum } from "./caseForm";
 import { EMPTY_BROWSER_OPTIONS, browserOptionsBody, browserOptionsToForm, browserSummary, validateBrowserOptions } from "./browserOptionsForm";
@@ -97,52 +98,52 @@ export function envToForm(env: Environment): EnvForm {
 }
 
 /** Problems by field; the daemon checks the same rules again (and knows the device profiles). */
-export function validateEnvironment(form: EnvForm): Record<string, string> {
+export function validateEnvironment(form: EnvForm, tr: Translator = EN): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!ENV_NAME.test(form.name)) errors.name = "Lowercase letters, digits, '_' or '-'.";
+  if (!ENV_NAME.test(form.name)) errors.name = tr.t("setup.val.name");
   const baseUrl = form.baseUrl.trim();
-  if (form.target === "web" && !BASE_URL_PATTERN.test(baseUrl)) errors.baseUrl = "An http(s) URL with a host, e.g. http://localhost:3000.";
-  if (form.target === "app" && baseUrl && !BASE_URL_PATTERN.test(baseUrl)) errors.baseUrl = "An http(s) URL with a host, or leave it empty.";
-  if (form.target === "web" && form.viewport.trim() && !VIEWPORT_PATTERN.test(form.viewport.trim())) errors.viewport = "WIDTHxHEIGHT, e.g. 1280x800.";
-  if (form.target === "web") Object.assign(errors, validateBrowserOptions(form.browserOptions, form.browser));
+  if (form.target === "web" && !BASE_URL_PATTERN.test(baseUrl)) errors.baseUrl = tr.t("setup.val.baseUrl");
+  if (form.target === "app" && baseUrl && !BASE_URL_PATTERN.test(baseUrl)) errors.baseUrl = tr.t("setup.val.baseUrlOptional");
+  if (form.target === "web" && form.viewport.trim() && !VIEWPORT_PATTERN.test(form.viewport.trim())) errors.viewport = tr.t("setup.val.viewport");
+  if (form.target === "web") Object.assign(errors, validateBrowserOptions(form.browserOptions, form.browser, tr));
   if (form.target === "web" && form.browser === "firefox" && form.device.trim()) {
-    errors.device = "Firefox has no phone or tablet mode: choose Chromium, Chrome, Edge or WebKit for a device.";
+    errors.device = tr.t("setup.val.firefoxDevice");
   }
-  if (form.target === "app") Object.assign(errors, validateApp(form));
+  if (form.target === "app") Object.assign(errors, validateApp(form, tr));
   const keys = new Set<string>();
   form.variables.forEach((row, offset) => {
     const key = row.key.trim();
-    if (!DATA_KEY_PATTERN.test(key)) errors[`variables.${offset}.key`] = "Names start with a letter or '_' and use letters, digits or '_'.";
-    else if (RESERVED_PLACEHOLDERS.includes(key)) errors[`variables.${offset}.key`] = `'${key}' is a built-in placeholder.`;
-    else if (keys.has(key)) errors[`variables.${offset}.key`] = "This name is used twice.";
+    if (!DATA_KEY_PATTERN.test(key)) errors[`variables.${offset}.key`] = tr.t("setup.val.varName");
+    else if (RESERVED_PLACEHOLDERS.includes(key)) errors[`variables.${offset}.key`] = tr.t("setup.val.builtin", { key });
+    else if (keys.has(key)) errors[`variables.${offset}.key`] = tr.t("setup.val.twice");
     keys.add(key);
-    if (row.secret && !SECRET_NAME_PATTERN.test(row.value.trim())) errors[`variables.${offset}.value`] = "A secret names an environment variable, e.g. SHOP_PASSWORD.";
+    if (row.secret && !SECRET_NAME_PATTERN.test(row.value.trim())) errors[`variables.${offset}.value`] = tr.t("setup.val.secret");
   });
   if (!errors.baseUrl) {
     const missing = [...baseUrl.matchAll(PLACEHOLDER)].map((match) => match[1].trim()).filter((name) => !keys.has(name) && !BUILTIN_PLACEHOLDERS.includes(name));
-    if (missing.length) errors.baseUrl = `Add {{${missing[0]}}} below as a variable or secret.`;
+    if (missing.length) errors.baseUrl = tr.t("setup.val.addVar", { placeholder: `{{${missing[0]}}}` });
   }
   return errors;
 }
 
-function validateApp(form: EnvForm): Record<string, string> {
+function validateApp(form: EnvForm, tr: Translator): Record<string, string> {
   const errors: Record<string, string> = {};
   const app = form.app.trim();
   const android = form.platform === "android";
   if (app && !CLOUD_APP.test(app) && (app.startsWith("/") || app.includes("..") || app.includes("://") || !APP_FILE.test(app))) {
-    errors.app = "A file inside the project (.apk, .aab, .app, .ipa, .zip) or a device cloud app id (bs://…, storage:…).";
+    errors.app = tr.t("setup.val.app");
   }
-  if (android && form.appPackage.trim() && !PACKAGE.test(form.appPackage.trim())) errors.appPackage = "A package name, e.g. com.android.settings.";
-  if (android && form.activity.trim() && !ACTIVITY.test(form.activity.trim())) errors.activity = "An activity, e.g. .Settings.";
-  if (android && form.activity.trim() && !form.appPackage.trim()) errors.activity = "An activity needs the package.";
-  if (!android && form.bundleId.trim() && !BUNDLE_ID.test(form.bundleId.trim())) errors.bundleId = "A bundle id, e.g. com.apple.Preferences.";
+  if (android && form.appPackage.trim() && !PACKAGE.test(form.appPackage.trim())) errors.appPackage = tr.t("setup.val.package");
+  if (android && form.activity.trim() && !ACTIVITY.test(form.activity.trim())) errors.activity = tr.t("setup.val.activity");
+  if (android && form.activity.trim() && !form.appPackage.trim()) errors.activity = tr.t("setup.val.activityPackage");
+  if (!android && form.bundleId.trim() && !BUNDLE_ID.test(form.bundleId.trim())) errors.bundleId = tr.t("setup.val.bundleId");
   const named = app || (android ? form.appPackage.trim() : form.bundleId.trim());
-  if (!named) errors.app = errors.app ?? (android ? "Give the app file, or the installed app's package." : "Give the app file, or the installed app's bundle id.");
-  if (form.platformVersion.trim() && !VERSION.test(form.platformVersion.trim())) errors.platformVersion = "A version such as 14 or 17.5.";
-  if (form.cloud && form.appiumUrl.trim()) errors.appiumUrl = "A device cloud has its own server: leave this empty.";
-  else if (form.appiumUrl.trim() && !APPIUM_URL.test(form.appiumUrl.trim())) errors.appiumUrl = "An http(s) URL without a user name or password, e.g. http://127.0.0.1:4723.";
-  if (form.cloud && !app) errors.app = "A device cloud runs an app you give it: a file in the project or the cloud's app id.";
-  if (app && CLOUD_APP.test(app) && !form.cloud) errors.cloud = "A cloud app id needs its device cloud.";
+  if (!named) errors.app = errors.app ?? (android ? tr.t("setup.val.appAndroid") : tr.t("setup.val.appIos"));
+  if (form.platformVersion.trim() && !VERSION.test(form.platformVersion.trim())) errors.platformVersion = tr.t("setup.val.version");
+  if (form.cloud && form.appiumUrl.trim()) errors.appiumUrl = tr.t("setup.val.cloudAppium");
+  else if (form.appiumUrl.trim() && !APPIUM_URL.test(form.appiumUrl.trim())) errors.appiumUrl = tr.t("setup.val.appiumUrl");
+  if (form.cloud && !app) errors.app = tr.t("setup.val.cloudApp");
+  if (app && CLOUD_APP.test(app) && !form.cloud) errors.cloud = tr.t("setup.val.cloudAppId");
   return errors;
 }
 
@@ -180,13 +181,13 @@ export function environmentBody(form: EnvForm, overwrite: boolean): Record<strin
 }
 
 /** One line saying where an environment's cases run, for lists. */
-export function targetSummary(env: Environment): string {
+export function targetSummary(env: Environment, tr: Translator = EN): string {
   const app = env.mobile;
   if (app) {
-    const name = app.package ?? app.bundle_id ?? app.app ?? "app";
-    const where = app.cloud ?? (app.device || "local device");
-    return `${app.platform === "ios" ? "iOS" : "Android"} app ${name} · ${where}`;
+    const name = app.package ?? app.bundle_id ?? app.app ?? tr.t("setup.summary.appFallback");
+    const where = app.cloud ?? (app.device || tr.t("setup.summary.localDevice"));
+    return tr.t("setup.summary.app", { platform: app.platform === "ios" ? "iOS" : "Android", name, where });
   }
-  const browser = browserSummary(env.browser, env.browser_options);
+  const browser = browserSummary(env.browser, env.browser_options, tr);
   return [env.base_url ?? "", env.device ?? "", browser].filter(Boolean).join(" · ");
 }

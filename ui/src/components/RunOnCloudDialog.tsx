@@ -18,17 +18,21 @@ import {
   type CloudRunForm,
 } from "../lib/clouds";
 import { isCloudRun, isCloudsReport } from "../lib/guards";
+import { useI18n, rich } from "../lib/i18n";
 import type { CloudId, CloudRun, CloudsReport } from "../lib/types";
 import { CloudMark } from "./CloudCard";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 
+/** A translated sentence with React nodes in its {placeholders} (code, names). */
 /**
  * "Run on a cloud" for a passed run: pick a connected cloud and a browser and OS (web) or a
  * device (native app), start the exported test there, or download it as a project for the cloud's CI.
  */
 export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: { runId: string; native?: boolean; onClose: () => void; onStarted: (run: CloudRun) => void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const kind: CloudKind = native ? "mobile" : "web";
   const report = useQuery({ queryKey: ["clouds"], queryFn: () => api<CloudsReport>("/api/clouds", { guard: isCloudsReport }) });
   const data = report.data;
@@ -41,8 +45,8 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
 
   const cloudId = picked ?? (data ? defaultCloud(data.clouds, kind, data.egress_allows) : null);
   const cloud = data?.clouds.find((item) => item.id === cloudId) ?? null;
-  const blocker = cloud && data ? cloudRunBlocker(cloud, kind, data.egress_allows) : null;
-  const errors = validateCloudRunForm(form, kind);
+  const blocker = cloud && data ? cloudRunBlocker(cloud, kind, data.egress_allows, i18n) : null;
+  const errors = validateCloudRunForm(form, kind, i18n);
   const valid = Object.keys(errors).length === 0;
 
   const submit = (event: FormEvent) => {
@@ -51,25 +55,25 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
   };
 
   return (
-    <Modal title="Run on a cloud" onClose={onClose} wide>
+    <Modal title={t("setup.runs.runOnCloud")} onClose={onClose} wide>
       <form className="cloud-run-dialog" onSubmit={submit} noValidate>
-        <p className="muted small">The test this run exported runs on the cloud's own {native ? "devices" : "browsers"}; follow it here until it passes or fails, with a link to the session.</p>
+        <p className="muted small">{native ? t("setup.roc.introDevices") : t("setup.roc.introBrowsers")}</p>
         {report.isError ? (
           <p className="callout callout-fail" role="alert">
-            Could not read the clouds: {(report.error as Error).message}
+            {t("setup.int.readError", { message: (report.error as Error).message })}
           </p>
         ) : null}
-        {!data && !report.isError ? <p className="muted">Loading clouds…</p> : null}
+        {!data && !report.isError ? <p className="muted">{t("setup.roc.loading")}</p> : null}
         {data && !data.egress_allows ? (
           <p className="callout callout-warn">
-            <Icon name="alert" size={13} /> The egress policy is local, so nothing may leave this machine. You can still download the project for CI.
+            <Icon name="alert" size={13} /> {t("setup.roc.local")}
           </p>
         ) : null}
         {data ? (
           <fieldset className="cloud-picker">
-            <legend className="field-label">Cloud</legend>
+            <legend className="field-label">{t("setup.roc.cloud")}</legend>
             {data.clouds.map((item) => {
-              const reason = cloudRunBlocker(item, kind, data.egress_allows);
+              const reason = cloudRunBlocker(item, kind, data.egress_allows, i18n);
               const reasonId = `pick-${item.id}-reason`;
               return (
                 <label key={item.id} className={`cloud-option${item.id === cloudId ? " cloud-option-on" : ""}${reason ? " cloud-option-blocked" : ""}`}>
@@ -78,19 +82,19 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
                   <span className="cloud-option-body">
                     <span className="cloud-option-name">
                       {item.name}
-                      {item.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">free · self-hosted</span> : null}
+                      {item.id === RECOMMENDED_CLOUD ? <span className="tag tag-recommended">{t("setup.roc.free")}</span> : null}
                     </span>
                     <span id={reasonId} className={`small ${reason ? "cloud-option-reason" : "muted"}`}>
-                      {reason ?? connectionLabel(item)}
+                      {reason ?? connectionLabel(item, i18n)}
                     </span>
                   </span>
-                  {reason ? <span className="tag">can't run</span> : <span className="tag tag-check-ok">ready</span>}
+                  {reason ? <span className="tag">{t("setup.roc.cantRun")}</span> : <span className="tag tag-check-ok">{t("setup.card.ready")}</span>}
                 </label>
               );
             })}
             {data.clouds.some((item) => !item.connected) ? (
               <p className="small cloud-picker-hint">
-                <Link href="/integrations">Connect a cloud under Integrations</Link>
+                <Link href="/integrations">{t("setup.roc.connect")}</Link>
               </p>
             ) : null}
           </fieldset>
@@ -99,18 +103,18 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
         {data ? (
           native ? (
             <div className="field-row">
-              <Field id="cloud-run-device" label="Device" error={errors.device} help="Empty: the device this run used.">
+              <Field id="cloud-run-device" label={t("setup.dev.device")} error={errors.device} help={t("setup.roc.deviceHelp")}>
                 <input className="mono" value={form.device} onChange={(event) => setForm({ ...form, device: event.target.value })} placeholder="Google Pixel 8" />
               </Field>
-              <Field id="cloud-run-version" label="OS version" error={errors.platformVersion} help="Empty: the run's version.">
+              <Field id="cloud-run-version" label={t("setup.env.osVersion")} error={errors.platformVersion} help={t("setup.roc.versionHelp")}>
                 <input className="mono" value={form.platformVersion} onChange={(event) => setForm({ ...form, platformVersion: event.target.value })} placeholder="14" />
               </Field>
             </div>
           ) : (
             <div className="field-row">
-              <Field id="cloud-run-browser" label="Browser">
+              <Field id="cloud-run-browser" label={t("setup.dev.browser")}>
                 <select value={form.browser} onChange={(event) => setForm({ ...form, browser: event.target.value })}>
-                  <option value="">The run's browser</option>
+                  <option value="">{t("setup.roc.runBrowser")}</option>
                   {data.browsers.filter((browser) => !(cloud?.self_hosted && browser === "edge")).map((browser) => (
                     <option key={browser} value={browser}>
                       {browserLabel(browser)}
@@ -119,7 +123,7 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
                 </select>
               </Field>
               {cloud && !cloudHasOsChoice(cloud) ? null : (
-                <Field id="cloud-run-os" label="Operating system">
+                <Field id="cloud-run-os" label={t("setup.dev.osFull")}>
                   <select value={form.os} onChange={(event) => setForm({ ...form, os: event.target.value })}>
                     {data.os_names.map((name) => (
                       <option key={name} value={name}>
@@ -141,17 +145,23 @@ export function RunOnCloudDialog({ runId, native = false, onClose, onStarted }: 
 
         {cloud ? (
           <footer className="cloud-run-actions">
-            <a className="button" href={valid ? cloudBundleUrl(runId, cloud.id, form, kind) : undefined} aria-disabled={!valid || undefined} download title={`A ready-to-run project with ${cloud.ci_config}, run by ${cloud.ci_runner}`}>
-              <Icon name="save" size={13} /> Download project for {cloud.name} CI (.zip)
+            <a className="button" href={valid ? cloudBundleUrl(runId, cloud.id, form, kind) : undefined} aria-disabled={!valid || undefined} download title={t("setup.roc.bundleTitle", { config: cloud.ci_config, runner: cloud.ci_runner })}>
+              <Icon name="save" size={13} /> {t("setup.roc.download", { cloud: cloud.name })}
             </a>
             <button type="submit" className="button button-primary" disabled={Boolean(blocker) || !valid || start.isPending} aria-describedby={blocker ? `pick-${cloud.id}-reason` : undefined}>
-              <Icon name="cloud" size={14} /> {start.isPending ? "Starting…" : `Run on ${cloud.name}`}
+              <Icon name="cloud" size={14} /> {start.isPending ? t("start.starting") : t("setup.roc.runOn", { cloud: cloud.name })}
             </button>
           </footer>
         ) : null}
         {cloud ? (
           <p className="muted small">
-            The project includes <span className="mono">{cloud.ci_config}</span> and runs with <span className="mono">{cloud.ci_runner}</span>; set <span className="mono">{cloud.username_env}</span> and <span className="mono">{cloud.access_key_env}</span> in CI{cloud.self_hosted ? " (the farm's address and your team's key)" : ""}.
+            {rich(t("setup.roc.includes"), {
+              config: <span className="mono">{cloud.ci_config}</span>,
+              runner: <span className="mono">{cloud.ci_runner}</span>,
+              user: <span className="mono">{cloud.username_env}</span>,
+              key: <span className="mono">{cloud.access_key_env}</span>,
+              farm: cloud.self_hosted ? t("setup.roc.farmNote") : "",
+            })}
           </p>
         ) : null}
       </form>

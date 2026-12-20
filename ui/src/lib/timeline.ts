@@ -5,6 +5,7 @@
 // reducer ignores anything at or below the last applied sequence number: replaying the
 // same events twice gives the same state.
 
+import { EN, type MessageKey, type Translator } from "./i18n";
 import { FINAL_STATUSES, type RunEvent, type RunResult } from "./types";
 
 export type StepPhase = "pending" | "running" | "recovering" | "passed" | "failed" | "error" | "skipped" | "blocked" | "unverified";
@@ -287,6 +288,29 @@ export function mergeResult(state: TimelineState, result: RunResult): TimelineSt
     }));
   }
   return { ...next, totalSteps: Math.max(next.totalSteps ?? 0, result.steps.length) || null, finished: true, runStatus: result.status, currentStep: null };
+}
+
+const NOTICE_KEYS: Readonly<Record<string, MessageKey>> = {
+  Approved: "run.notice.approved",
+  Rejected: "run.notice.rejected",
+  "Step edited; running it again": "run.notice.edited",
+  "No answer in time; the action was not performed": "run.notice.timedOut",
+};
+
+/** A control notice in the UI's language: the UI's own notices are reworded; the daemon's reasons stay as written. */
+export function noticeText(notice: string, tr: Translator = EN): string {
+  const key = NOTICE_KEYS[notice];
+  return key ? tr.t(key) : notice;
+}
+
+/** A step note in the UI's language: the notes the UI (and the daemon, in the same words) writes are reworded; any
+ * other note stays as written. */
+export function noteText(note: string, tr: Translator = EN): string {
+  const deferred = /^runs again after step (\d+), whose field it depends on$/.exec(note);
+  if (deferred) return tr.t("run.tl.deferred", { step: Number(deferred[1]) });
+  const scan = /^security scan: (\d+) findings?, (\d+) at (\S+) or above$/.exec(note);
+  if (scan) return tr.tn("run.tl.securityScan", Number(scan[1]), { failing: Number(scan[2]), gate: scan[3] });
+  return note;
 }
 
 /** What to call a step in lists: verification steps are named by what they check. */

@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/i18n";
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
 /**
@@ -29,5 +30,6 @@ export function Field({ id, label, error, help, required = false, children }: { 
 }
 
 export function RequiredNote() {
-  return <p className="required-note is-required-key">Required</p>;
+  const { t } = useI18n();
+  return <p className="required-note is-required-key">{t("common.required")}</p>;
 }

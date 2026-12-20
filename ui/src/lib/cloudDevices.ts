@@ -1,4 +1,5 @@
 import type { IconName } from "../components/Icon";
+import { EN, type Translator } from "./i18n";
 import type { CloudDesktopBrowser, CloudDevices, CloudMobileDevice } from "./types";
 
 export interface MobileFilter {
@@ -71,8 +72,6 @@ export function mixesRealAndVirtual(devices: CloudMobileDevice[]): boolean {
   return devices.some((device) => device.real) && devices.some((device) => !device.real);
 }
 
-export function devicesSummary(catalog: CloudDevices): string {
-  const mobile = `${catalog.mobile.length} mobile ${catalog.mobile.length === 1 ? "device" : "devices"}`;
-  const desktop = `${catalog.desktop.length} desktop ${catalog.desktop.length === 1 ? "browser" : "browsers"}`;
-  return `${mobile} · ${desktop}`;
+export function devicesSummary(catalog: CloudDevices, tr: Translator = EN): string {
+  return `${tr.tn("setup.devices.mobile", catalog.mobile.length)} · ${tr.tn("setup.devices.desktop", catalog.desktop.length)}`;
 }

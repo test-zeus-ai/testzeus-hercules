@@ -1,3 +1,4 @@
+import { EN, type Translator } from "./i18n";
 import { FINAL_STATUSES, type RunResult, type RunView, type StepResult } from "./types";
 
 export function formatDuration(seconds: number | null | undefined): string {
@@ -28,27 +29,32 @@ export function formatPercent(probability: number | null | undefined): string {
   return `${Math.round(percent)}%`;
 }
 
-export function formatTime(iso: string | null | undefined): string {
+export function formatTime(iso: string | null | undefined, locale?: string): string {
   if (!iso) return "–";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "–";
   const today = new Date();
   const sameDay = date.toDateString() === today.toDateString();
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return sameDay ? time : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+  const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return sameDay ? time : `${date.toLocaleDateString(locale, { month: "short", day: "numeric" })} ${time}`;
 }
 
-/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time). */
-export function formatDateTime(iso: string | null | undefined): string {
+/** A date and time in full, as "Nov 16, 2026, 9:22 AM" (local time); another UI language's own format when given its
+ * Intl locale (Translator.intl). English keeps this fixed US form, as before translation existed. */
+export function formatDateTime(iso: string | null | undefined, locale: string | undefined = undefined): string {
+  return formatDateTimeIn(iso, locale ?? "en-US");
+}
+
+function formatDateTimeIn(iso: string | null | undefined, locale: string): string {
   if (!iso) return "–";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "–";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+  return date.toLocaleString(locale, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: locale.startsWith("en") ? true : undefined });
 }
 
 /** The device's time zone as a short name ("IST", "PST", or "GMT+5:30" where no short name exists). */
-export function localZoneName(at: Date = new Date()): string {
-  return new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "local time";
+export function localZoneName(at: Date = new Date(), tr: Translator = EN): string {
+  return new Intl.DateTimeFormat(tr.intl, { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? tr.t("time.localZone");
 }
 
 /** Seconds a run took (result), or has been running so far. */
@@ -79,7 +85,7 @@ export interface EngineLabels {
 }
 
 /** Mode and decider of a run for its header: the result's engines once finished, else the options it started with. */
-export function engineLabels(run: RunView): EngineLabels {
+export function engineLabels(run: RunView, tr: Translator = EN): EngineLabels {
   const engines = run.result?.engines;
   const asked = run.settings?.mode ?? run.mode ?? "auto";
   const mode = engines?.mode ?? asked;
@@ -88,7 +94,7 @@ export function engineLabels(run: RunView): EngineLabels {
   const decider = engines?.decider ?? stub;
   if (decider) return { mode, requested, decider: engines?.decider_model ? `${decider} (${engines.decider_model})` : decider, deciderKnown: true };
   const finished = FINAL_STATUSES.has(run.status);
-  return { mode, requested, decider: finished ? "none reported" : "reported when the run finishes", deciderKnown: false };
+  return { mode, requested, decider: finished ? tr.t("run.fmt.noneReported") : tr.t("run.fmt.reportedLater"), deciderKnown: false };
 }
 
 const AGENT_NAMES: Record<string, string> = {
@@ -100,8 +106,8 @@ const AGENT_NAMES: Record<string, string> = {
 };
 
 /** The display name of the coding agent that started a run. */
-export function agentName(agent: string | null | undefined): string {
-  return (agent && AGENT_NAMES[agent]) || "a coding agent";
+export function agentName(agent: string | null | undefined, tr: Translator = EN): string {
+  return (agent && AGENT_NAMES[agent]) || tr.t("notify.agent");
 }
 
 /** A path as the UI shows it: inside a run folder from ``.hercules/`` on, under a home folder as ``~/...``, else as is.
@@ -116,7 +122,7 @@ export function shortPath(path: string | null | undefined): string {
   return home ? `~${home[1] ?? ""}` : path;
 }
 
-export const deleteRunPrompt = (runId: string) => `Delete run ${runId} with its screenshots, logs and other evidence? This cannot be undone.`;
+export const deleteRunPrompt = (runId: string, tr: Translator = EN) => tr.t("runs.deletePrompt", { id: runId });
 
 /** "1.2k" for 1,234 and "47k" for 47,463; plain below a thousand. */
 export function compactCount(count: number): string {
@@ -129,13 +135,13 @@ export function compactCount(count: number): string {
  * The decision engine's line for a finished run: which engine (JEV, or Clef in pure mode), its calls and the
  * estimated prompt tokens sent to it (it reports cost, not token counts). Null when no decision engine was asked.
  */
-export function decisionUsage(result: Pick<RunResult, "engines" | "cost">): { engine: string; text: string; calls: string; tokens: number | null } | null {
+export function decisionUsage(result: Pick<RunResult, "engines" | "cost">, tr: Translator = EN): { engine: string; text: string; calls: string; tokens: number | null } | null {
   const clef = result.engines.clef_calls ?? 0;
   const calls = clef || (result.engines.jev_calls ?? 0);
   if (!calls) return null;
   const engine = clef ? "Clef" : "JEV";
   const tokens = result.cost.decision_tokens_est ?? null;
-  const callText = `${calls} ${calls === 1 ? "call" : "calls"}`;
+  const callText = tr.tn("run.fmt.calls", calls);
   // Runs recorded before the estimate existed show their calls instead.
-  return { engine, text: tokens === null ? callText : `~${compactCount(tokens)} tokens`, calls: callText, tokens };
+  return { engine, text: tokens === null ? callText : tr.t("run.fmt.tokens", { tokens: compactCount(tokens) }), calls: callText, tokens };
 }

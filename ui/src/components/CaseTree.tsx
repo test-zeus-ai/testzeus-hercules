@@ -21,6 +21,7 @@ import {
 } from "../lib/caseTree";
 import type { CaseEntry } from "../lib/types";
 import { collapseText, expandText } from "../lib/expandText";
+import { useI18n, type Translator } from "../lib/i18n";
 import { Icon, type IconName } from "./Icon";
 import { Modal } from "./Modal";
 
@@ -89,10 +90,10 @@ function caseBadge(entry: CaseEntry) {
   );
 }
 
-function caseState(entry: CaseEntry): ReactNode {
-  if (!entry.valid) return <span className="tree-dot tree-dot-bad" title={`Does not load: ${entry.error ?? ""}`} aria-label="does not load" />;
-  if (entry.status === "draft") return <span className="tree-dot tree-dot-draft" title="Draft" aria-label="draft" />;
-  if (entry.status === "known_bug") return <span className="tree-dot tree-dot-bug" title="Known bug" aria-label="known bug" />;
+function caseState(entry: CaseEntry, t: Translator["t"]): ReactNode {
+  if (!entry.valid) return <span className="tree-dot tree-dot-bad" title={t("cases.tree.doesNotLoad", { error: entry.error ?? "" })} aria-label={t("cases.tree.doesNotLoadLabel")} />;
+  if (entry.status === "draft") return <span className="tree-dot tree-dot-draft" title={t("cases.tree.draft")} aria-label={t("cases.tree.draftLabel")} />;
+  if (entry.status === "known_bug") return <span className="tree-dot tree-dot-bug" title={t("cases.tree.knownBug")} aria-label={t("cases.tree.knownBugLabel")} />;
   return null;
 }
 
@@ -190,12 +191,13 @@ function NameRow({
   onCancel: () => void;
   pending: boolean;
 }) {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
   }, []);
-  const label = edit.kind === "new" ? "New folder name" : "Folder name";
+  const label = edit.kind === "new" ? t("cases.tree.newFolderName") : t("cases.tree.folderName");
   return (
     <li className="tree-edit-item">
       <form
@@ -223,10 +225,10 @@ function NameRow({
             }
           }}
         />
-        <button type="submit" className="icon-button tree-edit-ok" aria-label={edit.kind === "new" ? "Create folder" : "Save name"} disabled={pending}>
+        <button type="submit" className="icon-button tree-edit-ok" aria-label={edit.kind === "new" ? t("cases.tree.createFolder") : t("cases.tree.saveName")} disabled={pending}>
           <Icon name="check" size={14} />
         </button>
-        <button type="button" className="icon-button" aria-label="Cancel" onClick={onCancel}>
+        <button type="button" className="icon-button" aria-label={t("common.cancel")} onClick={onCancel}>
           <Icon name="cross" size={14} />
         </button>
       </form>
@@ -240,6 +242,8 @@ function NameRow({
 }
 
 export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOpen, onNewCase, onRunCase, onRunFolder, onRelocate }: CaseTreeProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const client = useQueryClient();
   const [open, setOpen] = useState<Set<string>>(storedOpen);
   const [rootOpen, setRootOpen] = useState(true);
@@ -281,7 +285,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
       setEdit(null);
       setTarget(result.folder);
       reveal(result.folder);
-      setNotice(`Created ${result.folder}`);
+      setNotice(t("cases.tree.created", { folder: result.folder }));
       void refresh();
     },
     onError: (error: Error) => setEdit((current) => (current ? { ...current, error: error.message } : current)),
@@ -292,7 +296,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
       setEdit(null);
       relocateOpen(result.was, result.folder);
       onRelocate(result.was, result.folder);
-      setNotice(`Renamed to ${leafOf(result.folder)}`);
+      setNotice(t("cases.tree.renamed", { name: leafOf(result.folder) }));
       void refresh();
     },
     onError: (error: Error) => setEdit((current) => (current ? { ...current, error: error.message } : current)),
@@ -315,11 +319,11 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
   const submitEdit = () => {
     if (!edit) return;
     if (edit.kind === "new") {
-      const error = newFolderError(edit.value, edit.parent, folders);
+      const error = newFolderError(edit.value, edit.parent, folders, undefined, i18n);
       if (error) return setEdit({ ...edit, error });
       create.mutate({ parent: edit.parent, name: edit.value.normalize("NFC").trim() });
     } else {
-      const error = newFolderError(edit.value, parentOf(edit.folder), folders, edit.folder);
+      const error = newFolderError(edit.value, parentOf(edit.folder), folders, edit.folder, i18n);
       if (error) return setEdit({ ...edit, error });
       if (edit.value.trim() === leafOf(edit.folder)) return setEdit(null);
       rename.mutate({ folder: edit.folder, name: edit.value.normalize("NFC").trim() });
@@ -331,7 +335,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
     setMenu(null);
     if (parent) reveal(parent);
     setRootOpen(true);
-    setEdit({ kind: "new", parent, value: "", error: depthOf(parent) >= MAX_FOLDER_DEPTH ? `Folders go ${MAX_FOLDER_DEPTH} levels deep at most.` : null });
+    setEdit({ kind: "new", parent, value: "", error: depthOf(parent) >= MAX_FOLDER_DEPTH ? t("cases.folder.tooDeep", { max: MAX_FOLDER_DEPTH }) : null });
   };
 
   const toggle = (folder: string) => {
@@ -352,34 +356,34 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
 
   const folderMenu = (folder: string) => (
     <RowMenu
-      label={`Actions for folder ${leafOf(folder)}`}
+      label={t("cases.tree.folderActions", { name: leafOf(folder) })}
       anchor={triggers.current.get(`folder:${folder}`)}
       onClose={closeMenu}
       items={[
-        { label: "New case here", icon: "cases", onSelect: () => onNewCase(folder, "feature") },
-        { label: "New form case here", icon: "plus", onSelect: () => onNewCase(folder, "json") },
-        { label: "New folder here", icon: "folderPlus", onSelect: () => startNew(folder) },
-        { label: "Add existing cases…", icon: "addIn", onSelect: () => setDialog({ kind: "add", folder }) },
-        { label: "Run folder", icon: "play", onSelect: () => onRunFolder(folder) },
+        { label: t("cases.tree.newCaseHere"), icon: "cases", onSelect: () => onNewCase(folder, "feature") },
+        { label: t("cases.tree.newFormHere"), icon: "plus", onSelect: () => onNewCase(folder, "json") },
+        { label: t("cases.tree.newFolderHere"), icon: "folderPlus", onSelect: () => startNew(folder) },
+        { label: t("cases.tree.addExisting"), icon: "addIn", onSelect: () => setDialog({ kind: "add", folder }) },
+        { label: t("cases.tree.runFolder"), icon: "play", onSelect: () => onRunFolder(folder) },
         "sep",
-        { label: "Rename", icon: "pen", hint: "F2", onSelect: () => setEdit({ kind: "rename", folder, value: leafOf(folder), error: null }) },
-        { label: "Move to…", icon: "move", onSelect: () => setDialog({ kind: "move-folder", folder }) },
+        { label: t("cases.tree.rename"), icon: "pen", hint: "F2", onSelect: () => setEdit({ kind: "rename", folder, value: leafOf(folder), error: null }) },
+        { label: t("cases.tree.moveTo"), icon: "move", onSelect: () => setDialog({ kind: "move-folder", folder }) },
         "sep",
-        { label: "Delete folder", icon: "trash", hint: "Del", danger: true, onSelect: () => setDialog({ kind: "delete-folder", folder }) },
+        { label: t("cases.tree.deleteFolder"), icon: "trash", hint: "Del", danger: true, onSelect: () => setDialog({ kind: "delete-folder", folder }) },
       ]}
     />
   );
 
   const caseMenu = (entry: CaseEntry) => (
     <RowMenu
-      label={`Actions for ${caseLabel(entry)}`}
+      label={t("cases.tree.actions", { name: caseLabel(entry) })}
       anchor={triggers.current.get(`case:${entry.name}`)}
       onClose={closeMenu}
       items={[
-        { label: "Run", icon: "play", onSelect: () => onRunCase(entry) },
-        { label: "Move to…", icon: "move", onSelect: () => setDialog({ kind: "move-case", entry }) },
+        { label: t("cases.tree.run"), icon: "play", onSelect: () => onRunCase(entry) },
+        { label: t("cases.tree.moveTo"), icon: "move", onSelect: () => setDialog({ kind: "move-case", entry }) },
         "sep",
-        { label: "Delete", icon: "trash", hint: "Del", danger: true, onSelect: () => setDialog({ kind: "delete-case", entry }) },
+        { label: t("cases.tree.delete"), icon: "trash", hint: "Del", danger: true, onSelect: () => setDialog({ kind: "delete-case", entry }) },
       ]}
     />
   );
@@ -390,7 +394,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
       <button
         type="button"
         className="icon-button tree-more"
-        aria-label={`Actions for ${label}`}
+        aria-label={t("cases.tree.actions", { name: label })}
         aria-haspopup="menu"
         aria-expanded={on}
         data-menu-trigger=""
@@ -450,19 +454,19 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
             <Icon name={isOpen ? "folderOpen" : "folder"} size={15} />
             <span className="tree-name">
               {leafOf(folder)}
-              {hint !== undefined ? <small className="tree-hint">{hint || "top level"}</small> : null}
+              {hint !== undefined ? <small className="tree-hint">{hint || t("cases.tree.topLevelHint")}</small> : null}
             </span>
             <span className="tree-count">
               {count ? (
                 <>
                   {count}
                   {" "}
-                  <span className="visually-hidden">{count === 1 ? "case" : "cases"}</span>
+                  <span className="visually-hidden">{i18n.tn("cases.tree.caseCount", count)}</span>
                 </>
               ) : null}
             </span>
           </button>
-          {moreButton("folder", folder, `folder ${leafOf(folder)}`)}
+          {moreButton("folder", folder, t("cases.tree.folderLabel", { name: leafOf(folder) }))}
           {menu?.kind === "folder" && menu.path === folder ? folderMenu(folder) : null}
         </div>
         {hint === undefined ? (
@@ -511,9 +515,9 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
             {caseBadge(entry)}
             <span className="tree-name">
               {caseLabel(entry)}
-              {hint !== undefined ? <small className="tree-hint">{hint || "top level"}</small> : null}
+              {hint !== undefined ? <small className="tree-hint">{hint || t("cases.tree.topLevelHint")}</small> : null}
             </span>
-            <span className="tree-count">{caseState(entry)}</span>
+            <span className="tree-count">{caseState(entry, t)}</span>
           </Link>
           {moreButton("case", entry.name, caseLabel(entry))}
           {menu?.kind === "case" && menu.path === entry.name ? caseMenu(entry) : null}
@@ -545,8 +549,8 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
 
   if (collapsed) {
     return (
-      <nav className="panel case-tree case-tree-rail" aria-label="Saved cases">
-        <button type="button" className="icon-button" onClick={() => onCollapse(false)} aria-label="Show cases" title="Show cases">
+      <nav className="panel case-tree case-tree-rail" aria-label={t("cases.tree.saved")}>
+        <button type="button" className="icon-button" onClick={() => onCollapse(false)} aria-label={t("cases.tree.show")} title={t("cases.tree.show")}>
           <Icon name="panelShow" size={16} />
         </button>
       </nav>
@@ -554,26 +558,26 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
   }
 
   return (
-    <nav className="panel case-tree" aria-label="Saved cases">
+    <nav className="panel case-tree" aria-label={t("cases.tree.saved")}>
       <div className="case-tree-head">
-        <button type="button" className="link-button case-tree-new" onClick={() => startNew(target)} title={`New folder in ${target || "the top level"}`}>
-          <Icon name="folderPlus" size={15} /> New
+        <button type="button" className="link-button case-tree-new" onClick={() => startNew(target)} title={t("cases.tree.newIn", { folder: target || t("cases.tree.theTopLevel") })}>
+          <Icon name="folderPlus" size={15} /> {t("cases.tree.new")}
         </button>
-        <button type="button" className="icon-button" onClick={() => onCollapse(true)} aria-label="Hide cases" title="Hide cases">
+        <button type="button" className="icon-button" onClick={() => onCollapse(true)} aria-label={t("cases.tree.hide")} title={t("cases.tree.hide")}>
           <Icon name="panelHide" size={16} />
         </button>
       </div>
       <div className="case-tree-tools">
         <label className="search case-tree-search">
           <Icon name="search" size={14} />
-          <span className="visually-hidden">Search cases and folders</span>
-          <input type="search" placeholder="Search cases and folders…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <span className="visually-hidden">{t("cases.tree.search")}</span>
+          <input type="search" placeholder={t("cases.tree.searchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <button
           type="button"
           className="icon-button case-tree-sort"
           onClick={() => setOrder(order === "asc" ? "desc" : "asc")}
-          aria-label={`Sort ${order === "asc" ? "Z to A" : "A to Z"}`}
+          aria-label={order === "asc" ? t("cases.tree.sortZA") : t("cases.tree.sortAZ")}
           title={order === "asc" ? "A–Z" : "Z–A"}
         >
           <Icon name="sort" size={15} />
@@ -585,10 +589,10 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
         </p>
       ) : null}
       {query.trim() ? (
-        <ul className="case-tree-list" aria-label="Search results">
+        <ul className="case-tree-list" aria-label={t("cases.tree.results")}>
           {hits.folders.map((folder) => folderRow(folder, 0, parentOf(folder)))}
           {hits.cases.map((entry) => caseRow(entry, 0, entry.folder ?? ""))}
-          {hits.folders.length + hits.cases.length === 0 ? <li className="muted small case-tree-empty">Nothing matches “{query.trim()}”.</li> : null}
+          {hits.folders.length + hits.cases.length === 0 ? <li className="muted small case-tree-empty">{t("cases.tree.noMatch", { query: query.trim() })}</li> : null}
         </ul>
       ) : (
         <ul className="case-tree-list">
@@ -599,7 +603,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
                   <Icon name="chevron" size={12} />
                 </span>
                 <Icon name="layers" size={15} />
-                <span className="tree-name">All cases</span>
+                <span className="tree-name">{t("cases.tree.all")}</span>
                 <span className="tree-count">{cases.length}</span>
               </button>
             </div>
@@ -608,7 +612,7 @@ export function CaseTree({ cases, folders, selected, collapsed, onCollapse, onOp
           <li className={`tree-collapse${rootOpen ? "" : " tree-collapse-closed"}`} inert={!rootOpen}>
             <ul>
               {branch("", 0)}
-              {cases.length === 0 && folders.length === 0 && !edit ? <li className="muted small case-tree-empty">No cases in .hercules/cases yet.</li> : null}
+              {cases.length === 0 && folders.length === 0 && !edit ? <li className="muted small case-tree-empty">{t("cases.tree.empty")}</li> : null}
             </ul>
           </li>
         </ul>
@@ -648,6 +652,9 @@ function TreeDialog({
   onClose: () => void;
   onDone: (message: string, from?: string, to?: string | null) => void;
 }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
+  const top = t("cases.tree.theTopLevel");
   const [choice, setChoice] = useState<string | null>(dialog.kind === "delete-folder" ? "move_up" : null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const action = useMutation({
@@ -656,24 +663,24 @@ function TreeDialog({
         await remove(`/api/folders/${pathUrl(dialog.folder)}?mode=${choice}`);
         const n = caseCount(cases, dialog.folder);
         return choice === "delete_cases"
-          ? { message: `Deleted ${leafOf(dialog.folder)} and ${n} ${n === 1 ? "case" : "cases"}`, from: dialog.folder, to: null }
-          : { message: `Deleted ${leafOf(dialog.folder)}; what it held is now in ${parentOf(dialog.folder) || "the top level"}`, from: dialog.folder, to: parentOf(dialog.folder) };
+          ? { message: tn("cases.tree.deletedWith", n, { name: leafOf(dialog.folder) }), from: dialog.folder, to: null }
+          : { message: t("cases.tree.deletedMoved", { name: leafOf(dialog.folder), folder: parentOf(dialog.folder) || top }), from: dialog.folder, to: parentOf(dialog.folder) };
       }
       if (dialog.kind === "move-folder") {
         const result = await patch<{ folder: string; was: string }>(`/api/folders/${pathUrl(dialog.folder)}`, { parent: choice ?? "" });
-        return { message: `Moved ${leafOf(dialog.folder)} to ${choice || "the top level"}`, from: result.was, to: result.folder };
+        return { message: t("cases.tree.moved", { name: leafOf(dialog.folder), folder: choice || top }), from: result.was, to: result.folder };
       }
       if (dialog.kind === "move-case") {
         const result = await post<{ names: string[] }>("/api/cases/move", { names: [dialog.entry.name], folder: choice ?? "" });
-        return { message: `Moved ${caseLabel(dialog.entry)} to ${choice || "the top level"}`, from: dialog.entry.name, to: result.names[0] ?? dialog.entry.name };
+        return { message: t("cases.tree.moved", { name: caseLabel(dialog.entry), folder: choice || top }), from: dialog.entry.name, to: result.names[0] ?? dialog.entry.name };
       }
       if (dialog.kind === "add") {
         const names = [...picked];
         await post("/api/cases/move", { names, folder: dialog.folder });
-        return { message: `Moved ${names.length} ${names.length === 1 ? "case" : "cases"} into ${leafOf(dialog.folder)}`, moved: names };
+        return { message: tn("cases.tree.movedInto", names.length, { folder: leafOf(dialog.folder) }), moved: names };
       }
       await remove(`/api/cases/${pathUrl(dialog.entry.name)}`);
-      return { message: `Deleted ${caseLabel(dialog.entry)}`, from: dialog.entry.name, to: null };
+      return { message: t("cases.tree.deleted", { name: caseLabel(dialog.entry) }), from: dialog.entry.name, to: null };
     },
     onSuccess: (result) => {
       if ("moved" in result && dialog.kind === "add") {
@@ -693,23 +700,23 @@ function TreeDialog({
       ) : null}
       <footer className="form-actions">
         <button type="button" className="button button-ghost" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </button>
         <button type="submit" className={`button ${danger ? "button-danger" : "button-primary"}`} disabled={disabled || action.isPending}>
-          {action.isPending ? "Working…" : submit}
+          {action.isPending ? t("cases.tree.working") : submit}
         </button>
       </footer>
     </>
   );
   const destinations = (why: (path: string) => string | null) => (
     <fieldset className="tree-pick">
-      <legend className="visually-hidden">Destination</legend>
+      <legend className="visually-hidden">{t("cases.tree.destination")}</legend>
       {[{ path: "", depth: 0 }, ...folderOptions(folders)].map((option) => {
         const reason = why(option.path);
         return (
           <label key={option.path || "(top)"} className={reason ? "tree-pick-off" : undefined} style={{ ["--depth" as string]: option.depth }}>
             <input type="radio" name="destination" value={option.path} checked={choice === option.path} disabled={Boolean(reason)} onChange={() => setChoice(option.path)} />
-            <span>{option.path ? leafOf(option.path) : "Top level"}</span>
+            <span>{option.path ? leafOf(option.path) : t("cases.tree.topLevel")}</span>
             {reason ? <small>{reason}</small> : null}
           </label>
         );
@@ -726,37 +733,38 @@ function TreeDialog({
     const subs = folders.filter((folder) => folder.startsWith(`${dialog.folder}/`)).length;
     const parent = parentOf(dialog.folder);
     return (
-      <Modal title={`Delete “${leafOf(dialog.folder)}”`} onClose={onClose}>
+      <Modal title={t("cases.tree.deleteTitle", { name: leafOf(dialog.folder) })} onClose={onClose}>
         <form className="form" onSubmit={onSubmit}>
           <p>
-            It holds {n} {n === 1 ? "case" : "cases"}
-            {subs ? ` and ${subs} ${subs === 1 ? "subfolder" : "subfolders"}` : ""}.
+            {tn("cases.tree.holds", n)}
+            {subs ? tn("cases.tree.subfolders", subs) : ""}
+            {t("cases.tree.period")}
           </p>
           <fieldset className="tree-choices">
-            <legend className="visually-hidden">What happens to what it holds</legend>
+            <legend className="visually-hidden">{t("cases.tree.whatHappens")}</legend>
             <label>
               <input type="radio" name="mode" checked={choice === "move_up"} onChange={() => setChoice("move_up")} />
-              <span>Keep the cases</span>
-              <small>Move what it holds into {parent ? leafOf(parent) : "the top level"}.</small>
+              <span>{t("cases.tree.keep")}</span>
+              <small>{t("cases.tree.keepHelp", { folder: parent ? leafOf(parent) : top })}</small>
             </label>
             <label className={n ? undefined : "tree-pick-off"}>
               <input type="radio" name="mode" checked={choice === "delete_cases"} disabled={!n} onChange={() => setChoice("delete_cases")} />
-              <span>Delete the cases too</span>
-              <small>{n ? `Removes ${n} case ${n === 1 ? "file" : "files"} with their test data and files for upload steps. This cannot be undone.` : "There are no cases to delete."}</small>
+              <span>{t("cases.tree.deleteToo")}</span>
+              <small>{n ? tn("cases.tree.deleteTooHelp", n) : t("cases.tree.nothingToDelete")}</small>
             </label>
           </fieldset>
-          {footer("Delete folder", false, true)}
+          {footer(t("cases.tree.deleteFolder"), false, true)}
         </form>
       </Modal>
     );
   }
   if (dialog.kind === "move-folder") {
     return (
-      <Modal title={`Move “${leafOf(dialog.folder)}”`} onClose={onClose}>
+      <Modal title={t("cases.tree.moveTitle", { name: leafOf(dialog.folder) })} onClose={onClose}>
         <form className="form" onSubmit={onSubmit}>
-          <p>Its cases and subfolders move with it.</p>
-          {destinations((path) => folderMoveError(dialog.folder, path, folders))}
-          {footer("Move here", choice === null)}
+          <p>{t("cases.tree.moveFolderNote")}</p>
+          {destinations((path) => folderMoveError(dialog.folder, path, folders, i18n))}
+          {footer(t("cases.tree.moveHere"), choice === null)}
         </form>
       </Modal>
     );
@@ -764,11 +772,11 @@ function TreeDialog({
   if (dialog.kind === "move-case") {
     const current = dialog.entry.folder ?? "";
     return (
-      <Modal title={`Move “${caseLabel(dialog.entry)}”`} onClose={onClose}>
+      <Modal title={t("cases.tree.moveTitle", { name: caseLabel(dialog.entry) })} onClose={onClose}>
         <form className="form" onSubmit={onSubmit}>
-          <p>Its test data, files for upload steps and past runs stay linked.</p>
-          {destinations((path) => (path === current ? "It is here now" : null))}
-          {footer("Move here", choice === null)}
+          <p>{t("cases.tree.moveCaseNote")}</p>
+          {destinations((path) => (path === current ? t("cases.folder.hereNow") : null))}
+          {footer(t("cases.tree.moveHere"), choice === null)}
         </form>
       </Modal>
     );
@@ -776,12 +784,12 @@ function TreeDialog({
   if (dialog.kind === "add") {
     const others = cases.filter((entry) => (entry.folder ?? "") !== dialog.folder);
     return (
-      <Modal title={`Add cases to “${leafOf(dialog.folder)}”`} onClose={onClose}>
+      <Modal title={t("cases.tree.addTitle", { name: leafOf(dialog.folder) })} onClose={onClose}>
         <form className="form" onSubmit={onSubmit}>
-          <p>The chosen case files move into this folder.</p>
+          <p>{t("cases.tree.addNote")}</p>
           {others.length ? (
             <fieldset className="tree-pick">
-              <legend className="visually-hidden">Cases</legend>
+              <legend className="visually-hidden">{t("cases.tree.casesLegend")}</legend>
               {others.map((entry) => (
                 <label key={entry.name}>
                   <input
@@ -802,18 +810,18 @@ function TreeDialog({
               ))}
             </fieldset>
           ) : (
-            <p className="muted">Every case is already in this folder.</p>
+            <p className="muted">{t("cases.tree.allHere")}</p>
           )}
-          {footer(picked.size ? `Move ${picked.size} ${picked.size === 1 ? "case" : "cases"} here` : "Move here", picked.size === 0)}
+          {footer(picked.size ? tn("cases.tree.moveCount", picked.size) : t("cases.tree.moveHere"), picked.size === 0)}
         </form>
       </Modal>
     );
   }
   return (
-    <Modal title={`Delete “${caseLabel(dialog.entry)}”`} onClose={onClose}>
+    <Modal title={t("cases.tree.deleteTitle", { name: caseLabel(dialog.entry) })} onClose={onClose}>
       <form className="form" onSubmit={onSubmit}>
-        <p>{leafOf(dialog.entry.name)}, its test data and its files for upload steps are deleted. Its past runs stay on the Runs screen. This cannot be undone.</p>
-        {footer("Delete case", false, true)}
+        <p>{t("cases.tree.deleteCaseNote", { name: leafOf(dialog.entry.name) })}</p>
+        {footer(t("cases.tree.deleteCase"), false, true)}
       </form>
     </Modal>
   );

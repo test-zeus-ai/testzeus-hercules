@@ -1,46 +1,52 @@
 import { useQuery } from "@tanstack/react-query";
 import { Icon, type IconName } from "../components/Icon";
+import { LanguagePicker } from "../components/LanguagePicker";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { useI18n, type MessageKey } from "../lib/i18n";
 import { docsUrl } from "../lib/links";
 import { useFont, type FontChoice } from "../lib/font";
 import { useTheme, type ThemeChoice } from "../lib/theme";
 import type { Health } from "../lib/types";
 
-const DOCS: { page: string; title: string; about: string }[] = [
-  { page: "index.md", title: "User guide", about: "Every page, the terms used, and the commands at a glance" },
-  { page: "tester-ui-quick-start.md", title: "Quick start: the tester UI", about: "From an empty project to a passing case in the browser" },
-  { page: "gherkin.md", title: "Writing Gherkin", about: "Quoting, @env:, test data, checks, files, and the editor's keys" },
-  { page: "writing-tests.md", title: "Writing tests", about: "The case format, steps, expected outcomes, test data and secrets" },
-  { page: "running-tests.md", title: "Running tests", about: "Runs, results and evidence, debugging and approvals" },
-  { page: "explore.md", title: "Exploratory testing", about: "Explore sessions, findings and triage" },
-  { page: "modes-and-privacy.md", title: "Modes and privacy", about: "Pure and hybrid mode, the egress policy, telemetry" },
-  { page: "troubleshooting.md", title: "Troubleshooting", about: "Doctor checks, model servers, browsers and the daemon" },
+const DOCS: { page: string; title: MessageKey; about: MessageKey }[] = [
+  { page: "index.md", title: "docs.index", about: "docs.indexAbout" },
+  { page: "tester-ui-quick-start.md", title: "docs.quickStart", about: "docs.quickStartAbout" },
+  { page: "gherkin.md", title: "docs.gherkin", about: "docs.gherkinAbout" },
+  { page: "writing-tests.md", title: "docs.writing", about: "docs.writingAbout" },
+  { page: "running-tests.md", title: "docs.running", about: "docs.runningAbout" },
+  { page: "explore.md", title: "docs.explore", about: "docs.exploreAbout" },
+  { page: "modes-and-privacy.md", title: "docs.modes", about: "docs.modesAbout" },
+  { page: "troubleshooting.md", title: "docs.troubleshooting", about: "docs.troubleshootingAbout" },
 ];
 
-const FONTS: { value: FontChoice; label: string; family: string; help: string }[] = [
-  { value: "manrope", label: "Manrope", family: '"Manrope", sans-serif', help: "Hercules' own font." },
-  { value: "inter", label: "Inter", family: '"Inter", sans-serif', help: "A plain, very legible screen font." },
-  { value: "atkinson", label: "Atkinson Hyperlegible", family: '"Atkinson Hyperlegible", sans-serif', help: "Made by the Braille Institute for low vision: letters that are easy to tell apart." },
-  { value: "system", label: "System", family: "system-ui, sans-serif", help: "This device's own font." },
+// Font names stay as they are; only "System" is a word.
+const FONTS: { value: FontChoice; label: string | MessageKey; family: string; help: MessageKey }[] = [
+  { value: "manrope", label: "Manrope", family: '"Manrope", sans-serif', help: "settings.font.manropeHelp" },
+  { value: "inter", label: "Inter", family: '"Inter", sans-serif', help: "settings.font.interHelp" },
+  { value: "atkinson", label: "Atkinson Hyperlegible", family: '"Atkinson Hyperlegible", sans-serif', help: "settings.font.atkinsonHelp" },
+  { value: "system", label: "settings.font.system", family: "system-ui, sans-serif", help: "settings.font.systemHelp" },
 ];
 
-const THEMES: { value: ThemeChoice; label: string; icon: IconName; help: string }[] = [
-  { value: "system", label: "System", icon: "auto", help: "Follows this device's light or dark setting." },
-  { value: "light", label: "Light", icon: "sun", help: "Always light." },
-  { value: "dark", label: "Dark", icon: "moon", help: "Always dark." },
+const THEMES: { value: ThemeChoice; label: MessageKey; icon: IconName; help: MessageKey }[] = [
+  { value: "system", label: "settings.theme.system", icon: "auto", help: "settings.theme.systemHelp" },
+  { value: "light", label: "settings.theme.light", icon: "sun", help: "settings.theme.lightHelp" },
+  { value: "dark", label: "settings.theme.dark", icon: "moon", help: "settings.theme.darkHelp" },
 ];
 
 function Detail({ label, value, mono = true }: { label: string; value: string | number | null | undefined; mono?: boolean }) {
+  const { t } = useI18n();
   return (
     <>
       <dt>{label}</dt>
-      <dd className={mono ? "mono" : undefined}>{value === null || value === undefined || value === "" ? <span className="muted">unknown</span> : value}</dd>
+      <dd className={mono ? "mono" : undefined}>{value === null || value === undefined || value === "" ? <span className="muted">{t("common.unknown")}</span> : value}</dd>
     </>
   );
 }
 
 export function SettingsScreen() {
+  const { t, intl } = useI18n();
+  const fontLabel = (label: string) => (label.startsWith("settings.") ? t(label as MessageKey) : label);
   const [theme, , setTheme] = useTheme();
   const [font, setFont] = useFont();
   const chosenFont = FONTS.find((item) => item.value === font) ?? FONTS[0];
@@ -52,15 +58,19 @@ export function SettingsScreen() {
     <section className="page" aria-labelledby="settings-title">
       <header className="page-head">
         <div>
-          <h1 id="settings-title">Settings</h1>
-          <p className="page-sub">How this tester UI looks, and who and where Hercules is running.</p>
+          <h1 id="settings-title">{t("nav.settings")}</h1>
+          <p className="page-sub">{t("settings.sub")}</p>
         </div>
       </header>
       <div className="cards settings-cards">
         <section className="panel card" aria-labelledby="appearance-title">
-          <h2 id="appearance-title">Appearance</h2>
+          <h2 id="appearance-title">{t("settings.appearance")}</h2>
           <div className="settings-group">
-            <h3 id="theme-title">Theme</h3>
+            <LanguagePicker className="settings-lang" showLabel />
+            <p className="small muted settings-note">{t("lang.help")}</p>
+          </div>
+          <div className="settings-group">
+            <h3 id="theme-title">{t("settings.theme")}</h3>
             <div className="segmented" role="radiogroup" aria-labelledby="theme-title">
               {THEMES.map((item) => (
                 <button
@@ -71,14 +81,14 @@ export function SettingsScreen() {
                   className={`segment${theme === item.value ? " segment-on" : ""}`}
                   onClick={() => setTheme(item.value)}
                 >
-                  <Icon name={item.icon} size={14} /> {item.label}
+                  <Icon name={item.icon} size={14} /> {t(item.label)}
                 </button>
               ))}
             </div>
-            <p className="small muted settings-note">{chosen.help}</p>
+            <p className="small muted settings-note">{t(chosen.help)}</p>
           </div>
           <div className="settings-group">
-            <h3 id="font-title">Font</h3>
+            <h3 id="font-title">{t("settings.font")}</h3>
             <div className="segmented" role="radiogroup" aria-labelledby="font-title">
               {FONTS.map((item) => (
                 <button
@@ -90,50 +100,50 @@ export function SettingsScreen() {
                   style={{ fontFamily: item.family }}
                   onClick={() => setFont(item.value)}
                 >
-                  {item.label}
+                  {fontLabel(item.label)}
                 </button>
               ))}
             </div>
-            <p className="small muted settings-note">{chosenFont.help} Code and file names keep JetBrains Mono.</p>
+            <p className="small muted settings-note">{t(chosenFont.help)} {t("settings.font.mono")}</p>
           </div>
         </section>
 
         <section className="panel card" aria-labelledby="details-title">
-          <h2 id="details-title">Details</h2>
-          {health.isError ? <p className="callout callout-fail">Could not reach the daemon: {(health.error as Error).message}</p> : null}
-          {!info && !health.isError ? <p className="muted">Loading…</p> : null}
+          <h2 id="details-title">{t("settings.details")}</h2>
+          {health.isError ? <p className="callout callout-fail">{t("settings.daemonError", { message: (health.error as Error).message })}</p> : null}
+          {!info && !health.isError ? <p className="muted">{t("common.loading")}</p> : null}
           {info ? (
             <dl className="kv">
-              <Detail label="User" value={info.user} />
-              <Detail label="Computer" value={info.host} />
-              <Detail label="Project" value={info.project_dir} />
-              <Detail label="Hercules home" value={info.home_dir} />
-              <Detail label="Version" value={info.version} />
-              <Detail label="Daemon" value={info.ui_url} />
-              <Detail label="Started" value={info.started_at ? formatDateTime(info.started_at) : null} mono={false} />
-              <Detail label="Process" value={info.pid} />
-              <Detail label="Parallel runs" value={info.parallel_runs} />
-              <Detail label="Egress policy" value={info.egress_policy} />
+              <Detail label={t("settings.user")} value={info.user} />
+              <Detail label={t("settings.computer")} value={info.host} />
+              <Detail label={t("settings.project")} value={info.project_dir} />
+              <Detail label={t("settings.home")} value={info.home_dir} />
+              <Detail label={t("settings.version")} value={info.version} />
+              <Detail label={t("settings.daemon")} value={info.ui_url} />
+              <Detail label={t("settings.started")} value={info.started_at ? formatDateTime(info.started_at, intl) : null} mono={false} />
+              <Detail label={t("settings.process")} value={info.pid} />
+              <Detail label={t("settings.parallel")} value={info.parallel_runs} />
+              <Detail label={t("settings.egress")} value={info.egress_policy} />
             </dl>
           ) : null}
-          <p className="small muted settings-note">Read from the running daemon (hercules serve). Change them in its config and restart it.</p>
+          <p className="small muted settings-note">{t("settings.detailsNote")}</p>
         </section>
 
         <section className="panel card card-wide" aria-labelledby="docs-title">
-          <h2 id="docs-title">Docs</h2>
+          <h2 id="docs-title">{t("settings.docs")}</h2>
           <ul className="docs-list">
             {DOCS.map((doc) => (
               <li key={doc.page}>
                 <a href={docsUrl(doc.page)} target="_blank" rel="noopener noreferrer">
-                  {doc.title}
+                  {t(doc.title)}
                   {" "}
-                  <span className="visually-hidden">(new tab)</span>
+                  <span className="visually-hidden">{t("common.newTab")}</span>
                 </a>
-                <span className="small muted">{doc.about}</span>
+                <span className="small muted">{t(doc.about)}</span>
               </li>
             ))}
           </ul>
-          <p className="small muted settings-note">The user guide on GitHub; the same pages are in this project's docs/guide folder.</p>
+          <p className="small muted settings-note">{t("settings.docsNote")}</p>
         </section>
       </div>
     </section>

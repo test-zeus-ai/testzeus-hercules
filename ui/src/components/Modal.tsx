@@ -1,7 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { useI18n } from "../lib/i18n";
 
 /** A modal built on <dialog>: focus is trapped by the browser, Escape closes it, focus returns afterwards. */
 export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
   useEffect(() => {
@@ -37,7 +39,7 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
       <div className="modal-body">
         <header className="modal-head">
           <h2 id="modal-title">{title}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t("common.close")}>
             ×
           </button>
         </header>

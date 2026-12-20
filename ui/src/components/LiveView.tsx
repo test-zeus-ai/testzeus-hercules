@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { evidenceUrl, post } from "../lib/api";
 import { useScreencast } from "../lib/screencast";
+import { useI18n } from "../lib/i18n";
 import { Icon } from "./Icon";
 
 const KEYS = ["Enter", "Tab", "Backspace", "Escape"] as const;
@@ -24,6 +25,7 @@ export function fitWidth(size: { width: number; height: number }, viewportHeight
 
 /** The run's browser, live; while the run is paused the tester may take over with clicks and typing. */
 export function LiveView({ runId, active, paused, fallbackRef, lastInput = null }: Props) {
+  const { t, tn } = useI18n();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const cast = useScreencast(runId, active, canvas);
   const [takeOver, setTakeOver] = useState(false);
@@ -71,7 +73,7 @@ export function LiveView({ runId, active, paused, fallbackRef, lastInput = null 
     setText("");
   };
 
-  const label = cast.state === "live" ? "Live" : cast.state === "ended" ? "Ended" : cast.state === "connecting" || cast.state === "waiting" ? "Connecting…" : "Latest screenshot";
+  const label = cast.state === "live" ? t("run.liveView.live") : cast.state === "ended" ? t("run.liveView.ended") : cast.state === "connecting" || cast.state === "waiting" ? t("run.liveView.connecting") : t("run.shot.latest");
   return (
     <figure className={`live-view${driving ? " live-driving" : ""}`}>
       <figcaption className="shot-head">
@@ -80,37 +82,37 @@ export function LiveView({ runId, active, paused, fallbackRef, lastInput = null 
           {label}
           {hasFrames ? (
             <span className="muted mono small">
-              {" "}
-              · {cast.fps.toFixed(1)} fps · {cast.frames} frames{cast.size ? ` · ${cast.size.width}×${cast.size.height}` : ""}
+              {tn("run.liveView.stats", cast.frames, { fps: cast.fps.toFixed(1) })}
+              {cast.size ? ` · ${cast.size.width}×${cast.size.height}` : ""}
             </span>
           ) : null}
         </span>
         {paused ? (
           <button type="button" className={`button button-small${takeOver ? " button-primary" : ""}`} aria-pressed={takeOver} onClick={() => setTakeOver((on) => !on)}>
-            <Icon name="hand" size={13} /> {takeOver ? "Stop driving" : "Take over"}
+            <Icon name="hand" size={13} /> {takeOver ? t("run.liveView.stopDriving") : t("run.liveView.takeOver")}
           </button>
         ) : null}
       </figcaption>
       {driving ? (
         <p className="takeover-banner" role="note">
-          <Icon name="hand" size={14} /> You are driving the browser. Click the page, then type: keys go to the page. The run stays paused until you resume it.
+          <Icon name="hand" size={14} /> {t("run.liveView.banner")}
         </p>
       ) : null}
-      <div className="live-frame" tabIndex={driving ? 0 : undefined} onKeyDown={onKeyDown} aria-label={driving ? "Live browser view: keys you press here go to the page" : undefined}>
+      <div className="live-frame" tabIndex={driving ? 0 : undefined} onKeyDown={onKeyDown} aria-label={driving ? t("run.liveView.keysLabel") : undefined}>
         <canvas
           ref={canvas}
           className="live-canvas"
           hidden={!hasFrames}
           style={cast.size ? { maxWidth: `${fitWidth(cast.size)}px` } : undefined /* a phone's page stays phone-sized, not stretched */}
           onClick={onClick}
-          aria-label={driving ? "Live browser view: click to click on the page" : "Live browser view"}
+          aria-label={driving ? t("run.liveView.clickLabel") : t("run.liveView.label")}
           role="img"
         />
         {!hasFrames ? (
           fallbackRef ? (
-            <img src={evidenceUrl(runId, fallbackRef)} alt="Latest screenshot of the run" />
+            <img src={evidenceUrl(runId, fallbackRef)} alt={t("run.liveView.fallbackAlt")} />
           ) : (
-            <div className="shot-empty">{active ? "Waiting for the browser…" : "No screenshot yet."}</div>
+            <div className="shot-empty">{active ? t("run.liveView.waiting") : t("run.liveView.noShot")}</div>
           )
         ) : null}
       </div>
@@ -118,11 +120,11 @@ export function LiveView({ runId, active, paused, fallbackRef, lastInput = null 
         <div className="takeover-controls">
           <form onSubmit={onType} className="takeover-type">
             <label htmlFor="takeover-text" className="visually-hidden">
-              Text to type into the focused field
+              {t("run.liveView.typeLabel")}
             </label>
-            <input id="takeover-text" value={text} onChange={(event) => setText(event.target.value)} placeholder="Type into the focused field" maxLength={1000} />
+            <input id="takeover-text" value={text} onChange={(event) => setText(event.target.value)} placeholder={t("run.liveView.typePlaceholder")} maxLength={1000} />
             <button type="submit" className="button button-small" disabled={!text}>
-              Type
+              {t("run.liveView.type")}
             </button>
           </form>
           <span className="takeover-keys">

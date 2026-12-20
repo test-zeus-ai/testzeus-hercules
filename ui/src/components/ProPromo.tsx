@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TESTZEUS_FREE_TRIAL, TESTZEUS_PRICING, withUtm } from "../lib/links";
+import { useI18n } from "../lib/i18n";
 import { Icon } from "./Icon";
 
 const HIDDEN_KEY = "hercules.pro-promo.hidden";
@@ -24,6 +25,7 @@ function writeHidden(hidden: boolean): void {
 /** TestZeus Pro, the TestZeus cloud platform: a card in the sidebar with a free trial link. Hidden, it
     shrinks to one link, so it can always be found again. */
 export function ProPromo() {
+  const { t } = useI18n();
   const [hidden, setHidden] = useState(readHidden);
   const trial = withUtm(TESTZEUS_FREE_TRIAL, "try-pro");
   const hide = (value: boolean) => {
@@ -32,9 +34,9 @@ export function ProPromo() {
   };
 
   const link = (
-    <a className={`pro-link${hidden ? "" : " pro-link-narrow"}`} href={trial} target="_blank" rel="noopener noreferrer" title="Try TestZeus Pro free (new tab)">
+    <a className={`pro-link${hidden ? "" : " pro-link-narrow"}`} href={trial} target="_blank" rel="noopener noreferrer" title={t("promo.tryTitle")}>
       <Icon name="shield" size={16} />
-      <span className="nav-label">Try TestZeus Pro</span>
+      <span className="nav-label">{t("promo.try")}</span>
     </a>
   );
   if (hidden) return link;
@@ -44,18 +46,18 @@ export function ProPromo() {
       <aside className="pro-promo" aria-labelledby="pro-promo-title">
       <div className="pro-promo-head">
         <p id="pro-promo-title" className="pro-promo-title">
-          Go Pro with TestZeus
+          {t("promo.title")}
         </p>
-        <button type="button" className="icon-button pro-promo-hide" onClick={() => hide(true)} aria-label="Hide the TestZeus Pro card" title="Hide">
+        <button type="button" className="icon-button pro-promo-hide" onClick={() => hide(true)} aria-label={t("promo.hide")} title={t("promo.hideShort")}>
           <Icon name="cross" size={12} />
         </button>
       </div>
-      <p className="pro-promo-text">End to end test management, creation, execution and reporting in the cloud.</p>
+      <p className="pro-promo-text">{t("promo.text")}</p>
       <a className="button button-small button-primary pro-promo-cta" href={trial} target="_blank" rel="noopener noreferrer">
-        Start free trial <Icon name="link" size={12} />
+        {t("promo.trial")} <Icon name="link" size={12} />
       </a>
       <a className="pro-promo-more" href={withUtm(TESTZEUS_PRICING, "try-pro")} target="_blank" rel="noopener noreferrer">
-        See plans and pricing
+        {t("promo.pricing")}
       </a>
       </aside>
     </>

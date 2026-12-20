@@ -1,6 +1,7 @@
 // Shaping the `quality` section of a run result for display: findings deduplicated across
 // pages and grouped by impact, each with the fixes suggested for it.
 
+import { EN, type MessageKey, type Translator } from "./i18n";
 import { IMPACTS, type Finding, type FixSuggestion, type Impact, type QualityCounts, type QualityKind, type QualityPage } from "./types";
 
 /** Where a finding was seen: the page (step) and its box number on the annotated screenshot. */
@@ -77,21 +78,31 @@ export function failingCount(counts: QualityCounts, failOn: Impact): number {
   return IMPACTS.slice(0, IMPACTS.indexOf(failOn) + 1).reduce((sum, impact) => sum + (counts[impact] ?? 0), 0);
 }
 
+/** An impact's label in the UI's language ("Serious"); an unknown one shows as it is. */
+export function impactLabel(impact: Impact, tr: Translator = EN): string {
+  return impact in IMPACT_LABELS ? tr.t(`qual.impact.${impact}` as MessageKey) : impact;
+}
+
+/** A check kind's label ("Accessibility"); an unknown one shows as it is. */
+export function kindLabel(kind: QualityKind | string, tr: Translator = EN): string {
+  return kind in KIND_LABELS ? tr.t(`qual.kind.${kind}` as MessageKey) : kind;
+}
+
 /** "serious" → "serious or worse"; "critical" → "critical". */
-export function thresholdLabel(failOn: Impact): string {
-  return failOn === "critical" ? "critical" : `${failOn} or worse`;
+export function thresholdLabel(failOn: Impact, tr: Translator = EN): string {
+  return failOn === "critical" ? tr.t("qual.threshold.critical") : tr.t("qual.threshold.orWorse", { impact: impactLabel(failOn, tr).toLowerCase() });
 }
 
-export function pageLabel(page: QualityPage): string {
-  return page.source === "run" ? `End of run (after step ${page.step})` : `Step ${page.step}`;
+export function pageLabel(page: QualityPage, tr: Translator = EN): string {
+  return page.source === "run" ? tr.t("qual.page.endOfRun", { step: page.step }) : tr.t("qual.page.step", { step: page.step });
 }
 
-export function classificationLabel(label: string): string {
-  return CLASSIFICATION_LABELS[label] ?? label.replace(/_/g, " ");
+export function classificationLabel(label: string, tr: Translator = EN): string {
+  return label in CLASSIFICATION_LABELS ? tr.t(`qual.class.${label}` as MessageKey) : label.replace(/_/g, " ");
 }
 
-export function methodLabel(method: FixSuggestion["method"]): string {
-  return METHOD_LABELS[method] ?? method;
+export function methodLabel(method: FixSuggestion["method"], tr: Translator = EN): string {
+  return method in METHOD_LABELS ? tr.t(`qual.method.${method}` as MessageKey) : method;
 }
 
 /** contrast_ratio → "contrast ratio". */
@@ -100,12 +111,12 @@ export function humanKey(key: string): string {
 }
 
 /** A measured value for display: numbers to at most two decimals, lists joined, objects as JSON. */
-export function formatValue(value: unknown): string {
+export function formatValue(value: unknown, tr: Translator = EN): string {
   if (value === null || value === undefined) return "–";
   if (typeof value === "number") return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
-  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "boolean") return value ? tr.t("qual.yes") : tr.t("qual.no");
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(formatValue).join(", ");
+  if (Array.isArray(value)) return value.map((item) => formatValue(item, tr)).join(", ");
   return JSON.stringify(value);
 }
 

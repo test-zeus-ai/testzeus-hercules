@@ -2,6 +2,7 @@ import type { SVGProps } from "react";
 import bugsyWaving from "../assets/brand/bugsy-waving.svg";
 import monogramOnDark from "../assets/brand/testzeus-monogram-on-dark.png";
 import monogramOnLight from "../assets/brand/testzeus-monogram-on-light.png";
+import { useI18n } from "../lib/i18n";
 
 /* TestZeus identity, inlined so the letterforms follow the theme through `currentColor`
    (a flat slate wordmark would vanish on the dark sidebar). The lightning bolt keeps the
@@ -53,12 +54,13 @@ export function Monogram({ alt = "TestZeus", className = "" }: { alt?: string; c
 }
 
 export function BrandLockup() {
+  const { t } = useI18n();
   return (
     <span className="brand-lockup">
       <span className="brand-full" aria-hidden="true">
         <span className="brand-product">Hercules</span>
         <span className="brand-maker">
-          QA engine by <Wordmark className="brand-wordmark" aria-hidden="true" />
+          {t("setup.brand.by")} <Wordmark className="brand-wordmark" aria-hidden="true" />
         </span>
       </span>
       <Monogram className="brand-square" alt="" />

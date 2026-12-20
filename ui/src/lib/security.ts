@@ -1,8 +1,14 @@
 // Security scan results for display: severity order, the findings that fail a scan, and the rest grouped by template.
 
+import { EN, type MessageKey, type Translator } from "./i18n";
 import { SEVERITIES, type SecurityFinding, type SecurityScan, type Severity } from "./types";
 
 export const SEVERITY_LABELS: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" };
+
+/** A severity's label in the UI's language ("High"); an unknown one shows as it is. */
+export function severityLabel(severity: Severity, tr: Translator = EN): string {
+  return severity in SEVERITY_LABELS ? tr.t(`qual.sev.${severity}` as MessageKey) : severity;
+}
 
 /** The quality panel's impact colours, reused: critical, then high, medium and low; info stays neutral. */
 export const SEVERITY_CLASS: Record<Severity, string> = { critical: "impact-critical", high: "impact-serious", medium: "impact-moderate", low: "impact-minor", info: "" };

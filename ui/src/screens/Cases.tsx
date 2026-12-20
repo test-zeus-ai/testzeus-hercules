@@ -14,6 +14,7 @@ import { environmentNames, targetSummary } from "../lib/environmentForm";
 import { useDebounced } from "../lib/useDebounced";
 import { folderOptions, joinPath, leafOf, parentOf, pathUrl, relocated } from "../lib/caseTree";
 import { isCaseList, isSavedCase } from "../lib/guards";
+import { EN, useI18n, type Translator, rich } from "../lib/i18n";
 import type { CaseCheck, CaseListing, Environment, SavedCase, TestCase } from "../lib/types";
 
 type Kind = "feature" | "json";
@@ -50,16 +51,15 @@ export function caseNameFromParam(param: string | undefined): string | null {
   return param.replace(RESERVED_ESCAPE, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
-export const DISCARD_PROMPT = "Discard the unsaved changes to this case?";
 
 /** The editor's heading: the case's title; the file name only when the case has no title yet. */
-export function caseHeading(name: string | null, title: string | null | undefined, kind: "feature" | "json"): string {
+export function caseHeading(name: string | null, title: string | null | undefined, kind: "feature" | "json", tr: Translator = EN): string {
   const shown = title?.trim();
   if (shown) return shown;
-  return name ?? (kind === "feature" ? "New Gherkin case" : "New case");
+  return name ?? (kind === "feature" ? tr.t("cases.newGherkinHeading") : tr.t("cases.newHeading"));
 }
 
-export const deleteCasePrompt = (name: string) => `Delete ${name} with its test data and its files for upload steps? This cannot be undone.`;
+export const deleteCasePrompt = (name: string, tr: Translator = EN) => tr.t("cases.deletePrompt", { name });
 
 const PANEL_KEY = "hercules.cases.panel";
 
@@ -76,38 +76,41 @@ function draftIsEdited(draft: Draft): boolean {
 }
 
 function GherkinEnvironment({ gherkin, environments, onChange }: { gherkin: string; environments: string[]; onChange: (gherkin: string) => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const chosen = environmentTag(gherkin);
   return (
     <div className="gherkin-env">
       <div className="gherkin-env-bar">
         <span className="muted small">
-          Environment: {chosen ? <code>{chosen}</code> : "none (the one picked when you run it, or the steps' own URLs)"}
-          {chosen && !environments.includes(chosen) ? <span className="text-fail"> · not saved</span> : null}
+          {t("cases.env.label")} {chosen ? <code>{chosen}</code> : t("cases.env.none")}
+          {chosen && !environments.includes(chosen) ? <span className="text-fail">{t("cases.env.notSaved")}</span> : null}
         </span>
-        <button type="button" className="icon-button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="gherkin-env-help" aria-label="How to choose an environment" title="How to add an environment to the scenario">
+        <button type="button" className="icon-button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="gherkin-env-help" aria-label={t("cases.env.helpLabel")} title={t("cases.env.helpTitle")}>
           <Icon name="help" size={16} />
         </button>
       </div>
       {open ? (
         <div id="gherkin-env-help" className="callout callout-note gherkin-env-help">
           <p>
-            Add an <code>@env:&lt;name&gt;</code> tag above <code>Feature:</code> to run the scenario in a saved environment:
+            {rich(t("cases.env.intro"), { tag: <code>@env:&lt;name&gt;</code>, feature: <code>Feature:</code> })}
           </p>
           <pre className="mono">{"@smoke @env:shop\nFeature: Sign in\n  Scenario: Registered user signs in\n    Given I open \"/login\"\n    When I fill \"{{user}}\" in \"Email\""}</pre>
           <ul>
-            <li>The environment gives the base URL (so <code>&quot;/login&quot;</code> opens on it), the browser, phone or native app, and its variables and secrets.</li>
             <li>
-              Use its variables and secrets in steps as <code>{"{{name}}"}</code>. Values only this case needs go in the Test data on the Form tab.
+              {rich(t("cases.env.base"), { path: <code>&quot;/login&quot;</code> })}
             </li>
             <li>
-              <code>@device:iPhone_15</code> emulates a phone in the browser (<code>_</code> for spaces).
+              {rich(t("cases.env.vars"), { placeholder: <code>{"{{name}}"}</code> })}
             </li>
-            <li>An environment picked when you start a run replaces the tag for that run.</li>
+            <li>
+              <code>@device:iPhone_15</code> {t("cases.env.device", { underscore: "_" })}
+            </li>
+            <li>{t("cases.env.override")}</li>
           </ul>
           {environments.length ? (
             <div className="gherkin-env-choices">
-              <span className="small">Use a saved environment:</span>
+              <span className="small">{t("cases.env.useSaved")}</span>
               {environments.map((name) => (
                 <button key={name} type="button" className={`button button-small${name === chosen ? " button-on" : ""}`} onClick={() => onChange(withEnvironmentTag(gherkin, name))} aria-pressed={name === chosen}>
                   @env:{name}
@@ -115,7 +118,7 @@ function GherkinEnvironment({ gherkin, environments, onChange }: { gherkin: stri
               ))}
             </div>
           ) : (
-            <p className="small">No environments are saved yet: add one on the Environments screen.</p>
+            <p className="small">{t("cases.env.noneSaved")}</p>
           )}
         </div>
       ) : null}
@@ -132,6 +135,8 @@ function withQuotedPlaceholders(draft: Draft): Draft {
 }
 
 export function CasesScreen({ selected }: { selected?: string }) {
+  const i18n = useI18n();
+  const { t, tn } = i18n;
   const client = useQueryClient();
   const [, navigate] = useLocation();
   const name = caseNameFromParam(selected);
@@ -170,7 +175,7 @@ export function CasesScreen({ selected }: { selected?: string }) {
     const current = draftRef.current;
     if (current.name === name && current.dirty) {
       // A refetch (window focus, another tab saving) must not wipe what is being typed.
-      setNotice("The saved file changed while you were editing; saving replaces it with your version.");
+      setNotice(t("cases.changedOnDisk"));
       return;
     }
     const kind: Kind = saved.data.kind === "feature" ? "feature" : "json";
@@ -192,7 +197,7 @@ export function CasesScreen({ selected }: { selected?: string }) {
   }, [edited]);
 
   /** True when there is nothing unsaved, or the tester agrees to drop it. */
-  const mayDiscard = () => !draftIsEdited(draftRef.current) || window.confirm(DISCARD_PROMPT);
+  const mayDiscard = () => !draftIsEdited(draftRef.current) || window.confirm(t("cases.discard"));
 
   // Gherkin is checked by the daemon (the same compiler the run uses) while typing.
   const gherkin = useDebounced(draft.kind === "feature" ? draft.gherkin : "", 400);
@@ -213,15 +218,16 @@ export function CasesScreen({ selected }: { selected?: string }) {
         envs.data?.environments.find((env) => env.name === gherkinEnvironment),
         draft.kind === "feature" ? draft.data : draft.form.testData,
         draft.kind === "feature" ? savedNamesIn(draft.gherkin) : draft.form.steps.flatMap((step) => savedNamesIn(step.action)),
+        i18n,
       ),
-    [envs.data, gherkinEnvironment, draft.kind, draft.data, draft.form.testData, draft.gherkin, draft.form.steps],
+    [envs.data, gherkinEnvironment, draft.kind, draft.data, draft.form.testData, draft.gherkin, draft.form.steps, i18n],
   );
-  const environmentSuggestions = useMemo(() => (envs.data?.environments ?? []).map((env) => ({ name: env.name, detail: targetSummary(env) })), [envs.data]);
+  const environmentSuggestions = useMemo(() => (envs.data?.environments ?? []).map((env) => ({ name: env.name, detail: targetSummary(env, i18n) })), [envs.data, i18n]);
   const savedEnvironments = useMemo(() => (envs.data?.environments ?? []).map((env) => env.name), [envs.data]);
   const envNames = useMemo(() => environmentNames(envs.data?.environments.find((env) => env.name === draft.form.environmentRef.trim())), [envs.data, draft.form.environmentRef]);
-  const formErrors = useMemo(() => (draft.kind === "json" ? validateCaseForm(draft.form, envNames) : {}), [draft.kind, draft.form, envNames]);
+  const formErrors = useMemo(() => (draft.kind === "json" ? validateCaseForm(draft.form, envNames, i18n) : {}), [draft.kind, draft.form, envNames, i18n]);
   const formValid = Object.keys(formErrors).length === 0;
-  const dataErrors = useMemo(() => (draft.kind === "feature" ? validateTestData(draft.data) : {}), [draft.kind, draft.data]);
+  const dataErrors = useMemo(() => (draft.kind === "feature" ? validateTestData(draft.data, i18n) : {}), [draft.kind, draft.data, i18n]);
   const dataValid = Object.keys(dataErrors).length === 0;
 
   const unquoted = useMemo(() => (draft.kind === "feature" ? gherkinUnquoted(draft.gherkin) : formUnquoted(draft.form)), [draft.kind, draft.gherkin, draft.form]);
@@ -234,7 +240,7 @@ export function CasesScreen({ selected }: { selected?: string }) {
       return post<{ name: string; path: string; id: string }>("/api/cases", body);
     },
     onSuccess: (result) => {
-      setNotice(`Saved ${result.path}`);
+      setNotice(t("cases.saved", { path: result.path }));
       void client.invalidateQueries({ queryKey: ["cases"] });
       void client.invalidateQueries({ queryKey: ["case", result.name] });
       setDraft((current) => ({ ...current, name: result.name, dirty: false }));
@@ -276,12 +282,12 @@ export function CasesScreen({ selected }: { selected?: string }) {
       void client.invalidateQueries({ queryKey: ["cases"] });
       setDraft((current) => ({ ...current, dirty: false }));
       navigate("/cases");
-      setNotice(`Deleted ${result.name}`);
+      setNotice(t("cases.deleted", { name: result.name }));
     },
   });
 
   const onDelete = () => {
-    if (draft.name && window.confirm(deleteCasePrompt(draft.name))) drop.mutate(draft.name);
+    if (draft.name && window.confirm(deleteCasePrompt(draft.name, i18n))) drop.mutate(draft.name);
   };
 
   const startNew = (kind: Kind, folder: string) => {
@@ -348,15 +354,15 @@ export function CasesScreen({ selected }: { selected?: string }) {
     <section className="page page-cases" aria-labelledby="cases-title">
       <header className="page-head">
         <div>
-          <h1 id="cases-title">Cases</h1>
-          <p className="page-sub">Test cases in .hercules/cases and its folders: Gherkin scenarios or TestCase JSON.</p>
+          <h1 id="cases-title">{t("nav.cases")}</h1>
+          <p className="page-sub">{t("cases.sub")}</p>
         </div>
         <div className="editor-actions">
           <button type="button" className="button" onClick={() => startNew("json", newFolder)}>
-            <Icon name="plus" size={13} /> Form case
+            <Icon name="plus" size={13} /> {t("cases.newForm")}
           </button>
           <button type="button" className="button button-primary" onClick={() => startNew("feature", newFolder)}>
-            <Icon name="plus" size={13} /> Gherkin case
+            <Icon name="plus" size={13} /> {t("cases.newGherkin")}
           </button>
         </div>
       </header>
@@ -379,8 +385,8 @@ export function CasesScreen({ selected }: { selected?: string }) {
           <div className="panel-head">
             <div className="case-heading">
               <h2 title={draft.name ?? undefined}>
-                {caseHeading(draft.name ? leafOf(draft.name) : null, entry?.title ?? (draft.kind === "feature" ? compiled?.title : draft.form.title), draft.kind)}
-                {draft.dirty ? <span className="muted small"> · unsaved</span> : null}
+                {caseHeading(draft.name ? leafOf(draft.name) : null, entry?.title ?? (draft.kind === "feature" ? compiled?.title : draft.form.title), draft.kind, i18n)}
+                {draft.dirty ? <span className="muted small">{t("cases.unsaved")}</span> : null}
               </h2>
               {draft.name ? (
                 <p className="case-path mono">
@@ -388,9 +394,9 @@ export function CasesScreen({ selected }: { selected?: string }) {
                 </p>
               ) : (
                 <label className="case-path case-path-pick">
-                  <span>Saves into</span>
+                  <span>{t("cases.savesInto")}</span>
                   <select value={draft.folder} onChange={(event) => setDraft({ ...draft, folder: event.target.value })}>
-                    <option value="">the top level</option>
+                    <option value="">{t("cases.topLevelOption")}</option>
                     {folderOptions(folders).map((option) => (
                       <option key={option.path} value={option.path}>
                         {option.path}
@@ -401,26 +407,26 @@ export function CasesScreen({ selected }: { selected?: string }) {
               )}
             </div>
             <div className="editor-actions">
-              <button type="button" className="button" onClick={onRun} disabled={draft.kind === "json" && (draft.dirty || !entry)} title={draft.kind === "json" && draft.dirty ? "Save the case first" : undefined}>
-                <Icon name="play" size={13} /> Run
+              <button type="button" className="button" onClick={onRun} disabled={draft.kind === "json" && (draft.dirty || !entry)} title={draft.kind === "json" && draft.dirty ? t("cases.saveFirst") : undefined}>
+                <Icon name="play" size={13} /> {t("cases.run")}
               </button>
               <button type="button" className="button button-primary" onClick={() => onSave()} disabled={save.isPending || (draft.kind === "feature" && !draft.gherkin.trim())}>
-                <Icon name="save" size={14} /> {save.isPending ? "Saving…" : "Save"}
+                <Icon name="save" size={14} /> {save.isPending ? t("cases.saving") : t("cases.save")}
               </button>
               {draft.name ? (
                 <button type="button" className="button button-danger" onClick={onDelete} disabled={drop.isPending}>
-                  Delete
+                  {t("cases.delete")}
                 </button>
               ) : null}
             </div>
           </div>
-          {saved.isError && name ? <p className="callout callout-fail">Could not open {name}: {(saved.error as Error).message}</p> : null}
-          {entry && !entry.valid ? <p className="callout callout-fail">This file does not load: {entry.error}</p> : null}
+          {saved.isError && name ? <p className="callout callout-fail">{t("cases.openError", { name, message: (saved.error as Error).message })}</p> : null}
+          {entry && !entry.valid ? <p className="callout callout-fail">{t("cases.doesNotLoad", { error: entry.error ?? "" })}</p> : null}
 
-          <div className="tabs" role="tablist" aria-label="Editor view">
+          <div className="tabs" role="tablist" aria-label={t("cases.editorView")}>
             {(draft.kind === "feature" ? (["gherkin", "form", "json"] as const) : (["form", "json"] as const)).map((id) => (
               <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`} className={`tab${tab === id ? " tab-on" : ""}`} onClick={() => setTab(id)}>
-                {id === "gherkin" ? "Gherkin" : id === "form" ? "Form" : "TestCase JSON"}
+                {id === "gherkin" ? "Gherkin" : id === "form" ? t("cases.tab.form") : "TestCase JSON"}
               </button>
             ))}
           </div>
@@ -432,22 +438,22 @@ export function CasesScreen({ selected }: { selected?: string }) {
                 suggestions={suggestions}
                 environments={environmentSuggestions} rows={20} describedBy="gherkin-status" />
               <p id="gherkin-status" className={`lint ${gherkinError ? "lint-bad" : "lint-ok"}`} role="status" aria-live="polite">
-                {!draft.gherkin.trim() ? "Empty." : gherkinError ? (
+                {!draft.gherkin.trim() ? t("cases.empty") : gherkinError ? (
                   <>
                     <Icon name="alert" size={13} /> {gherkinError}
                   </>
                 ) : compiled ? (
                   <>
-                    <Icon name="check" size={13} /> Valid: {compiled.steps.length} steps, case id <code>{compiled.id}</code>
+                    <Icon name="check" size={13} /> {tn("cases.valid", compiled.steps.length)} <code>{compiled.id}</code>
                   </>
                 ) : (
-                  "Checking…"
+                  t("cases.checking")
                 )}
               </p>
               {unquoted.length ? (
                 <p className="lint lint-warn" role="note">
-                  <Icon name="alert" size={13} /> Put placeholder values in quotes:{" "}
-                  {unquoted.map((found) => `line ${found.line}: ${quotedHint(found.tokens)}`).join("; ")}
+                  <Icon name="alert" size={13} /> {t("cases.quoteValues")}{" "}
+                  {unquoted.map((found) => t("cases.lineHint", { line: found.line, hint: quotedHint(found.tokens) })).join("; ")}
                 </p>
               ) : null}
             </div>
@@ -459,13 +465,13 @@ export function CasesScreen({ selected }: { selected?: string }) {
                 <>
                   {compiled ? (
                     <>
-                      <p className="callout callout-note">This is how the daemon reads the Gherkin. Edit the Gherkin to change it; the test data below is saved beside it.</p>
+                      <p className="callout callout-note">{t("cases.compiledNote")}</p>
                       <fieldset disabled className="readonly">
                         <CaseForm value={toForm(compiled)} errors={{}} onChange={() => undefined} showTestData={false} environments={savedEnvironments} />
                       </fieldset>
                     </>
                   ) : (
-                    <p className="muted">Fix the Gherkin to see its structure. Add the values its {"{{placeholders}}"} use below.</p>
+                    <p className="muted">{t("cases.fixGherkin")}</p>
                   )}
                   <TestDataEditor rows={draft.data} errors={showFormErrors ? dataErrors : {}} onChange={(data) => setDraft({ ...draft, data, dirty: true })} />
                 </>
@@ -490,15 +496,18 @@ export function CasesScreen({ selected }: { selected?: string }) {
           {quotePrompt && unquoted.length ? (
             <div className="callout callout-warn" role="alert">
               <p>
-                {unquoted.length === 1 ? "A step uses" : "Some steps use"} a placeholder without quotes ({unquoted.map((found) => `${draft.kind === "feature" ? "line" : "step"} ${found.line}: ${found.tokens.join(", ")}`).join("; ")}). Steps read
-                values most reliably in quotes, as in <code>{'When I fill "{{name}}" in "Name"'}</code>.
+                {tn("cases.unquoted", unquoted.length, {
+                  where: unquoted.map((found) => t(draft.kind === "feature" ? "cases.lineHint" : "cases.stepHint", { line: found.line, hint: found.tokens.join(", ") })).join("; "),
+                })}{" "}
+                <code>{'When I fill "{{name}}" in "Name"'}</code>
+                {t("cases.tree.period")}
               </p>
               <div className="editor-actions">
                 <button type="button" className="button button-small button-primary" onClick={() => onSave("add")}>
-                  Add quotes and save
+                  {t("cases.addQuotes")}
                 </button>
                 <button type="button" className="button button-small" onClick={() => onSave("keep")}>
-                  Save as is
+                  {t("cases.saveAsIs")}
                 </button>
               </div>
             </div>
@@ -508,12 +517,12 @@ export function CasesScreen({ selected }: { selected?: string }) {
               {saveError.message}
               {saveError.status === 409 ? (
                 <button type="button" className="link-button" onClick={() => save.mutate({ overwrite: true, current: draft })}>
-                  Replace it
+                  {t("cases.replace")}
                 </button>
               ) : null}
             </p>
           ) : null}
-          {showFormErrors && !formValid && draft.kind === "json" ? <p className="callout callout-fail">Fix the highlighted fields before saving.</p> : null}
+          {showFormErrors && !formValid && draft.kind === "json" ? <p className="callout callout-fail">{t("cases.fixFields")}</p> : null}
           {notice ? (
             <p className="notice" role="status">
               {notice}

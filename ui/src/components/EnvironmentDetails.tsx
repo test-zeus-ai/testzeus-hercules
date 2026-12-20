@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
-import { BROWSER_CHOICES } from "../lib/browserOptionsForm";
+import { browserChoiceLabel } from "../lib/browserOptionsForm";
 import { environmentVariables, secretVariables } from "../lib/environmentForm";
+import { useI18n, type MessageKey } from "../lib/i18n";
 import type { Environment, SecretSource, SecretStatus, StepFiles } from "../lib/types";
 import { Icon } from "./Icon";
 import { fileSize } from "./StepFiles";
 
-const SOURCE_LABEL: Record<SecretSource, string> = { env: "set in the daemon's environment", file: "saved in Hercules", none: "not set" };
+const SOURCE_LABEL: Record<SecretSource, MessageKey> = { env: "setup.env.source.env", file: "setup.env.source.file", none: "setup.env.source.none" };
 
 function shown(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -28,6 +29,8 @@ export function EnvironmentDetails({
   deleting: boolean;
   error: string | null;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const variables = environmentVariables(env);
   const secrets = secretVariables(variables);
   const status = useQuery({
@@ -38,26 +41,28 @@ export function EnvironmentDetails({
   const sources = new Map((status.data?.secrets ?? []).map((item) => [item.name, item.source]));
   const files = useQuery({ queryKey: ["environment-files", env.name], queryFn: () => api<StepFiles>(`/api/environments/${encodeURIComponent(env.name)}/files`) });
   const app = env.mobile;
-  const rows: [string, ReactNode][] = app
+  // [label key, value]; the target, cloud and browser are words, the rest are names and shown in monospace.
+  const rows: [MessageKey, ReactNode][] = app
     ? [
-        ["Target", `Native app (${app.platform === "ios" ? "iOS" : "Android"})`],
-        ["Runs on", app.cloud === "browserstack" ? "BrowserStack" : app.cloud === "saucelabs" ? "Sauce Labs" : "Local Appium server"],
-        ["App", app.app],
-        ["Package", app.package],
-        ["Activity", app.activity],
-        ["Bundle id", app.bundle_id],
-        ["Device", app.device],
-        ["OS version", app.platform_version],
-        ["Appium server", app.cloud ? null : app.appium_url],
-        ["Base URL", env.base_url],
+        ["setup.env.target", t("setup.env.nativeApp", { platform: app.platform === "ios" ? "iOS" : "Android" })],
+        ["setup.env.runsOn", app.cloud === "browserstack" ? "BrowserStack" : app.cloud === "saucelabs" ? "Sauce Labs" : t("setup.env.localAppium")],
+        ["setup.env.app", app.app],
+        ["setup.env.package", app.package],
+        ["setup.env.activity", app.activity],
+        ["setup.env.bundleId", app.bundle_id],
+        ["setup.env.appDevice", app.device],
+        ["setup.env.osVersion", app.platform_version],
+        ["setup.env.appium", app.cloud ? null : app.appium_url],
+        ["start.baseUrl", env.base_url],
       ]
     : [
-        ["Target", "Web app (browser)"],
-        ["Base URL", env.base_url],
-        ["Phone or tablet", env.device],
-        ["Viewport", env.viewport],
-        ["Browser", BROWSER_CHOICES.find((choice) => choice.value === (env.browser ?? ""))?.label ?? env.browser],
+        ["setup.env.target", t("setup.env.targetWeb")],
+        ["start.baseUrl", env.base_url],
+        ["setup.env.device", env.device],
+        ["setup.env.viewport", env.viewport],
+        ["setup.env.browser", browserChoiceLabel(env.browser ?? "", i18n)],
       ];
+  const words = new Set<MessageKey>(["setup.env.target", "setup.env.runsOn", "setup.env.browser"]);
   const options = Object.entries(env.browser_options ?? {});
   return (
     <section className="panel env-details" aria-labelledby="env-details-title">
@@ -67,13 +72,13 @@ export function EnvironmentDetails({
         </h2>
         <div className="editor-actions">
           <button type="button" className="button button-small" onClick={onEdit}>
-            Edit environment
+            {t("setup.env.editEnv")}
           </button>
           <button type="button" className="button button-small button-danger" onClick={onDelete} disabled={deleting}>
-            Delete environment
+            {t("setup.env.deleteEnv")}
           </button>
           {onClose ? (
-            <button type="button" className="icon-button" onClick={onClose} aria-label="Close" title="Close">
+            <button type="button" className="icon-button" onClick={onClose} aria-label={t("common.close")} title={t("common.close")}>
               <Icon name="cross" size={14} />
             </button>
           ) : null}
@@ -89,13 +94,13 @@ export function EnvironmentDetails({
           .filter(([, value]) => value !== null && value !== undefined && value !== "")
           .map(([label, value]) => (
             <div key={label} className="kv-row">
-              <dt>{label}</dt>
-              <dd className={label === "Target" || label === "Runs on" || label === "Browser" ? undefined : "mono"}>{value}</dd>
+              <dt>{t(label)}</dt>
+              <dd className={words.has(label) ? undefined : "mono"}>{value}</dd>
             </div>
           ))}
         {options.length ? (
           <div className="kv-row">
-            <dt>Browser options</dt>
+            <dt>{t("setup.env.bo")}</dt>
             <dd>
               <ul className="plain-list mono">
                 {options.map(([key, value]) => (
@@ -109,7 +114,7 @@ export function EnvironmentDetails({
         ) : null}
       </dl>
 
-      <h3>Variables and secrets</h3>
+      <h3>{t("setup.env.varsSecrets")}</h3>
       {variables.length ? (
         <dl className="kv">
           {variables.map((row) => (
@@ -119,7 +124,7 @@ export function EnvironmentDetails({
                 {row.secret ? (
                   <span className={`tag secret-source secret-source-${sources.get(row.value) ?? "none"}`}>
                     <Icon name="key" size={11} /> {row.value}
-                    {sources.get(row.value) ? `: ${SOURCE_LABEL[sources.get(row.value)!]}` : ""}
+                    {sources.get(row.value) ? `: ${t(SOURCE_LABEL[sources.get(row.value)!])}` : ""}
                   </span>
                 ) : (
                   row.value
@@ -129,10 +134,10 @@ export function EnvironmentDetails({
           ))}
         </dl>
       ) : (
-        <p className="muted small">None.</p>
+        <p className="muted small">{t("setup.env.noneDot")}</p>
       )}
 
-      <h3>Files for upload steps</h3>
+      <h3>{t("setup.env.files")}</h3>
       {files.data?.files.length ? (
         <ul className="env-file-list">
           {files.data.files.map((file) => (
@@ -143,7 +148,7 @@ export function EnvironmentDetails({
           ))}
         </ul>
       ) : (
-        <p className="muted small">None.</p>
+        <p className="muted small">{t("setup.env.noneDot")}</p>
       )}
     </section>
   );
