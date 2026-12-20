@@ -162,6 +162,38 @@ def test_connect_takes_a_backend_and_a_key_only_a_cloud_backend_needs(tmp_path: 
         build_parser().parse_args(["cloud", "devices", "webrouter"])
 
 
+@pytest.mark.parametrize("cloud, backend", [("webrouter", "steel"), ("browserstack", None)])
+def test_launch_refuses_hosted_backends_before_any_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cloud: str, backend: str | None) -> None:
+    monkeypatch.setattr(check_module, "check_credentials", _no_network)
+    monkeypatch.setattr(runner_module, "check_local_webrouter", _no_network)
+    env = {BACKEND_ENV: backend, KEY_ENV: KEY} if backend else {}
+
+    code, out, _ = _cli(["cloud", "check", cloud, "--launch"], tmp_path, env=env)
+
+    assert code == 1 and "--launch requires the WebRouter local backend" in out
+    assert KEY not in out
+
+
+@pytest.mark.parametrize("bad_executable", [False, True])
+def test_launch_checks_cdp_and_releases_the_local_session(tmp_path: Path, short_temp: Path, bad_executable: bool) -> None:
+    env = {
+        BACKEND_ENV: "local",
+        "CHROME_PATH": str(tmp_path / "missing-browser") if bad_executable else require_chromium(),
+        "HOME": str(tmp_path),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "TMPDIR": str(short_temp),
+        "PW_TEST_CONNECT_WS_ENDPOINT": "ws://127.0.0.1:0/unused",
+        KEY_ENV: KEY,
+    }
+
+    code, out, _ = _cli(["cloud", "check", "webrouter", "--launch"], tmp_path, env=env)
+
+    assert code == int(bad_executable)
+    assert ("could not launch local Chromium" if bad_executable else "Playwright connected over CDP") in out
+    assert KEY not in out
+    assert list(short_temp.glob("web-router-local-*")) == []
+
+
 def test_cloud_list_shows_webrouter_as_web_only(tmp_path: Path) -> None:
     code, out, _ = _cli(["cloud", "list"], tmp_path, env={BACKEND_ENV: "local"})
 
