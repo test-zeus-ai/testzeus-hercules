@@ -55,6 +55,7 @@ def _decode_sse_payload(payload: str) -> list[Any]:
 def _matches_rpc_id(item: Any, expected_id: int) -> bool:
     return (
         isinstance(item, dict)
+        and item.get("jsonrpc") == "2.0"
         and item.get("id") == expected_id
         and ("result" in item or "error" in item)
     )
@@ -111,6 +112,7 @@ def _iter_sse_lines(resp: Any):
     """Yield decoded SSE lines incrementally, splitting on CRLF, LF, or lone CR."""
     buf = bytearray()
     skip_next_lf = False
+    first_line = True
     read_fn = getattr(resp, "read1", None) or (lambda _n: resp.read(1))
     while True:
         chunk = read_fn(4096)
@@ -122,20 +124,32 @@ def _iter_sse_lines(resp: Any):
                 if b == 10:  # '\n'
                     continue
             if b == 13:  # '\r'
-                yield buf.decode("utf-8", "replace")
+                line = buf.decode("utf-8", "replace")
                 buf.clear()
+                if first_line:
+                    line = line.removeprefix("\ufeff")
+                    first_line = False
+                yield line
                 skip_next_lf = True
             elif b == 10:  # '\n'
-                yield buf.decode("utf-8", "replace")
+                line = buf.decode("utf-8", "replace")
                 buf.clear()
+                if first_line:
+                    line = line.removeprefix("\ufeff")
+                    first_line = False
+                yield line
             else:
                 buf.append(b)
     if buf:
-        yield buf.decode("utf-8", "replace")
+        line = buf.decode("utf-8", "replace")
+        if first_line:
+            line = line.removeprefix("\ufeff")
+        yield line
 
 
 def _iter_sse_events(text: str) -> list[Any]:
     """Decode complete SSE events, joining multi-line ``data:`` fields with newlines."""
+    text = text.removeprefix("\ufeff")
     items: list[Any] = []
     data_lines: list[str] = []
     for raw_line in text.splitlines():
@@ -341,7 +355,9 @@ class ReadOnlyMCPHarness:
                 raise TypeError(
                     f"tools/list returned invalid result payload: {type(result).__name__}"
                 )
-            page_tools = result.get("tools", [])
+            if "tools" not in result:
+                raise TypeError("tools/list response missing required 'tools' field")
+            page_tools = result["tools"]
             if not isinstance(page_tools, list):
                 raise TypeError("tools/list returned non-list 'tools' field")
             tools.extend(page_tools)
@@ -399,11 +415,16 @@ class ReadOnlyMCPHarness:
             errors.append(str(exc))
             tools = []
         names: list[str] = []
+        seen_names: set[str] = set()
         for idx, tool in enumerate(tools):
             tool_name = tool.get("name") if isinstance(tool, dict) else None
             if not isinstance(tool_name, str) or not tool_name.strip():
                 errors.append(f"Tool at index {idx} is missing a valid string name")
                 continue
+            if tool_name in seen_names:
+                errors.append(f"Duplicate tool name '{tool_name}' returned during discovery")
+                continue
+            seen_names.add(tool_name)
             names.append(tool_name)
             schema = tool.get("inputSchema")
             if not isinstance(schema, dict) or (

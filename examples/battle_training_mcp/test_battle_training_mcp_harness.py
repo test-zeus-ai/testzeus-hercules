@@ -21,6 +21,10 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
     endless_cursor_mode: ClassVar[bool] = False
     lone_cr_sse_mode: ClassVar[bool] = False
     non_string_tool_name_mode: ClassVar[bool] = False
+    bom_sse_mode: ClassVar[bool] = False
+    omit_jsonrpc_mode: ClassVar[bool] = False
+    missing_page2_tools_mode: ClassVar[bool] = False
+    duplicate_tool_name_mode: ClassVar[bool] = False
     enforce_negotiated_version: ClassVar[str | None] = None
     init_override: ClassVar[dict[str, Any] | None] = None
     ping_ack_event: ClassVar[threading.Event] = threading.Event()
@@ -189,6 +193,22 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
                             "id": req_id,
                             "error": {"code": -32603, "message": "Internal pagination failure"},
                         }
+                    elif self.missing_page2_tools_mode:
+                        resp = {"jsonrpc": "2.0", "id": req_id, "result": {}}
+                    elif self.duplicate_tool_name_mode:
+                        resp = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "tools": [
+                                    {
+                                        "name": "get_status",
+                                        "description": "Duplicate tool",
+                                        "inputSchema": {"type": "object", "properties": {}},
+                                    }
+                                ]
+                            },
+                        }
                     else:
                         resp = {
                             "jsonrpc": "2.0",
@@ -243,6 +263,19 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        if self.omit_jsonrpc_mode:
+            events = [{k: v for k, v in ev.items() if k != "jsonrpc"} for ev in events]
+
+        if self.bom_sse_mode:
+            payload = ("\ufeff" + "".join(f"event: message\ndata: {json.dumps(ev)}\n\n" for ev in events)).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Mcp-Session-Id", "hercules-sess-1")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         payload = "".join(f"event: message\ndata: {json.dumps(ev)}\n\n" for ev in events).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -275,6 +308,10 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         _MockMCPHandler.endless_cursor_mode = False
         _MockMCPHandler.lone_cr_sse_mode = False
         _MockMCPHandler.non_string_tool_name_mode = False
+        _MockMCPHandler.bom_sse_mode = False
+        _MockMCPHandler.omit_jsonrpc_mode = False
+        _MockMCPHandler.missing_page2_tools_mode = False
+        _MockMCPHandler.duplicate_tool_name_mode = False
         _MockMCPHandler.enforce_negotiated_version = None
         _MockMCPHandler.init_override = None
         _MockMCPHandler.ping_ack_event = threading.Event()
@@ -389,6 +426,34 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         self.assertFalse(report.passed)
         self.assertEqual(report.tool_count, 0)
         self.assertTrue(any("valid string name" in err for err in report.errors))
+
+    def test_utf8_bom_sse_stream_is_parsed(self) -> None:
+        _MockMCPHandler.bom_sse_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=2)
+        self.assertTrue(report.passed, report.errors)
+        self.assertEqual(report.tool_count, 2)
+
+    def test_response_without_jsonrpc_version_is_rejected(self) -> None:
+        _MockMCPHandler.omit_jsonrpc_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp", timeout=1)
+        with self.assertRaises(ValueError):
+            harness.initialize()
+
+    def test_missing_tools_field_on_paginated_page_fails(self) -> None:
+        _MockMCPHandler.missing_page2_tools_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1)
+        self.assertFalse(report.passed)
+        self.assertTrue(any("missing required 'tools' field" in err for err in report.errors))
+
+    def test_duplicate_tool_names_are_rejected_before_counting(self) -> None:
+        _MockMCPHandler.duplicate_tool_name_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=2)
+        self.assertFalse(report.passed)
+        self.assertEqual(report.tool_count, 1)
+        self.assertTrue(any("Duplicate tool name 'get_status'" in err for err in report.errors))
 
 
 if __name__ == "__main__":
