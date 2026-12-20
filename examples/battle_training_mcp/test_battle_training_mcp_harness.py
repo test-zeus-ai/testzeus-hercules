@@ -485,6 +485,25 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         elapsed = time.monotonic() - t0
         self.assertLess(elapsed, 1.5)
 
+    def test_direct_rpc_tools_call_enforces_allowlist(self) -> None:
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        with self.assertRaises(PermissionError):
+            harness.rpc("tools/call", {"name": "submit_move", "arguments": {}})
+        with self.assertRaises(PermissionError):
+            harness.rpc("tools/call", {})
+
+    def test_slow_drip_json_hits_overall_deadline(self) -> None:
+        class _SlowJsonResponse:
+            def read1(self, _n: int) -> bytes:
+                time.sleep(0.05)
+                return b" "
+
+        deadline = time.monotonic() + 0.15
+        t0 = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            mod._read_body_with_deadline(_SlowJsonResponse(), deadline=deadline)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

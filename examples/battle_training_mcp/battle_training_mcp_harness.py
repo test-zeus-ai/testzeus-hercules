@@ -115,8 +115,24 @@ def _remaining_timeout(deadline: float | None) -> float | None:
         return None
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError("SSE response exceeded overall RPC deadline")
+        raise TimeoutError("MCP response exceeded overall RPC deadline")
     return remaining
+
+
+def _read_body_with_deadline(resp: Any, deadline: float | None = None) -> bytes:
+    """Read an HTTP response body incrementally under an overall RPC deadline."""
+    chunks: list[bytes] = []
+    read_fn = getattr(resp, "read1", None) or resp.read
+    while True:
+        remaining = _remaining_timeout(deadline)
+        if remaining is not None:
+            _set_response_socket_timeout(resp, remaining)
+        chunk = read_fn(4096)
+        _remaining_timeout(deadline)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _set_response_socket_timeout(resp: Any, remaining: float) -> None:
@@ -335,6 +351,12 @@ class ReadOnlyMCPHarness:
         raise ValueError(f"No JSON-RPC response matching id={expected_id} found in SSE stream")
 
     def rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        if method == "tools/call":
+            tool_name = params.get("name") if isinstance(params, dict) else None
+            if not isinstance(tool_name, str) or tool_name not in self.allowlist:
+                raise PermissionError(
+                    f"Tool '{tool_name}' is blocked by the read-only test harness allowlist."
+                )
         req_id = self._next_id()
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
@@ -352,7 +374,8 @@ class ReadOnlyMCPHarness:
             content_type = hdrs.get("content-type", "").lower()
             if "text/event-stream" in content_type:
                 return self._read_sse_for_id(resp, expected_id=req_id, deadline=deadline)
-            parsed = parse_json_or_sse(resp.read(), expected_id=req_id)
+            raw_body = _read_body_with_deadline(resp, deadline=deadline)
+            parsed = parse_json_or_sse(raw_body, expected_id=req_id)
             if not isinstance(parsed, dict):
                 raise TypeError(f"Expected JSON-RPC object, got {type(parsed).__name__}")
             return parsed
