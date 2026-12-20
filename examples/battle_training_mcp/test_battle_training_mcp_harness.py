@@ -19,6 +19,9 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
     ping_before_tools_mode: ClassVar[bool] = False
     repeated_cursor_mode: ClassVar[bool] = False
     endless_cursor_mode: ClassVar[bool] = False
+    lone_cr_sse_mode: ClassVar[bool] = False
+    non_string_tool_name_mode: ClassVar[bool] = False
+    enforce_negotiated_version: ClassVar[str | None] = None
     init_override: ClassVar[dict[str, Any] | None] = None
     ping_ack_event: ClassVar[threading.Event] = threading.Event()
     ping_reply_ids: ClassVar[list[Any]] = []
@@ -44,6 +47,14 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
             return
 
         if method == "notifications/initialized":
+            if (
+                self.enforce_negotiated_version
+                and self.headers.get("MCP-Protocol-Version") != self.enforce_negotiated_version
+            ):
+                self.send_response(400)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if session_id:
                 self.initialized_sessions.add(session_id)
             self.send_response(202)
@@ -139,6 +150,20 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
                             "nextCursor": "loop-cursor",
                         },
                     }
+                elif self.non_string_tool_name_mode:
+                    resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": 123,
+                                    "description": "Malformed name",
+                                    "inputSchema": {"type": "object", "properties": {}},
+                                }
+                            ]
+                        },
+                    }
                 elif cursor is None:
                     first_schema: Any = (
                         None if self.invalid_schema_mode else {"type": "object", "properties": {}}
@@ -208,6 +233,16 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
             self.release_stream.wait(timeout=3.0)
             return
 
+        if self.lone_cr_sse_mode:
+            payload = "".join(f"event: message\rdata: {json.dumps(ev)}\r\r" for ev in events).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Mcp-Session-Id", "hercules-sess-1")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         payload = "".join(f"event: message\ndata: {json.dumps(ev)}\n\n" for ev in events).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -238,6 +273,9 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         _MockMCPHandler.ping_before_tools_mode = False
         _MockMCPHandler.repeated_cursor_mode = False
         _MockMCPHandler.endless_cursor_mode = False
+        _MockMCPHandler.lone_cr_sse_mode = False
+        _MockMCPHandler.non_string_tool_name_mode = False
+        _MockMCPHandler.enforce_negotiated_version = None
         _MockMCPHandler.init_override = None
         _MockMCPHandler.ping_ack_event = threading.Event()
         _MockMCPHandler.ping_reply_ids = []
@@ -324,6 +362,33 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         report2 = harness.verify_server(min_tools=1)
         self.assertFalse(report2.passed)
         self.assertTrue(any("Unsupported protocolVersion" in err for err in report2.errors))
+
+    def test_negotiated_protocol_version_sent_in_subsequent_headers(self) -> None:
+        _MockMCPHandler.init_override = {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "battle-training-mock", "version": "1.0.0"},
+        }
+        _MockMCPHandler.enforce_negotiated_version = "2025-06-18"
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=2)
+        self.assertTrue(report.passed, report.errors)
+        self.assertEqual(harness.protocol_version, "2025-06-18")
+
+    def test_lone_cr_sse_line_endings_are_parsed(self) -> None:
+        _MockMCPHandler.lone_cr_sse_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=2)
+        self.assertTrue(report.passed, report.errors)
+        self.assertEqual(report.tool_count, 2)
+
+    def test_non_string_tool_name_is_rejected(self) -> None:
+        _MockMCPHandler.non_string_tool_name_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1)
+        self.assertFalse(report.passed)
+        self.assertEqual(report.tool_count, 0)
+        self.assertTrue(any("valid string name" in err for err in report.errors))
 
 
 if __name__ == "__main__":

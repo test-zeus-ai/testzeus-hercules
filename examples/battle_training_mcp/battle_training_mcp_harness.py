@@ -107,6 +107,33 @@ def validate_initialize_result(init_res: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _iter_sse_lines(resp: Any):
+    """Yield decoded SSE lines incrementally, splitting on CRLF, LF, or lone CR."""
+    buf = bytearray()
+    skip_next_lf = False
+    read_fn = getattr(resp, "read1", None) or (lambda _n: resp.read(1))
+    while True:
+        chunk = read_fn(4096)
+        if not chunk:
+            break
+        for b in chunk:
+            if skip_next_lf:
+                skip_next_lf = False
+                if b == 10:  # '\n'
+                    continue
+            if b == 13:  # '\r'
+                yield buf.decode("utf-8", "replace")
+                buf.clear()
+                skip_next_lf = True
+            elif b == 10:  # '\n'
+                yield buf.decode("utf-8", "replace")
+                buf.clear()
+            else:
+                buf.append(b)
+    if buf:
+        yield buf.decode("utf-8", "replace")
+
+
 def _iter_sse_events(text: str) -> list[Any]:
     """Decode complete SSE events, joining multi-line ``data:`` fields with newlines."""
     items: list[Any] = []
@@ -186,6 +213,7 @@ class ReadOnlyMCPHarness:
         self.allowlist = allowlist
         self.timeout = timeout
         self.session_id: str | None = None
+        self.protocol_version: str = MCP_PROTOCOL_VERSION
         self._req_id = 0
 
     def _next_id(self) -> int:
@@ -200,7 +228,7 @@ class ReadOnlyMCPHarness:
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+                "MCP-Protocol-Version": self.protocol_version,
                 "User-Agent": "testzeus-hercules-mcp-example/1.0",
             },
         )
@@ -238,8 +266,7 @@ class ReadOnlyMCPHarness:
     def _read_sse_for_id(self, resp: Any, expected_id: int) -> dict[str, Any]:
         """Consume an SSE response incrementally and stop once ``expected_id`` arrives."""
         data_lines: list[str] = []
-        for raw_line in resp:
-            line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+        for line in _iter_sse_lines(resp):
             if line == "":
                 if data_lines:
                     for item in _decode_sse_payload("\n".join(data_lines)):
@@ -292,6 +319,7 @@ class ReadOnlyMCPHarness:
             },
         )
         if not validate_initialize_result(init_res):
+            self.protocol_version = init_res["result"]["protocolVersion"]
             self.notify("notifications/initialized")
         return init_res
 
@@ -372,16 +400,17 @@ class ReadOnlyMCPHarness:
             tools = []
         names: list[str] = []
         for idx, tool in enumerate(tools):
-            if not isinstance(tool, dict) or not tool.get("name"):
-                errors.append(f"Tool at index {idx} is missing a valid name")
+            tool_name = tool.get("name") if isinstance(tool, dict) else None
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                errors.append(f"Tool at index {idx} is missing a valid string name")
                 continue
-            names.append(str(tool["name"]))
+            names.append(tool_name)
             schema = tool.get("inputSchema")
             if not isinstance(schema, dict) or (
                 "type" in schema and not isinstance(schema["type"], str)
             ):
                 errors.append(
-                    f"Tool '{tool['name']}' has missing or invalid inputSchema (expected JSON object)"
+                    f"Tool '{tool_name}' has missing or invalid inputSchema (expected JSON object)"
                 )
 
         if len(names) < min_tools:
