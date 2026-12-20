@@ -852,3 +852,28 @@ def test_an_element_scrolled_above_the_view_is_clicked_and_a_skip_link_still_get
         assert skip.ok and "keyboard" in skip.detail and page.url.endswith("#main"), skip.detail
 
     run(body, SCROLLED_PAGE)
+
+
+SLOW_AND_COVERED = """
+<html><body>
+  <p id="count">0</p>
+  <button id="slow" onclick="const p = document.getElementById('count'); p.textContent = +p.textContent + 1; const end = Date.now() + 1200; while (Date.now() < end) {}">Slow</button>
+  <div style="position: relative; display: inline-block; margin-top: 40px">
+    <button id="covered">Covered</button>
+    <div style="position: absolute; inset: 0; background: white">Loading</div>
+  </div>
+</body></html>
+"""
+
+
+def test_a_failed_click_says_whether_it_was_sent_to_the_page() -> None:
+    async def body(page: Any) -> None:
+        covered = await act.click(page.locator("#covered"), timeout_ms=300)
+        assert not covered.ok and covered.dispatched is False, covered.detail  # the cover would get it: nothing was sent
+        slow = await act.click(page.locator("#slow"), timeout_ms=300)
+        assert not slow.ok and slow.dispatched is True, slow.detail  # sent: the page counted it, then kept busy
+        assert await page.locator("#count").inner_text() == "1"
+        filled = await act.fill(page.locator("#count"), "x", timeout_ms=300)
+        assert filled.dispatched is None  # only clicks and key presses say
+
+    run(body, SLOW_AND_COVERED)

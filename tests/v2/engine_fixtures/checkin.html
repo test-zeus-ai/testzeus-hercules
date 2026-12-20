@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Check in</title></head>
+<body>
+  <h1>Daily check-in</h1>
+  <p id="counter">Check-ins: 0</p>
+  <button type="button" id="checkin">Check in</button>
+  <script>
+    // The first check-in is slow: the count is updated, then the handler keeps the page busy past the click's time limit
+    // (a heavy re-render), so the click lands but is reported as failed (#245).
+    let count = 0;
+    document.getElementById('checkin').addEventListener('click', () => {
+      count += 1;
+      document.getElementById('counter').textContent = 'Check-ins: ' + count;
+      window.clicks = count;
+      if (count === 1) {
+        const end = Date.now() + 1500;
+        while (Date.now() < end) { /* busy */ }
+      }
+    });
+  </script>
+</body>
+</html>

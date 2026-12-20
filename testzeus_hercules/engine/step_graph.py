@@ -27,7 +27,9 @@ a first miss, scrolling after later ones) and decide again without the elements 
 failed, at most ``max_recoveries`` times and ``max_actions`` actions. When acting on the
 case reading still fails (at once, for a control the reading only inferred), the step is
 read once more on the page as it is (``reread``): the model plans what the step still
-needs, given what was done. A failure never repeats the actions that already succeeded.
+needs, given what was done. A failure never repeats the actions that already succeeded, and a click or
+key press that failed after its input was sent to the page (Playwright's call log says so) is counted as done, never
+repeated; one that failed before (the element hidden, covered or moving) is retried.
 The page is let settle (a navigation in flight, the page's data requests, network idle,
 then the DOM, animations and loading indicators during perception; all bounded) before it
 is perceived, continued from, or checked. Expectations no literal check can hold are judged by a
@@ -139,6 +141,9 @@ _VISUAL_PASS = 0.6
 _VISUAL_PURPOSE = "visual"
 # Choosing an option: from a drop-down (select) or by ticking a radio button or checkbox (check).
 _CHOICE_KINDS = frozenset({"select", "check"})
+# Actions that are not idempotent (a second click counts twice): one that failed after its input was sent is never
+# repeated (#245).
+_ONCE_KINDS = frozenset({"click", "press"})
 # Failures of an action on the case reading after which the step is read again on the page as it is.
 _REREAD_ERRORS = frozenset({"TargetNotFound", "LowConfidence", "ActionFailed", "TargetGone", "AmbiguousStep"})
 _PAGE_TEXT_CLIP = 6000
@@ -1256,6 +1261,8 @@ class StepRunner(AutomationRecorder):
         result = await self._perform(state["kind"], locator, intent, state.get("value"), index=state["index"])
         deps.events.emit("action", step=state["index"], action=state["kind"], target=f"md_{md}", ok=bool(result.ok))
         update: dict[str, Any] = {"locator": locator, "actions": state["actions"] + 1, **recorded}
+        if state["kind"] in _ONCE_KINDS and not result.ok and getattr(result, "dispatched", None) is True:
+            result = await self._landed(state, update, md, result)
         failure = getattr(result, "kind", None)
         entry = state["kind"] in ("fill", "select")
         if not result.ok and entry and failure in _DEPENDENCY_KINDS:
@@ -1298,6 +1305,22 @@ class StepRunner(AutomationRecorder):
             if state["kind"] in ("upload", "download"):
                 update["primary"] = state.get("primary") or (problem, "ActionFailed")
         return update
+
+    async def _landed(self, state: StepState, update: dict[str, Any], md: int, result: Any) -> Any:
+        """A click or key press that failed after Playwright sent its input (the page kept busy past the time limit, a
+        navigation cut it short) has reached the page: it is counted as done and never repeated (#245), with a note on
+        the step. The page is let settle first (bounded, as after an action that succeeded), so an effect that arrives
+        late (a handler that fetches, then renders) is on the page before the step goes on and is checked.
+
+        Known limit: a handler that did not run although the input was sent (the element was swapped between Playwright's
+        last check and the click) is not retried either; the step's checks then fail on the page as it is, which names
+        the missing effect rather than hiding a second click. Failures before the input was sent (hidden, covered,
+        moving or detached elements) are retried as before."""
+        await self._settle()
+        name = self.deps.data.redact(_element_name(state["snapshot"], md))
+        note = self.deps.data.redact(f"the {state['kind']} on '{name}' reported an error after it was sent to the page ({result.detail}): it was counted as done and not repeated")
+        update["notes"] = update.get("notes", state.get("notes", ())) + (note,)
+        return dataclasses.replace(result, ok=True, detail=note)
 
     # ------------------------------------------------------------------ fields
 
