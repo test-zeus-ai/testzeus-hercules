@@ -21,6 +21,9 @@ from typing import Any
 
 MCP_ENDPOINT = "https://api.battle.training/mcp"
 MCP_PROTOCOL_VERSION = "2025-03-26"
+SUPPORTED_PROTOCOL_VERSIONS: frozenset[str] = frozenset(
+    {"2024-11-05", "2025-03-26", "2025-06-18"}
+)
 TIMEOUT_SECONDS = 20
 
 READ_ONLY_ALLOWLIST: frozenset[str] = frozenset(
@@ -57,6 +60,53 @@ def _matches_rpc_id(item: Any, expected_id: int) -> bool:
     )
 
 
+def _is_ping_request(item: Any) -> bool:
+    return (
+        isinstance(item, dict)
+        and item.get("method") == "ping"
+        and "id" in item
+        and item["id"] is not None
+        and "result" not in item
+        and "error" not in item
+    )
+
+
+def validate_initialize_result(init_res: dict[str, Any]) -> list[str]:
+    """Validate required MCP initialize response fields and protocol version."""
+    errors: list[str] = []
+    if not isinstance(init_res, dict):
+        return [f"initialize returned non-object payload: {type(init_res).__name__}"]
+    if "error" in init_res:
+        return [f"initialize RPC error: {init_res['error']}"]
+    result = init_res.get("result")
+    if not isinstance(result, dict):
+        return ["Missing or invalid 'result' object in initialize response"]
+
+    protocol_version = result.get("protocolVersion")
+    if not isinstance(protocol_version, str) or not protocol_version:
+        errors.append("Missing protocolVersion in initialize response")
+    elif protocol_version not in SUPPORTED_PROTOCOL_VERSIONS:
+        errors.append(
+            f"Unsupported protocolVersion '{protocol_version}' "
+            f"(supported: {', '.join(sorted(SUPPORTED_PROTOCOL_VERSIONS))})"
+        )
+
+    capabilities = result.get("capabilities")
+    if not isinstance(capabilities, dict):
+        errors.append("Missing or invalid capabilities object in initialize response")
+
+    server_info = result.get("serverInfo")
+    if not isinstance(server_info, dict):
+        errors.append("Missing or invalid serverInfo object in initialize response")
+    else:
+        if not isinstance(server_info.get("name"), str) or not server_info["name"].strip():
+            errors.append("Missing serverInfo.name in initialize response")
+        if not isinstance(server_info.get("version"), str) or not server_info["version"].strip():
+            errors.append("Missing serverInfo.version in initialize response")
+
+    return errors
+
+
 def _iter_sse_events(text: str) -> list[Any]:
     """Decode complete SSE events, joining multi-line ``data:`` fields with newlines."""
     items: list[Any] = []
@@ -68,10 +118,7 @@ def _iter_sse_events(text: str) -> list[Any]:
                 items.extend(_decode_sse_payload("\n".join(data_lines)))
                 data_lines = []
         elif line.startswith("data:"):
-            val = line[5:]
-            if val.startswith(" "):
-                val = val[1:]
-            data_lines.append(val)
+            data_lines.append(line[5:].removeprefix(" "))
     if data_lines:
         items.extend(_decode_sse_payload("\n".join(data_lines)))
     return items
@@ -175,6 +222,19 @@ class ReadOnlyMCPHarness:
                 self.session_id = hdrs["mcp-session-id"]
             resp.read()
 
+    def _send_response(self, req_id: Any, result: dict[str, Any]) -> None:
+        payload: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": result,
+        }
+        req = self._build_request(payload)
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            if "mcp-session-id" in hdrs:
+                self.session_id = hdrs["mcp-session-id"]
+            resp.read()
+
     def _read_sse_for_id(self, resp: Any, expected_id: int) -> dict[str, Any]:
         """Consume an SSE response incrementally and stop once ``expected_id`` arrives."""
         data_lines: list[str] = []
@@ -183,16 +243,19 @@ class ReadOnlyMCPHarness:
             if line == "":
                 if data_lines:
                     for item in _decode_sse_payload("\n".join(data_lines)):
+                        if _is_ping_request(item):
+                            self._send_response(item["id"], {})
+                            continue
                         if _matches_rpc_id(item, expected_id):
                             return item
                     data_lines = []
             elif line.startswith("data:"):
-                val = line[5:]
-                if val.startswith(" "):
-                    val = val[1:]
-                data_lines.append(val)
+                data_lines.append(line[5:].removeprefix(" "))
         if data_lines:
             for item in _decode_sse_payload("\n".join(data_lines)):
+                if _is_ping_request(item):
+                    self._send_response(item["id"], {})
+                    continue
                 if _matches_rpc_id(item, expected_id):
                     return item
         raise ValueError(f"No JSON-RPC response matching id={expected_id} found in SSE stream")
@@ -228,15 +291,17 @@ class ReadOnlyMCPHarness:
                 "clientInfo": {"name": "testzeus-hercules-mcp-harness", "version": "1.0.0"},
             },
         )
-        if "result" in init_res and "error" not in init_res:
+        if not validate_initialize_result(init_res):
             self.notify("notifications/initialized")
         return init_res
 
     def list_tools(self, max_pages: int = 50) -> list[dict[str, Any]]:
+        if max_pages < 1:
+            raise ValueError("max_pages must be >= 1")
         tools: list[dict[str, Any]] = []
         cursor: str | None = None
         seen_cursors: set[str] = set()
-        for _ in range(max_pages):
+        for page_idx in range(max_pages):
             params: dict[str, Any] = {}
             if cursor is not None:
                 params["cursor"] = cursor
@@ -245,16 +310,29 @@ class ReadOnlyMCPHarness:
                 raise RuntimeError(f"tools/list RPC error: {res['error']}")
             result = res.get("result")
             if not isinstance(result, dict):
-                raise RuntimeError(
+                raise TypeError(
                     f"tools/list returned invalid result payload: {type(result).__name__}"
                 )
             page_tools = result.get("tools", [])
             if not isinstance(page_tools, list):
-                raise RuntimeError("tools/list returned non-list 'tools' field")
+                raise TypeError("tools/list returned non-list 'tools' field")
             tools.extend(page_tools)
             next_cursor = result.get("nextCursor")
-            if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
-                break
+            if next_cursor is None or next_cursor == "":
+                return tools
+            if not isinstance(next_cursor, str):
+                raise TypeError(
+                    f"tools/list returned non-string nextCursor: {type(next_cursor).__name__}"
+                )
+            if next_cursor in seen_cursors:
+                raise RuntimeError(
+                    f"tools/list pagination loop detected on repeated cursor '{next_cursor}'"
+                )
+            if page_idx + 1 >= max_pages:
+                raise RuntimeError(
+                    f"tools/list pagination exceeded max_pages={max_pages} "
+                    f"with cursor '{next_cursor}' still pending"
+                )
             seen_cursors.add(next_cursor)
             cursor = next_cursor
         return tools
@@ -268,16 +346,28 @@ class ReadOnlyMCPHarness:
             )
         return self.rpc("tools/call", {"name": name, "arguments": arguments or {}})
 
-    def verify_server(self, min_tools: int = 1) -> AssertionReport:
+    def verify_server(self, min_tools: int = 1, max_pages: int = 50) -> AssertionReport:
         errors: list[str] = []
         init = self.initialize()
-        server_info = init.get("result", {}).get("serverInfo", {})
-        if not isinstance(server_info, dict) or not server_info.get("name"):
-            errors.append("Missing serverInfo.name in initialize response")
+        init_errors = validate_initialize_result(init)
+        errors.extend(init_errors)
+        raw_result = init.get("result") if isinstance(init, dict) else None
+        server_info = (
+            raw_result.get("serverInfo", {}) if isinstance(raw_result, dict) else {}
+        )
+        if init_errors:
+            return AssertionReport(
+                endpoint=self.endpoint,
+                passed=False,
+                tool_count=0,
+                tools=[],
+                errors=errors,
+                server_info=server_info if isinstance(server_info, dict) else {},
+            )
 
         try:
-            tools = self.list_tools()
-        except RuntimeError as exc:
+            tools = self.list_tools(max_pages=max_pages)
+        except (RuntimeError, TypeError) as exc:
             errors.append(str(exc))
             tools = []
         names: list[str] = []

@@ -16,6 +16,12 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
     invalid_schema_mode: ClassVar[bool] = False
     page2_error_mode: ClassVar[bool] = False
     multiline_open_sse_mode: ClassVar[bool] = False
+    ping_before_tools_mode: ClassVar[bool] = False
+    repeated_cursor_mode: ClassVar[bool] = False
+    endless_cursor_mode: ClassVar[bool] = False
+    init_override: ClassVar[dict[str, Any] | None] = None
+    ping_ack_event: ClassVar[threading.Event] = threading.Event()
+    ping_reply_ids: ClassVar[list[Any]] = []
     release_stream: ClassVar[threading.Event] = threading.Event()
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -28,6 +34,15 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
         req_id = body.get("id")
         session_id = self.headers.get("Mcp-Session-Id", "")
 
+        # Client JSON-RPC response to server-initiated ping
+        if method is None and "result" in body and req_id is not None:
+            self.ping_reply_ids.append(req_id)
+            self.ping_ack_event.set()
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
         if method == "notifications/initialized":
             if session_id:
                 self.initialized_sessions.add(session_id)
@@ -38,13 +53,19 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
 
         events: list[dict[str, Any]] = []
         if method == "initialize":
+            init_result = (
+                self.init_override
+                if self.init_override is not None
+                else {
+                    "protocolVersion": mod.MCP_PROTOCOL_VERSION,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "battle-training-mock", "version": "1.0.0"},
+                }
+            )
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {
-                    "protocolVersion": mod.MCP_PROTOCOL_VERSION,
-                    "serverInfo": {"name": "battle-training-mock", "version": "1.0.0"},
-                },
+                "result": init_result,
             }
             events.append(resp)
         elif method == "tools/list":
@@ -56,10 +77,69 @@ class _MockMCPHandler(BaseHTTPRequestHandler):
                 }
                 events.append(resp)
             else:
+                if self.ping_before_tools_mode:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Mcp-Session-Id", "hercules-sess-1")
+                    self.end_headers()
+                    ping_ev = {"jsonrpc": "2.0", "id": "srv-ping-1", "method": "ping"}
+                    self.wfile.write(f"event: message\ndata: {json.dumps(ping_ev)}\n\n".encode())
+                    self.wfile.flush()
+                    if not self.ping_ack_event.wait(timeout=2.0):
+                        return
+                    tools_resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": "get_status",
+                                    "description": "Get arena status",
+                                    "inputSchema": {"type": "object", "properties": {}},
+                                }
+                            ]
+                        },
+                    }
+                    self.wfile.write(
+                        f"event: message\ndata: {json.dumps(tools_resp)}\n\n".encode()
+                    )
+                    self.wfile.flush()
+                    return
                 # Emit an interleaved server notification before the matching RPC response
                 events.append({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
                 cursor = (body.get("params") or {}).get("cursor")
-                if cursor is None:
+                if self.endless_cursor_mode:
+                    page_num = 1 if cursor is None else int(cursor.split("-")[1])
+                    resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": f"tool_{page_num}",
+                                    "description": "Tool",
+                                    "inputSchema": {"type": "object", "properties": {}},
+                                }
+                            ],
+                            "nextCursor": f"p-{page_num + 1}",
+                        },
+                    }
+                elif self.repeated_cursor_mode:
+                    resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": "get_status",
+                                    "description": "Get arena status",
+                                    "inputSchema": {"type": "object", "properties": {}},
+                                }
+                            ],
+                            "nextCursor": "loop-cursor",
+                        },
+                    }
+                elif cursor is None:
                     first_schema: Any = (
                         None if self.invalid_schema_mode else {"type": "object", "properties": {}}
                     )
@@ -155,9 +235,16 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         _MockMCPHandler.invalid_schema_mode = False
         _MockMCPHandler.page2_error_mode = False
         _MockMCPHandler.multiline_open_sse_mode = False
+        _MockMCPHandler.ping_before_tools_mode = False
+        _MockMCPHandler.repeated_cursor_mode = False
+        _MockMCPHandler.endless_cursor_mode = False
+        _MockMCPHandler.init_override = None
+        _MockMCPHandler.ping_ack_event = threading.Event()
+        _MockMCPHandler.ping_reply_ids = []
         _MockMCPHandler.release_stream = threading.Event()
 
     def tearDown(self) -> None:
+        _MockMCPHandler.ping_ack_event.set()
         _MockMCPHandler.release_stream.set()
 
     def test_verify_server_and_read_only_guard(self) -> None:
@@ -196,6 +283,47 @@ class TestBattleTrainingMCPHarness(unittest.TestCase):
         self.assertTrue(report.passed)
         self.assertEqual(report.tool_count, 2)
         self.assertEqual(report.tools, ["get_status", "submit_move"])
+
+    def test_interleaved_sse_ping_receives_reply(self) -> None:
+        _MockMCPHandler.ping_before_tools_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp", timeout=3)
+        report = harness.verify_server(min_tools=1)
+        self.assertTrue(report.passed, report.errors)
+        self.assertEqual(report.tools, ["get_status"])
+        self.assertEqual(_MockMCPHandler.ping_reply_ids, ["srv-ping-1"])
+
+    def test_repeated_pagination_cursor_fails_verification(self) -> None:
+        _MockMCPHandler.repeated_cursor_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1)
+        self.assertFalse(report.passed)
+        self.assertTrue(any("pagination loop" in err for err in report.errors))
+
+    def test_max_pages_guard_fails_when_cursor_pending(self) -> None:
+        _MockMCPHandler.endless_cursor_mode = True
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1, max_pages=3)
+        self.assertFalse(report.passed)
+        self.assertTrue(any("exceeded max_pages=3" in err for err in report.errors))
+
+    def test_initialize_validation_rejects_incomplete_or_unsupported_handshake(self) -> None:
+        _MockMCPHandler.init_override = {"serverInfo": {"name": "stub"}}
+        harness = mod.ReadOnlyMCPHarness(endpoint=f"http://127.0.0.1:{self.port}/mcp")
+        report = harness.verify_server(min_tools=1)
+        self.assertFalse(report.passed)
+        self.assertEqual(len(_MockMCPHandler.initialized_sessions), 0)
+        self.assertTrue(any("protocolVersion" in err for err in report.errors))
+        self.assertTrue(any("capabilities" in err for err in report.errors))
+        self.assertTrue(any("serverInfo.version" in err for err in report.errors))
+
+        _MockMCPHandler.init_override = {
+            "protocolVersion": "1999-01-01",
+            "capabilities": {},
+            "serverInfo": {"name": "stub", "version": "1.0.0"},
+        }
+        report2 = harness.verify_server(min_tools=1)
+        self.assertFalse(report2.passed)
+        self.assertTrue(any("Unsupported protocolVersion" in err for err in report2.errors))
 
 
 if __name__ == "__main__":
