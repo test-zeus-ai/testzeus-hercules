@@ -2,7 +2,7 @@
 
 > **Watch it:** [Connect Hercules to Hearth](videos.md#17-connect-hercules-to-hearth) (1:10).
 
-[TestZeus Hearth](https://testzeus.com/hearth) is a free, open-source (AGPL-3.0) farm for browsers,
+[TestZeus Hearth](https://testzeus.com/hearth) is a free, open-source (Apache-2.0) farm for browsers,
 iOS simulators and Android emulators that you run on your own Kubernetes cluster. Hercules has
 Hearth built in: once you connect a farm, any passed test can run on it from the tester UI or the
 command line, with a live view, take control and a video of every session. Nothing leaves your
