@@ -8,7 +8,7 @@ cloud's browsers or on its real devices, then shows the result and a link to the
 session. Hercules also writes the test as a ready-to-run project with the cloud's own CI
 configuration, so the same test can run from your pipeline.
 
-**Start with Hearth.** [Hearth](https://testzeus.com/hearth) is TestZeus's free, open-source (AGPL-3.0)
+**Start with Hearth.** [Hearth](https://testzeus.com/hearth) is TestZeus's free, open-source (Apache-2.0)
 farm that you deploy on your own Kubernetes cluster. It runs Playwright browsers (Chromium,
 Firefox, WebKit), Selenium, iOS simulators and Android emulators, with live view, take control
 and video recording. Nothing leaves your network and nothing is billed, so it is the cloud we
