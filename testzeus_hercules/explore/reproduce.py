@@ -24,52 +24,28 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from testzeus_hercules.cases.models import RunResult, TestCase
 from testzeus_hercules.decide.contract import ChoiceQuestion, DecisionRequest, Question
 from testzeus_hercules.engine.browser_launch import BrowserSetupError
 from testzeus_hercules.engine.data import CaseData
 from testzeus_hercules.engine.remote_browser import egress_problem
 from testzeus_hercules.engine.run_graph import RunDeps, parse_viewport
-from testzeus_hercules.explore.explorer import EXPLORE_DIR, ExploreJob, read_jsonl, run_exploration
+from testzeus_hercules.explore.explorer import run_exploration
+from testzeus_hercules.explore.jobs import EXPLORE_DIR, FINDING_FILE, ExploreJob, ReproJob, read_jsonl
 from testzeus_hercules.explore.missions import RUBRIC, floor_for, rank, worse
-from testzeus_hercules.explore.models import Charter, Clue, EnvironmentInfo, Finding, Move, Promise, Scope, Turn, now_iso
+from testzeus_hercules.explore.models import Charter, Clue, Finding, Move, Turn, now_iso
 from testzeus_hercules.explore.replay import Replayer, confirm, minimize, replayable
 from testzeus_hercules.kernel.run_context import RunContext
 
-__all__ = ["ReproJob", "finding_id", "run_reproduction"]
+__all__ = ["FINDING_FILE", "ReproJob", "finding_id", "run_reproduction"]
 
 SEVERITY_PURPOSE = "explore_severity"
 CLASSIFY_PURPOSE = "explore_classify"
-FINDING_FILE = "finding.json"
 _CATEGORIES = {
     "product_bug": "The app behaves wrongly: the move was a fair use of the app and the outcome is incorrect.",
     "environment": "The app or a service it needs was down or unreachable for everything at that moment, not because of this move.",
     "test_problem": "The move itself was unfair or impossible (it did something no user can do), so the outcome says nothing about the app.",
 }
-
-
-class ReproJob(BaseModel):
-    """What one reproducer run is asked to do."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    session: str
-    clue: Clue
-    runs: int = 3
-    base_url: str
-    start_url: str
-    scope: Scope = Field(default_factory=Scope)
-    promises: list[Promise] = Field(default_factory=list)
-    mission: str = ""
-    rubric: dict[str, str] = Field(default_factory=lambda: dict(RUBRIC))
-    environment: EnvironmentInfo = Field(default_factory=EnvironmentInfo)
-    setup: list[Turn] = Field(default_factory=list, description="the start case's recorded steps: each replay signs in afresh instead of reusing a session")
-    history: list[Turn] = Field(default_factory=list, description="the session's earlier moves (other charters, same signed-in session): tried in front of the clue's own moves when those alone miss")
-    # Proposed cases wait outside the project's cases until a person keeps them (see explore/cases.py).
-    cases_dir: str = ".hercules/explore/cases"
-    minimize_runs: int = 15
 
 
 def finding_id(signature: str) -> str:

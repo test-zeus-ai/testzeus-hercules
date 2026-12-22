@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS runs (
     exit_code INTEGER
 );
 CREATE INDEX IF NOT EXISTS runs_status ON runs (status, created_at);
+CREATE INDEX IF NOT EXISTS runs_created ON runs (created_at);
 CREATE TABLE IF NOT EXISTS run_events (
     run_id TEXT NOT NULL,
     seq INTEGER NOT NULL,

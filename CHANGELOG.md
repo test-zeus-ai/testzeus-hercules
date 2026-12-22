@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A lighter daemon**: `hercules serve` no longer loads the run engine (LangGraph, LangChain, SQLAlchemy,
+  Playwright) into its own process. It only plans and supervises; each run already is a separate worker, which
+  loads what it needs. The daemon starts sooner and with about half the memory. Playwright is still loaded the
+  first time a device profile is looked up (mobile web); listing the devices no longer holds up other requests.
+- **Runs start a little sooner**: SQLAlchemy is loaded by the first SQL step, not by every run.
+- **The run list stays fast as history grows**: it reads an index instead of sorting every run. An existing
+  `.hercules` database gets the index when the daemon next starts; earlier versions still open it.
+- **A smaller package**: the UI's fonts ship as woff2 only; the older woff copies no supported browser asks for
+  are gone.
+
 ## 2.3.1 (2026-12-22)
 
 - **Imported API cases check the right schema**: `hercules import openapi` pointed a case's schema

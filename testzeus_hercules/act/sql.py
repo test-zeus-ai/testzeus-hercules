@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import datetime as dt
 import decimal
 import importlib.util
@@ -28,15 +29,14 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 from urllib.parse import quote
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
-from sqlalchemy.ext.asyncio import create_async_engine
-
 from testzeus_hercules.act.redact import redact_text
+
+# SQLAlchemy is imported by the functions that use it: every run loads this module, and few have a SQL step.
+if TYPE_CHECKING:
+    from sqlalchemy.engine import URL
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +155,9 @@ def jsonable(value: Any) -> Any:
 
 def prepare_url(connection: str, *, base_dir: Path | None) -> URL:
     """A SQLAlchemy URL; a SQLite file is opened read-only, relative to ``base_dir``, and must exist."""
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
     try:
         url = make_url(connection)
     except ArgumentError:
@@ -172,6 +175,17 @@ def prepare_url(connection: str, *, base_dir: Path | None) -> URL:
     return url.set(database="file:" + quote(str(path.resolve()), safe="/:"), query={**dict(url.query), "mode": "ro", "uri": "true"})
 
 
+def _load_sqlalchemy() -> None:
+    with contextlib.suppress(ImportError):  # reported by the step itself, as a database error
+        import sqlalchemy.ext.asyncio  # noqa: F401
+
+
+def _text(statement: str) -> Any:
+    from sqlalchemy import text
+
+    return text(statement)
+
+
 def _is_async(url: URL) -> bool:
     return bool(getattr(url.get_dialect(), "is_async", False))
 
@@ -179,7 +193,7 @@ def _is_async(url: URL) -> bool:
 async def _apply_safety_async(connection: Any, dialect: str, ran: list[str]) -> None:
     for statement in safety_statements(dialect):
         try:
-            await connection.execute(text(statement))
+            await connection.execute(_text(statement))
             ran.append(statement)
         except Exception as exc:
             logger.debug("read-only/timeout setting %r not applied for %s (%s)", statement, dialect, type(exc).__name__)
@@ -193,7 +207,7 @@ async def _apply_safety_async(connection: Any, dialect: str, ran: list[str]) -> 
 def _apply_safety_sync(connection: Any, dialect: str, ran: list[str]) -> None:
     for statement in safety_statements(dialect):
         try:
-            connection.execute(text(statement))
+            connection.execute(_text(statement))
             ran.append(statement)
         except Exception as exc:
             logger.debug("read-only/timeout setting %r not applied for %s (%s)", statement, dialect, type(exc).__name__)
@@ -230,9 +244,9 @@ async def _run_async(engine: Any, query: str, params: Mapping[str, Any], schema:
             await _apply_safety_async(connection, engine.dialect.name, ran)
             schema_sql = _schema_statement(engine, schema)
             if schema_sql:
-                await connection.execute(text(schema_sql))
+                await connection.execute(_text(schema_sql))
                 ran.append(schema_sql)
-            result = await connection.execute(text(query), dict(params))
+            result = await connection.execute(_text(query), dict(params))
             ran.append(query)
             return _collect(result, max_rows), ran
     finally:
@@ -249,9 +263,9 @@ def _run_sync(engine: Any, query: str, params: Mapping[str, Any], schema: str | 
             _apply_safety_sync(connection, engine.dialect.name, ran)
             schema_sql = _schema_statement(engine, schema)
             if schema_sql:
-                connection.execute(text(schema_sql))
+                connection.execute(_text(schema_sql))
                 ran.append(schema_sql)
-            result = connection.execute(text(query), dict(params))
+            result = connection.execute(_text(query), dict(params))
             ran.append(query)
             return _collect(result, max_rows), ran
     finally:
@@ -261,7 +275,7 @@ def _run_sync(engine: Any, query: str, params: Mapping[str, Any], schema: str | 
             pass
 
 
-EngineFactory = Callable[[URL], Any]
+EngineFactory = Callable[["URL"], Any]
 
 
 async def select(
@@ -280,6 +294,8 @@ async def select(
 
     ``make_engine``/``make_async_engine`` are seams for tests (a fake engine).
     """
+    # The first SQL step loads SQLAlchemy: in a thread, so the run's event loop is free, and before the query is timed.
+    await asyncio.to_thread(_load_sqlalchemy)
     started = time.perf_counter()
     hidden = (connection, *secrets)
     try:
@@ -290,9 +306,13 @@ async def select(
         url = prepare_url(connection, base_dir=base_dir)
         use_async = _is_async(url)
         if use_async:
+            from sqlalchemy.ext.asyncio import create_async_engine
+
             engine = (make_async_engine or (lambda target: create_async_engine(target)))(url)
             (rows, columns, truncated), ran = await _run_async(engine, sql, params or {}, schema, max_rows)
         else:
+            from sqlalchemy import create_engine
+
             engine = (make_engine or (lambda target: create_engine(target)))(url)
             (rows, columns, truncated), ran = await asyncio.to_thread(_run_sync, engine, sql, params or {}, schema, max_rows)
     except Exception as exc:  # connection, driver and query errors all come back as a redacted message

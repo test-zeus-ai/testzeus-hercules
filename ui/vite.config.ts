@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { buildCss } from "@yusufceng1z/ding";
 import { defineConfig, type Plugin } from "vite";
+import { woff2Only } from "./fonts";
 
 interface DaemonInfo {
   host: string;
@@ -56,7 +57,7 @@ const daemon = readDaemon();
 const target = process.env.HERCULES_DAEMON_URL || `http://127.0.0.1:${daemon?.port ?? 7373}`;
 
 export default defineConfig({
-  plugins: [react(), dingCss()],
+  plugins: [react(), dingCss(), woff2Only()],
   base: "/",
   build: {
     outDir: fileURLToPath(new URL("../testzeus_hercules/ui/static", import.meta.url)),
