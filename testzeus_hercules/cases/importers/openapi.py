@@ -407,6 +407,11 @@ def _escape_pointer(segment: str) -> str:
     return segment.replace("~", "~0").replace("/", "~1")
 
 
+def _normalized(ref: str) -> str:
+    """``ref``, a URI fragment such as ``#/components/responses/Pet%20List``, as the plain JSON pointer the run-time check reads."""
+    return "#/" + "/".join(_escape_pointer(unquote(part).replace("~1", "/").replace("~0", "~")) for part in ref[2:].split("/"))
+
+
 def _expected(ctx: _Context, operation: dict[str, Any]) -> tuple[str, str | None]:
     responses = operation.get("responses") if isinstance(operation.get("responses"), dict) else {}
     codes = sorted(str(code) for code in responses if re.fullmatch(r"2\d\d", str(code)))
@@ -432,7 +437,7 @@ def _expected(ctx: _Context, operation: dict[str, Any]) -> tuple[str, str | None
 def _response_pointer(operation: dict[str, Any], code: str, ctx: _Context, *, media_type: str = "application/json", response_ref: str | None = None) -> str:
     escaped_media = _escape_pointer(media_type)
     if response_ref is not None:
-        return f"{response_ref.rstrip('/')}/content/{escaped_media}/schema"
+        return f"{_normalized(response_ref)}/content/{escaped_media}/schema"
     for path, item in _paths(ctx.spec):
         for method in _METHODS:
             if item.get(method) is operation:
