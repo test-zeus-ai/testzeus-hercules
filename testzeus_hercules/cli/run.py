@@ -29,8 +29,8 @@ from typing import Any, Awaitable, Callable, Mapping, TextIO
 from pydantic import ValidationError
 
 from testzeus_hercules.act.redact import mask_url_credentials
-from testzeus_hercules.cases.gherkin import GherkinError, load_feature
-from testzeus_hercules.cases.models import CostInfo, EnvironmentRef, RunResult, TestCase, placeholder_names, set_environment_names
+from testzeus_hercules.cases.models import CostInfo, EnvironmentRef, RunResult, TestCase
+from testzeus_hercules.cli.case_file import CaseLoadError, brief, load_case
 from testzeus_hercules.cli.progress import StepProgress
 from testzeus_hercules.cli.style import Style
 from testzeus_hercules.cli.deciders import DeciderSetup, fallback_notice, key_origin, prepare
@@ -50,10 +50,6 @@ EXIT_FAILED = 1
 EXIT_ERROR = 2
 
 DECIDERS: tuple[TestDecider, ...] = TEST_DECIDERS
-
-
-class CaseLoadError(ValueError):
-    """The case file cannot be read or is not a valid test case."""
 
 
 def _default_telemetry(settings: Settings, paths: HerculesPaths) -> TelemetryClient:
@@ -106,41 +102,6 @@ class RunOptions:
     plan_path: Path | None = None  # run this plan (``hercules plan --json`` output, edited), checked against the case
     plan_review: str | None = None  # auto | ask (None: plan.review from settings; ask needs a daemon to answer)
     explore_path: Path | None = None  # an exploration job (explorer or reproducer) the daemon wrote; the case gives the environment
-
-
-def load_case(path: Path, *, envs_dir: Path | None = None, environment: str | None = None) -> TestCase:
-    """Load a ``.json`` TestCase or compile a single-scenario ``.feature`` file; with ``envs_dir``, ``{{name}}``s that
-    the saved environment (``environment``, else the case's own) defines are known names."""
-    if envs_dir is None:
-        return _load_case(path)
-    from testzeus_hercules.daemon.cases import environment_data, environment_names
-
-    set_environment_names(environment_names(envs_dir))
-    with placeholder_names(set(environment_data(envs_dir, environment))):
-        return _load_case(path)
-
-
-def _load_case(path: Path) -> TestCase:
-    if not path.is_file():
-        raise CaseLoadError(f"case file not found: {path}")
-    suffix = path.suffix.lower()
-    if suffix == ".feature":
-        try:
-            return load_feature(path)
-        except (GherkinError, ValidationError) as exc:
-            raise CaseLoadError(str(exc)) from None
-    if suffix == ".json":
-        try:
-            return TestCase.model_validate_json(path.read_bytes())
-        except (OSError, ValidationError) as exc:
-            raise CaseLoadError(f"invalid test case in {path.name}: {_brief(exc)}") from None
-    raise CaseLoadError(f"unsupported case file {path.name!r}: use a .json test case or a .feature file")
-
-
-def _brief(exc: Exception) -> str:
-    if isinstance(exc, ValidationError):
-        return "; ".join(f"{'.'.join(str(part) for part in error['loc']) or '<root>'}: {error['msg']}" for error in exc.errors()[:5])
-    return exc.__class__.__name__
 
 
 def with_base_url(case: TestCase, base_url: str) -> TestCase:
@@ -368,7 +329,7 @@ def load_plan(path: Path) -> Plan:
     try:
         return Plan.model_validate_json(path.read_bytes())
     except (OSError, ValidationError, ValueError) as exc:
-        raise CaseLoadError(f"invalid plan in {path.name}: {_brief(exc) if isinstance(exc, ValidationError) else type(exc).__name__}") from None
+        raise CaseLoadError(f"invalid plan in {path.name}: {brief(exc) if isinstance(exc, ValidationError) else type(exc).__name__}") from None
 
 
 # In pure mode a local model makes every decision, with the page's screenshot: on a large page one takes tens of
