@@ -267,10 +267,14 @@ class Writer:
             pieces.append(self.string(literal))
         return " + ".join(pieces)
 
-    def json_value(self, node: Any) -> str:
-        """A JSON value (a request body, an expected value) as a literal, with templates in its strings."""
+    def json_value(self, node: Any, *, sent: bool = False) -> str:
+        """A JSON value (a request body, an expected value) as a literal, with templates in its strings.
+
+        In a body the run ``sent``, only ``{{name}}`` keeps a saved value's type (``${name}`` is its text), and field
+        names hold templates too.
+        """
         if isinstance(node, str):
-            return self.expr(node, typed=True)
+            return self.expr(node, typed=not sent or "{{" in node)
         if isinstance(node, bool):
             return self.true if node else self.false
         if node is None:
@@ -278,25 +282,48 @@ class Writer:
         if isinstance(node, (int, float)):
             return json.dumps(node)
         if isinstance(node, list):
-            return "[" + ", ".join(self.json_value(item) for item in node) + "]"
+            return "[" + ", ".join(self.json_value(item, sent=sent) for item in node) + "]"
         if isinstance(node, dict):
-            return self.dict_literal([(str(key), self.json_value(value)) for key, value in node.items()])
+            items = [(str(key), self.json_value(value, sent=sent)) for key, value in node.items()]
+            if sent and any(self.refers(name) for name, _ in items):
+                return "{" + ", ".join(f"{self.computed_key(self.expr(name))}: {value}" for name, value in items) + "}"
+            return self.dict_literal(items)
         return self.string(str(node))
 
-    def form_fields(self, body: dict[str, Any]) -> tuple[list[tuple[str, str]], bool]:
-        """A URL-encoded body's fields as (name, value) expressions, one per list item, and whether they are plain.
+    def computed_key(self, expr: str) -> str:
+        """An expression as a key of a dict or object literal."""
+        return expr
 
-        Plain fields fit Playwright's ``form`` option. It takes each name once, as a literal, and only text values, so a
-        list, a reference in a name or a saved value (which may be a list or null) needs the ``form_body`` helper. So does
-        a number as a name, which JavaScript would move to the front.
+    def refers(self, node: Any) -> bool:
+        """Whether a value holds a reference to the case's data."""
+        text = node if isinstance(node, str) else json.dumps(node, ensure_ascii=False)
+        return any(name is not None and self.data(name) is not None for _, name in template_parts(text))
+
+    def saved_as_typed(self, node: Any) -> bool:
+        """Whether a value is exactly ``{{name}}`` for a saved value, which the run sends with the type it has."""
+        name = exact_reference(node) if isinstance(node, str) and "{{" in node else None
+        entry = self.data(name) if name is not None else None
+        return entry is not None and entry.kind == "saved"
+
+    def form_plain(self, body: dict[str, Any]) -> bool:
+        """Whether a URL-encoded body fits Playwright's ``form`` option: literal names, each with one text known here.
+
+        JavaScript would move a number used as a name to the front, and drop the name ``__proto__``.
         """
-        fields = [(str(name), form_text(item)) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
-        plain = not any(isinstance(value, list) for value in body.values())
-        for name, value in fields:
-            entry = self.data(exact_reference(value) or "")
-            if (entry is not None and entry.kind == "saved") or name.isdigit() or any(found is not None for _, found in template_parts(name)):
-                plain = False
-        return [(self.string(name) if plain else self.expr(name), self.expr(value, typed=not plain)) for name, value in fields], plain
+        return not any(
+            isinstance(value, list) or self.saved_as_typed(value) or (isinstance(value, dict) and self.refers(value)) or self.refers(str(name)) or str(name).isdigit() or name == "__proto__"
+            for name, value in body.items()
+        )
+
+    def form_fields(self, body: dict[str, Any]) -> list[tuple[str, str]]:
+        """A URL-encoded body's fields as (name, value) expressions; a list stays one (the helper sends a field per item)."""
+        return [(self.expr(str(name)), "[" + ", ".join(map(self.form_item, value)) + "]" if isinstance(value, list) else self.form_item(value)) for name, value in body.items()]
+
+    def form_item(self, value: Any) -> str:
+        if isinstance(value, str):
+            return self.expr(value, typed="{{" in value)
+        # An object is written as text only once its references are resolved, as the run did.
+        return self.json_value(value, sent=True) if isinstance(value, (dict, list)) and self.refers(value) else self.string(form_text(value))
 
     def url_expr(self, url: str) -> str:
         """A navigation address: relative ones are joined to the base URL as the run did."""

@@ -74,6 +74,7 @@ HELPERS = Helpers(
         "contains": ("same",),
         "matches": ("text", "missing"),
         "filled": ("missing",),
+        "form_body": ("missing",),
         "size": ("missing",),
         "bounded": ("number", "missing"),
         "download_type": ("download",),
@@ -276,9 +277,12 @@ def with_query(address: str, pairs: list[tuple[str, str]]) -> str:
     return urlunsplit(parts._replace(query=urlencode(kept + list(pairs))))
 ''',
         "form_body": '''
-def form_body(fields: list[tuple[str, Any]]) -> str:
-    """The fields URL-encoded: a list as one field per item, null as an empty field."""
-    pairs = [(name, item) for name, value in fields for item in (value if isinstance(value, list) else [value])]
+def form_body(body: Any) -> str:
+    """A form URL-encoded as the run did: a list as one field per item, null as an empty field, the rest as text."""
+    if isinstance(body, str):
+        return body
+    pairs = [(name, item) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
+    assert all(item is not MISSING for _, item in pairs), "a saved value sent in the form is missing"
     return urlencode([(name, "" if item is None else str(item).lower() if isinstance(item, bool) else str(item)) for name, item in pairs])
 ''',
         "sqlite": '''
@@ -834,21 +838,24 @@ class PythonWriter(Writer):
                 self.helpers.add("text")
                 if not has_type:
                     headers.append(("Content-Type", self.string("application/json")))
-                return [f"data=json.dumps({self.expr(body, typed=True)})"]
-            return [f"data={self.json_value(body)}"]
+                return [f"data=json.dumps({self.expr(body, typed='{{' in body)})"]
+            return [f"data={self.json_value(body, sent=True)}"]
         if mode == "raw":
             if isinstance(body, str) and call.body_mode is None and not has_type:
                 headers.append(("Content-Type", self.string(text_content_type(body))))
             if not isinstance(body, str):
                 self.helpers.add("text")
-            return [f"data={self.expr(body) if isinstance(body, str) else f'json.dumps({self.json_value(body)})'}"]
+            return [f"data={self.expr(body) if isinstance(body, str) else f'json.dumps({self.json_value(body, sent=True)})'}"]
         if mode == "urlencoded" and isinstance(body, (dict, str)):
             if isinstance(body, dict):
-                fields, plain = self.form_fields(body)
-                if plain:
+                fields = self.form_fields(body)
+                if self.form_plain(body):
                     return ["form={" + ", ".join(f"{name}: {value}" for name, value in fields) + "}"]
                 self.helpers.add("form_body")
-                data = "form_body([" + ", ".join(f"({name}, {value})" for name, value in fields) + "])"
+                data = "form_body({" + ", ".join(f"{name}: {value}" for name, value in fields) + "})"
+            elif self.saved_as_typed(body):
+                self.helpers.add("form_body")
+                data = f"form_body({self.expr(body, typed=True)})"
             else:
                 data = self.expr(body)
             if not has_type:
@@ -856,7 +863,7 @@ class PythonWriter(Writer):
             return [f"data={data}"]
         if mode == "multipart" and isinstance(body, dict) and not any(isinstance(value, dict) for value in body.values()):
             self.helpers.add("text")
-            return [f"multipart={self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f'text({self.json_value(value)})') for key, value in body.items()])}"]
+            return [f"multipart={self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f'text({self.json_value(value, sent=True)})') for key, value in body.items()])}"]
         self.todo(step, f"send the {mode} body this step sent (files and binary bodies are not exported)")
         return []
 

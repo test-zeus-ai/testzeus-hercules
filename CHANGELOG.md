@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- **Exported form bodies send what the run sent**: for an API step with a URL-encoded body, a list, null or
+- **Exported request bodies send what the run sent**: for an API step with a URL-encoded body, a list, null or
   object gave a Playwright Test (TypeScript) file that did not compile, and Python code that left the null field
   out or sent the list as one text. Values saved by an earlier step, placeholders in field names, whole decimals
-  such as `2.0` and a form written as text were also sent differently, or not at all. Both exports now send the
-  same fields as the run. Export the run again to get the corrected code.
+  such as `2.0` and a form written as text were also sent differently, or not at all. In JSON bodies too,
+  placeholders in field names are now filled in, and `${name}` sends a saved value as text, as the run does.
+  Export the run again to get the corrected code.
 - **One Content-Type per form**: a form step that sets its own `content-type` header in lower case no longer
   sends a second, default one.
 

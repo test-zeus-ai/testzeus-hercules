@@ -1,4 +1,4 @@
-"""URL-encoded form bodies exported as code: both exports must send the fields the run sent, whatever the values."""
+"""Request bodies exported as code: both exports must send the fields and values the run sent, whatever they are."""
 
 from __future__ import annotations
 
@@ -24,9 +24,11 @@ from tests.v2.test_export_roundtrip import run
 
 FORM_TYPE = "application/x-www-form-urlencoded"
 Fields = list[tuple[str, str]]
-Received = list[tuple[list[str], Fields]]  # the content types and form fields of every form sent
+Received = list[tuple[list[str], Any]]  # the content types, and the form fields or JSON, of every body sent
 
-SAVED = {"none": None, "ids": [1, 2], "yes": True, "word": "a b"}  # what the first step's response holds
+SAVED = {"none": None, "ids": [1, 2], "yes": True, "word": "a b", "count": 5, "pet": {"name": 'Rex\'s "dog"', "tags": ["a\\b", None, False], "age": 3}}  # what the first step's response holds
+
+PET_TEXT = str(SAVED["pet"])  # an object in a form is sent as Python writes it
 
 
 @contextmanager
@@ -38,6 +40,8 @@ def recording_server() -> Iterator[tuple[str, Received]]:
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
             if self.path == "/form":
                 received.append((self.headers.get_all("Content-Type") or [], parse_qsl(body, keep_blank_values=True)))
+            elif self.path == "/json":
+                received.append((self.headers.get_all("Content-Type") or [], json.loads(body)))
             answer = json.dumps(SAVED).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(answer)))
@@ -68,45 +72,76 @@ def recording_server() -> Iterator[tuple[str, Received]]:
         ({"b": "1", "2": "x", "1": "y"}, [("b", "1"), ("2", "x"), ("1", "y")]),
         ({"{{name}}": "v"}, [("Sam Lee", "v")]),
         ("a=1&b={{name}}", [("a", "1"), ("b", "Sam Lee")]),
+        ({"pet": "{{pet}}"}, [("pet", PET_TEXT)]),
+        ({"tag": ["{{ids}}", "{{none}}", "{{yes}}", 2.0, "{{pet}}"]}, [("tag", "[1, 2]"), ("tag", ""), ("tag", "true"), ("tag", "2.0"), ("tag", PET_TEXT)]),
+        ({"filter": {"n": "{{count}}", "ids": "{{ids}}", "who": "{{quoted}}"}}, [("filter", "{'n': 5, 'ids': [1, 2], 'who': \"it's\"}")]),
+        ({"ids": "${ids}", "none": "${none}", "pair": "{{ids}} x"}, [("ids", "[1,2]"), ("none", "null"), ("pair", "[1,2] x")]),
+        ("{{pet}}", [("name", 'Rex\'s "dog"'), ("tags", "a\\b"), ("tags", ""), ("tags", "false"), ("age", "3")]),
+        ("{{word}}=1", [("a b", "1")]),
+        ({"__proto__": "x", "a": "1"}, [("__proto__", "x"), ("a", "1")]),
+        ({"{{name}}": "1", "Sam Lee": "2"}, [("Sam Lee", "2")]),
     ],
-    ids=["text", "numbers-and-booleans", "null", "lists", "nested", "saved-values", "numbers-as-names", "name-reference", "written-as-text"],
+    ids=[
+        "text",
+        "numbers-and-booleans",
+        "null",
+        "lists",
+        "nested",
+        "saved-values",
+        "numbers-as-names",
+        "name-reference",
+        "written-as-text",
+        "saved-object",
+        "saved-values-in-a-list",
+        "saved-values-in-an-object",
+        "dollar-references-are-text",
+        "a-saved-object-as-the-body",
+        "a-saved-value-in-the-text",
+        "proto",
+        "names-that-become-the-same",
+    ],
 )
 def test_the_exports_send_the_form_the_run_sent(body: Any, sent: Fields, tmp_path: Path) -> None:
-    check_form(body, sent, {}, FORM_TYPE, tmp_path)
+    check_sent({"path": "/form", "body": body, "body_mode": "urlencoded"}, (FORM_TYPE, sent), tmp_path)
 
 
 def test_a_content_type_the_step_sets_is_sent_once(tmp_path: Path) -> None:
     own = FORM_TYPE + "; charset=utf-8"
-    check_form({"tag": ["dog", "cat"]}, [("tag", "dog"), ("tag", "cat")], {"content-type": own}, own, tmp_path)
+    check_sent({"path": "/form", "headers": {"content-type": own}, "body": {"tag": ["dog", "cat"]}, "body_mode": "urlencoded"}, (own, [("tag", "dog"), ("tag", "cat")]), tmp_path)
 
 
-def check_form(body: Any, sent: Fields, headers: dict[str, str], content_type: str, tmp_path: Path) -> None:
-    """The run, its Python export and its TypeScript export each send ``sent`` once, with one Content-Type."""
-    form = ([content_type], sent)
+def test_a_json_body_keeps_the_types_and_names_the_run_sent(tmp_path: Path) -> None:
+    body = {"{{name}}": "{{ids}}", "text": "${ids}", "inner": [{"on": "{{yes}}", "none": None}]}
+    check_sent({"path": "/json", "body": body}, ("application/json", {"Sam Lee": [1, 2], "text": "[1,2]", "inner": [{"on": True, "none": None}]}), tmp_path)
+
+
+def check_sent(api: dict[str, Any], sent: tuple[str, Any], tmp_path: Path) -> None:
+    """The run, its Python export and its TypeScript export each send this body once, with one Content-Type."""
+    expected = ([sent[0]], sent[1])
     with recording_server() as (base, received):
         case = TestCase.model_validate(
             {
-                "id": "form",
-                "title": "Send a form",
+                "id": "body",
+                "title": "Send a body",
                 "environment": {"base_url": base},
-                "test_data": {"name": "Sam Lee"},
+                "test_data": {"name": "Sam Lee", "quoted": "it's"},
                 "steps": [
                     {"action": "Get values", "api": {"method": "POST", "path": "/values", "save": [{"name": name, "json_path": f"$.{name}"} for name in SAVED]}},
-                    {"action": "Send the form", "api": {"method": "POST", "path": "/form", "headers": headers, "body": body, "body_mode": "urlencoded", "expect": {"status": 200}}},
+                    {"action": "Send the body", "api": {"method": "POST", "expect": {"status": 200}, **api}},
                 ],
             }
         )
         result = run(case, tmp_path, RunDeps(decider=LabelDecider(), launcher=NoBrowser(), env={}))
         assert result.status == "passed", result.summary_text()
-        assert received == [form]
+        assert received == [expected]
 
         python = run_exported_python(export_run(result, "playwright-py").code, tmp_path / "python", env={"BASE_URL": base}, chromium=None)
         assert python.returncode == 0, python.stdout[-4000:] + python.stderr[-2000:]
-        assert received[1:] == [form]
+        assert received[1:] == [expected]
 
         if has_typescript():
             code = export_run(result, "playwright-ts").code
             assert typescript_errors(code, tmp_path / "types") == ""
             typescript = run_exported_typescript(code, tmp_path / "typescript", env={"BASE_URL": base})
             assert typescript.returncode == 0, typescript.stdout[-4000:] + typescript.stderr[-2000:]
-            assert received[2:] == [form]
+            assert received[2:] == [expected]
