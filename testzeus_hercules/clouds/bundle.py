@@ -59,7 +59,7 @@ SESSION_MARKER = "HERCULES_CLOUD_SESSION_URL="
 # The oldest WebRouter the WebRouter conftest works with.
 WEBROUTER_MIN_VERSION = "0.17"
 # The newest WebRouter minor release that was reviewed: a later one is opted into by raising this, never picked up silently.
-WEBROUTER_BELOW_VERSION = "0.19"
+WEBROUTER_BELOW_VERSION = "0.20"
 # The longest a WebRouter backend keeps a session: the runner's own limit for a cloud run (30 minutes), so a session
 # the test could not release (the process was killed) still ends on its own.
 WEBROUTER_SESSION_TIMEOUT_S = 30 * 60
