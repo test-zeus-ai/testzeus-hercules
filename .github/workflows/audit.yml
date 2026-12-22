@@ -40,12 +40,16 @@ jobs:
       # Ignored until a fixed release exists (every orjson through 3.13.0 is affected), tracked in #237:
       # orjson is only a transitive dependency (langsmith, langgraph-sdk), which Hercules never calls itself.
       # Remove these flags once the lock has a fixed orjson.
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is in Pillow's ImageMath, which Hercules never imports (it uses
+      # Image, ImageDraw and ImageFont); every Pillow through 13.0.0 is affected. Remove the flag once a fixed
+      # Pillow is in the lock.
       - name: pip-audit
         run: >-
           uvx --from 'pip-audit>=2.9,<3' pip-audit -r requirements.txt --require-hashes --disable-pip --progress-spinner off
           --ignore-vuln PYSEC-2026-4403
           --ignore-vuln PYSEC-2026-4405
           --ignore-vuln PYSEC-2026-4406
+          --ignore-vuln CVE-2026-137940
 
   ui:
     runs-on: ubuntu-latest
