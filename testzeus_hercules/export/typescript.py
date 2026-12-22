@@ -24,7 +24,6 @@ from testzeus_hercules.export.common import (
     Writer,
     address_pattern,
     file_type_kinds,
-    form_fields,
     json_path_keys,
     one_line,
     row_comparison,
@@ -56,6 +55,7 @@ HELPERS = Helpers(
         "status_in",
         "escape",
         "with_query",
+        "form_body",
         "folded",
         "download",
         "download_type",
@@ -70,6 +70,7 @@ HELPERS = Helpers(
         "same": ("text",),
         "contains": ("same",),
         "matches": ("text",),
+        "form_body": ("text",),
         "bounded": ("number",),
         "download_type": ("download",),
         "download_text": ("download",),
@@ -342,6 +343,16 @@ function withQuery(address: string, pairs: Array<[string, string]>): string {
   for (const [name] of pairs) target.searchParams.delete(name);
   for (const [name, value] of pairs) target.searchParams.append(name, value);
   return target.toString();
+}
+""",
+        "form_body": """
+/** The fields URL-encoded: a list as one field per item, null as an empty field. */
+function formBody(fields: Array<[string, unknown]>): string {
+  const body = new URLSearchParams();
+  for (const [name, value] of fields) {
+    for (const item of Array.isArray(value) ? value : [value]) body.append(name, item === null ? "" : text(item));
+  }
+  return body.toString();
 }
 """,
     },
@@ -789,15 +800,18 @@ class TypeScriptWriter(Writer):
             if isinstance(body, str) and call.body_mode is None and not has_type:
                 headers.append(("Content-Type", self.string(text_content_type(body))))
             return [("data", self.expr(body) if isinstance(body, str) else f"JSON.stringify({self.json_value(body)})")]
-        if mode == "urlencoded" and isinstance(body, dict):
-            fields = form_fields(body)
-            if not any(isinstance(value, list) for value in body.values()):
-                return [("form", self.dict_literal([(name, self.form_value(value)) for name, value in fields]))]
-            # A list is sent as one field per item, and `form` takes each name once.
+        if mode == "urlencoded" and isinstance(body, (dict, str)):
+            if isinstance(body, dict):
+                fields, plain = self.form_fields(body)
+                if plain:
+                    return [("form", "{ " + ", ".join(f"{name}: {value}" for name, value in fields) + " }" if fields else "{}")]
+                self.helpers.add("form_body")
+                data = "formBody([" + ", ".join(f"[{name}, {value}]" for name, value in fields) + "])"
+            else:
+                data = self.expr(body)
             if not has_type:
                 headers.append(("Content-Type", self.string(FORM_TYPE)))
-            pairs = ", ".join(f"[{self.string(name)}, {self.form_value(value if isinstance(value, str) else json.dumps(value))}]" for name, value in fields)
-            return [("data", f"new URLSearchParams([{pairs}]).toString()")]
+            return [("data", data)]
         if mode == "multipart" and isinstance(body, dict) and not any(isinstance(value, dict) for value in body.values()):
             return [("multipart", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f"JSON.stringify({self.json_value(value)})") for key, value in body.items()]))]
         self.todo(step, f"send the {mode} body this step sent (files and binary bodies are not exported)")

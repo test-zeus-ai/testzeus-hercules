@@ -166,10 +166,11 @@ def status_codes(expect: Any) -> list[str]:
     return [str(code).lower() for code in raw]
 
 
-def form_fields(body: dict[str, Any]) -> list[tuple[str, Any]]:
-    """The fields of a URL-encoded body as the run sent them: one per list item, null as empty text, an object as its text."""
-    pairs = [(str(name), item) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
-    return [(name, "" if value is None else str(value) if isinstance(value, (dict, list)) else value) for name, value in pairs]
+def form_text(value: Any) -> str:
+    """A field of a URL-encoded body as the text the run sent for it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
 
 
 class Writer:
@@ -282,9 +283,20 @@ class Writer:
             return self.dict_literal([(str(key), self.json_value(value)) for key, value in node.items()])
         return self.string(str(node))
 
-    def form_value(self, value: Any) -> str:
-        """One field of :func:`form_fields` as an expression."""
-        return self.expr(value) if isinstance(value, str) else self.json_value(value)
+    def form_fields(self, body: dict[str, Any]) -> tuple[list[tuple[str, str]], bool]:
+        """A URL-encoded body's fields as (name, value) expressions, one per list item, and whether they are plain.
+
+        Plain fields fit Playwright's ``form`` option. It takes each name once, as a literal, and only text values, so a
+        list, a reference in a name or a saved value (which may be a list or null) needs the ``form_body`` helper. So does
+        a number as a name, which JavaScript would move to the front.
+        """
+        fields = [(str(name), form_text(item)) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
+        plain = not any(isinstance(value, list) for value in body.values())
+        for name, value in fields:
+            entry = self.data(exact_reference(value) or "")
+            if (entry is not None and entry.kind == "saved") or name.isdigit() or any(found is not None for _, found in template_parts(name)):
+                plain = False
+        return [(self.string(name) if plain else self.expr(name), self.expr(value, typed=not plain)) for name, value in fields], plain
 
     def url_expr(self, url: str) -> str:
         """A navigation address: relative ones are joined to the base URL as the run did."""

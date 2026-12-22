@@ -213,7 +213,8 @@ def _request_kwargs(request: HttpRequest, roots: Iterable[Path]) -> tuple[dict[s
         kwargs["files"] = multipart_fields(body, roots)
         headers = {key: value for key, value in headers.items() if key.lower() != "content-type"}  # httpx sets the boundary
     elif mode == "urlencoded":
-        headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+        if not _has_header(headers, "Content-Type"):
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
         kwargs["data" if isinstance(body, dict) else "content"] = body
     elif mode == "raw":
         if defaulted and isinstance(body, str) and not _has_header(headers, "Content-Type"):
