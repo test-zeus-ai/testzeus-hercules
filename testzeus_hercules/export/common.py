@@ -23,6 +23,7 @@ WEB_FORMATS: tuple[Format, ...] = ("playwright-ts", "playwright-py")
 APP_FORMATS: tuple[Format, ...] = ("appium-py",)
 REDACTED_MASK = "******"
 BASE_URL_ENV = "BASE_URL"
+FORM_TYPE = "application/x-www-form-urlencoded"
 # A browser executable to run the exported test with (a Chrome for Testing build, as Hercules itself may use); unset,
 # Playwright uses its own downloaded browser.
 BROWSER_ENV = "HERCULES_CHROMIUM"
@@ -165,6 +166,13 @@ def status_codes(expect: Any) -> list[str]:
     return [str(code).lower() for code in raw]
 
 
+def form_text(value: Any) -> str:
+    """A field of a URL-encoded body as the text the run sent for it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
 class Writer:
     """Walks a spec and writes a test file; subclasses write each statement in their language."""
 
@@ -259,10 +267,14 @@ class Writer:
             pieces.append(self.string(literal))
         return " + ".join(pieces)
 
-    def json_value(self, node: Any) -> str:
-        """A JSON value (a request body, an expected value) as a literal, with templates in its strings."""
+    def json_value(self, node: Any, *, sent: bool = False) -> str:
+        """A JSON value (a request body, an expected value) as a literal, with templates in its strings.
+
+        In a body the run ``sent``, only ``{{name}}`` keeps a saved value's type (``${name}`` is its text), and field
+        names hold templates too.
+        """
         if isinstance(node, str):
-            return self.expr(node, typed=True)
+            return self.expr(node, typed=not sent or "{{" in node)
         if isinstance(node, bool):
             return self.true if node else self.false
         if node is None:
@@ -270,10 +282,48 @@ class Writer:
         if isinstance(node, (int, float)):
             return json.dumps(node)
         if isinstance(node, list):
-            return "[" + ", ".join(self.json_value(item) for item in node) + "]"
+            return "[" + ", ".join(self.json_value(item, sent=sent) for item in node) + "]"
         if isinstance(node, dict):
-            return self.dict_literal([(str(key), self.json_value(value)) for key, value in node.items()])
+            items = [(str(key), self.json_value(value, sent=sent)) for key, value in node.items()]
+            if sent and any(self.refers(name) for name, _ in items):
+                return "{" + ", ".join(f"{self.computed_key(self.expr(name))}: {value}" for name, value in items) + "}"
+            return self.dict_literal(items)
         return self.string(str(node))
+
+    def computed_key(self, expr: str) -> str:
+        """An expression as a key of a dict or object literal."""
+        return expr
+
+    def refers(self, node: Any) -> bool:
+        """Whether a value holds a reference to the case's data."""
+        text = node if isinstance(node, str) else json.dumps(node, ensure_ascii=False)
+        return any(name is not None and self.data(name) is not None for _, name in template_parts(text))
+
+    def saved_as_typed(self, node: Any) -> bool:
+        """Whether a value is exactly ``{{name}}`` for a saved value, which the run sends with the type it has."""
+        name = exact_reference(node) if isinstance(node, str) and "{{" in node else None
+        entry = self.data(name) if name is not None else None
+        return entry is not None and entry.kind == "saved"
+
+    def form_plain(self, body: dict[str, Any]) -> bool:
+        """Whether a URL-encoded body fits Playwright's ``form`` option: literal names, each with one text known here.
+
+        JavaScript would move a number used as a name to the front, and drop the name ``__proto__``.
+        """
+        return not any(
+            isinstance(value, list) or self.saved_as_typed(value) or (isinstance(value, dict) and self.refers(value)) or self.refers(str(name)) or str(name).isdigit() or name == "__proto__"
+            for name, value in body.items()
+        )
+
+    def form_fields(self, body: dict[str, Any]) -> list[tuple[str, str]]:
+        """A URL-encoded body's fields as (name, value) expressions; a list stays one (the helper sends a field per item)."""
+        return [(self.expr(str(name)), "[" + ", ".join(map(self.form_item, value)) + "]" if isinstance(value, list) else self.form_item(value)) for name, value in body.items()]
+
+    def form_item(self, value: Any) -> str:
+        if isinstance(value, str):
+            return self.expr(value, typed="{{" in value)
+        # An object is written as text only once its references are resolved, as the run did.
+        return self.json_value(value, sent=True) if isinstance(value, (dict, list)) and self.refers(value) else self.string(form_text(value))
 
     def url_expr(self, url: str) -> str:
         """A navigation address: relative ones are joined to the base URL as the run did."""

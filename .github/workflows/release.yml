@@ -157,6 +157,13 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: "3.13"
       - run: uv sync --locked --all-extras
+      # The TypeScript exports are type-checked against @playwright/test, with the compiler locked in tests/typescript.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install the TypeScript checks
+        run: npm ci --ignore-scripts
+        working-directory: tests/typescript
       - run: uv run playwright install --with-deps chromium
       # Same as ci.yml: let Chromium's sandbox start under Ubuntu 24.04's AppArmor.
       - name: Allow Chromium's sandbox
@@ -164,6 +171,8 @@ jobs:
       - name: Lint
         run: make lint
       - name: Offline test suite
+        env:
+          HERCULES_TEST_REQUIRE_TYPESCRIPT: "1" # a missing compiler fails the run instead of skipping the checks
         run: uv run pytest -q -m "not live" tests/v2
 
   # On a tag this publishes. On a manual run it only checks that PyPI takes this workflow as the project's trusted

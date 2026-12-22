@@ -19,6 +19,7 @@ from testzeus_hercules.export.common import (
     BASE_URL_ENV,
     BROWSER_ENV,
     DOWNLOADED_FILE,
+    FORM_TYPE,
     Helpers,
     Writer,
     address_pattern,
@@ -54,6 +55,7 @@ HELPERS = Helpers(
         "status_in",
         "escape",
         "with_query",
+        "form_body",
         "folded",
         "download",
         "download_type",
@@ -342,6 +344,36 @@ function withQuery(address: string, pairs: Array<[string, string]>): string {
   return target.toString();
 }
 """,
+        "form_body": r"""
+/** A value inside a form as the run wrote it: Python's text. JavaScript reads 2.0 as 2 and rounds integers above 2^53. */
+function pythonText(value: unknown): string {
+  if (value === null) return "None";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (typeof value === "string") {
+    const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
+    const escapes: Record<string, string> = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "'": quote === "'" ? "\\'" : "'" };
+    return quote + value.replace(/[\\\n\r\t']/g, (char) => escapes[char] ?? char) + quote;
+  }
+  if (Array.isArray(value)) return `[${value.map(pythonText).join(", ")}]`;
+  if (typeof value !== "object") return String(value);
+  return `{${Object.entries(value).map(([name, item]) => `${pythonText(name)}: ${pythonText(item)}`).join(", ")}}`;
+}
+
+/** A form URL-encoded as the run did: a list as one field per item, null as an empty field, the rest as text. */
+function formBody(body: unknown): string {
+  if (typeof body === "string") return body;
+  const fields = new Map<string, unknown>(Array.isArray(body) ? body : Object.entries(body as Record<string, unknown>));
+  const encoded = new URLSearchParams();
+  for (const [name, value] of fields) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item === undefined) throw new Error(`The saved value sent as ${name} is missing`);
+      const text = typeof item === "string" || typeof item === "boolean" ? String(item) : pythonText(item);
+      encoded.append(name, item === null ? "" : text);
+    }
+  }
+  return encoded.toString();
+}
+""",
     },
 )
 
@@ -408,6 +440,9 @@ class TypeScriptWriter(Writer):
 
     def dict_literal(self, items: list[tuple[str, str]]) -> str:
         return "{ " + ", ".join(f"{self.string(key)}: {value}" for key, value in items) + " }" if items else "{}"
+
+    def computed_key(self, expr: str) -> str:
+        return f"[{expr}]"
 
     def negate(self, expr: str) -> str:
         return f"!{expr}"
@@ -781,16 +816,31 @@ class TypeScriptWriter(Writer):
             if isinstance(body, str):
                 if not has_type:
                     headers.append(("Content-Type", self.string("application/json")))
-                return [("data", f"JSON.stringify({self.expr(body, typed=True)})")]
-            return [("data", self.json_value(body))]
+                return [("data", f"JSON.stringify({self.expr(body, typed='{{' in body)})")]
+            return [("data", self.json_value(body, sent=True))]
         if mode == "raw":
             if isinstance(body, str) and call.body_mode is None and not has_type:
                 headers.append(("Content-Type", self.string(text_content_type(body))))
-            return [("data", self.expr(body) if isinstance(body, str) else f"JSON.stringify({self.json_value(body)})")]
-        if mode == "urlencoded" and isinstance(body, dict):
-            return [("form", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else self.json_value(value)) for key, value in body.items()]))]
+            return [("data", self.expr(body) if isinstance(body, str) else f"JSON.stringify({self.json_value(body, sent=True)})")]
+        if mode == "urlencoded" and isinstance(body, (dict, str)):
+            if isinstance(body, dict):
+                fields = self.form_fields(body)
+                if self.form_plain(body):
+                    return [("form", "{ " + ", ".join(f"{name}: {value}" for name, value in fields) + " }" if fields else "{}")]
+                self.helpers.add("form_body")
+                data = "formBody([" + ", ".join(f"[{name}, {value}]" for name, value in fields) + "])"
+            elif self.saved_as_typed(body):
+                self.helpers.add("form_body")
+                data = f"formBody({self.expr(body, typed=True)})"
+            else:
+                data = self.expr(body)
+            if not has_type:
+                headers.append(("Content-Type", self.string(FORM_TYPE)))
+            return [("data", data)]
         if mode == "multipart" and isinstance(body, dict) and not any(isinstance(value, dict) for value in body.values()):
-            return [("multipart", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f"JSON.stringify({self.json_value(value)})") for key, value in body.items()]))]
+            return [
+                ("multipart", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f"JSON.stringify({self.json_value(value, sent=True)})") for key, value in body.items()]))
+            ]
         self.todo(step, f"send the {mode} body this step sent (files and binary bodies are not exported)")
         return []
 

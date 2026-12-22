@@ -26,6 +26,14 @@ updates:
     groups:
       ui-minor-and-patch:
         update-types: ["minor", "patch"]
+  # The compiler and types that check the TypeScript exports (tests only, never shipped).
+  - package-ecosystem: "npm"
+    directory: "/tests/typescript"
+    schedule:
+      interval: "weekly"
+    groups:
+      typescript-checks:
+        patterns: ["*"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

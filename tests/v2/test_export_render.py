@@ -20,7 +20,7 @@ from testzeus_hercules.cases.models import RunResult, StepResult
 from testzeus_hercules.export import ExportError, export_run
 from testzeus_hercules.export.common import address_pattern, json_path_keys, template_parts
 
-from tests.v2.export_harness import UI_TYPESCRIPT, node, playwright_types, typescript_syntax_errors, typescript_type_errors
+from tests.v2.export_harness import has_typescript, needs_typescript, typescript_errors
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "export"
 SECRET = "hunter2-secret"
@@ -284,16 +284,9 @@ def test_rendering_is_deterministic() -> None:
         assert export_run(result(), fmt).code == export_run(result(), fmt).code  # type: ignore[arg-type]
 
 
-@pytest.mark.skipif(node() is None or not UI_TYPESCRIPT.is_dir(), reason="node and ui/node_modules/typescript are needed to parse TypeScript")
-def test_typescript_golden_parses(tmp_path: Path) -> None:
-    assert typescript_syntax_errors(export_run(result(), "playwright-ts").code, tmp_path) == []
-
-
-@pytest.mark.skipif(playwright_types() is None or node() is None, reason="set HERCULES_TEST_PLAYWRIGHT_NODE_MODULES to a node_modules folder holding @playwright/test")
+@needs_typescript
 def test_typescript_golden_type_checks(tmp_path: Path) -> None:
-    types = playwright_types()
-    assert types is not None
-    assert typescript_type_errors(export_run(result(), "playwright-ts").code, tmp_path, types) == ""
+    assert typescript_errors(export_run(result(), "playwright-ts").code, tmp_path) == ""
 
 
 def test_a_failed_run_is_refused_with_the_reason() -> None:
@@ -416,8 +409,8 @@ def test_downloads_and_file_checks_export_to_both_languages(tmp_path: Path) -> N
     ast.parse(python)
     for name in ("import csv", "import io", "import tempfile", "import json", "import zipfile", "from pathlib import Path"):
         assert name in python
-    if node() is not None and UI_TYPESCRIPT.is_dir():
-        assert typescript_syntax_errors(typescript, tmp_path) == []
+    if has_typescript():
+        assert typescript_errors(typescript, tmp_path) == ""
 
 
 def test_an_upload_of_the_downloaded_file_attaches_the_tests_own_download() -> None:
