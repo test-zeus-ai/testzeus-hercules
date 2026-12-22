@@ -74,16 +74,23 @@ class _Context:
 
     def resolve(self, node: Any, seen: frozenset[str] = frozenset()) -> tuple[Any, frozenset[str]]:
         """Follow ``$ref`` chains; returns the target and the refs followed (for cycle checks)."""
+        resolved, _, seen = self.resolve_with_ref(node, seen)
+        return resolved, seen
+
+    def resolve_with_ref(self, node: Any, seen: frozenset[str] = frozenset()) -> tuple[Any, str | None, frozenset[str]]:
+        """Follow ``$ref`` chains; returns the target, the last followed ``$ref``, and the refs followed."""
+        last_ref: str | None = None
         while isinstance(node, dict) and isinstance(node.get("$ref"), str):
             ref = node["$ref"]
             if not ref.startswith("#/"):
                 self.notes.add(f"external reference {ref!r} was not followed (only #/... references are resolved)")
-                return {}, seen
+                return {}, None, seen
             if ref in seen:
-                return {}, seen
+                return {}, None, seen
             seen = seen | {ref}
+            last_ref = ref
             node = self._pointer(ref)
-        return node, seen
+        return node, last_ref, seen
 
     def _pointer(self, ref: str) -> Any:
         node: Any = self.spec
@@ -382,13 +389,22 @@ def _request_body(ctx: _Context, operation: dict[str, Any]) -> Any | None:
     return example_for(ctx, media.get("schema") or {})
 
 
-def _json_media(content: Any) -> dict[str, Any] | None:
+def _json_media_entry(content: Any) -> tuple[str, dict[str, Any]] | None:
     if not isinstance(content, dict):
         return None
     for media_type, media in content.items():
         if isinstance(media, dict) and (media_type == "application/json" or media_type.endswith("+json")):
-            return media
+            return str(media_type), media
     return None
+
+
+def _json_media(content: Any) -> dict[str, Any] | None:
+    entry = _json_media_entry(content)
+    return entry[1] if entry is not None else None
+
+
+def _escape_pointer(segment: str) -> str:
+    return segment.replace("~", "~0").replace("/", "~1")
 
 
 def _expected(ctx: _Context, operation: dict[str, Any]) -> tuple[str, str | None]:
@@ -398,23 +414,30 @@ def _expected(ctx: _Context, operation: dict[str, Any]) -> tuple[str, str | None
         ctx.notes.add("operations without a documented 2xx response expect 200")
         return "200", None
     code = codes[0]
-    response, _ = ctx.resolve(responses.get(code) if code in responses else responses.get(int(code)))
-    media = _json_media(response.get("content")) if isinstance(response, dict) else None
-    if media is None or not isinstance(media.get("schema"), dict):
+    raw_response = responses.get(code) if code in responses else responses.get(int(code))
+    response, response_ref, _ = ctx.resolve_with_ref(raw_response)
+    media_entry = _json_media_entry(response.get("content")) if isinstance(response, dict) else None
+    if media_entry is None:
+        return code, None
+    media_type, media = media_entry
+    if not isinstance(media.get("schema"), dict):
         return code, None
     schema = media["schema"]
     if isinstance(schema.get("$ref"), str) and schema["$ref"].startswith("#/"):
         return code, f"{ctx.spec_name}{schema['$ref']}"
-    pointer = _response_pointer(operation, code, ctx)
+    pointer = _response_pointer(operation, code, ctx, media_type=media_type, response_ref=response_ref)
     return code, f"{ctx.spec_name}{pointer}"
 
 
-def _response_pointer(operation: dict[str, Any], code: str, ctx: _Context) -> str:
+def _response_pointer(operation: dict[str, Any], code: str, ctx: _Context, *, media_type: str = "application/json", response_ref: str | None = None) -> str:
+    escaped_media = _escape_pointer(media_type)
+    if response_ref is not None:
+        return f"{response_ref.rstrip('/')}/content/{escaped_media}/schema"
     for path, item in _paths(ctx.spec):
         for method in _METHODS:
             if item.get(method) is operation:
-                escaped = path.replace("~", "~0").replace("/", "~1")
-                return f"#/paths/{escaped}/{method}/responses/{code}/content/application~1json/schema"
+                escaped = _escape_pointer(path)
+                return f"#/paths/{escaped}/{method}/responses/{_escape_pointer(code)}/content/{escaped_media}/schema"
     return "#/"
 
 
