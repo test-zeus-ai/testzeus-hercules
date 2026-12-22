@@ -320,3 +320,84 @@ def test_shared_response_refs_and_plus_json_media_types_point_to_existing_schema
         assert isinstance(ref, str)
         resolved = pointer(spec_doc, ref.split("#", 1)[1])
         assert isinstance(resolved, dict) and "type" in resolved
+
+
+def _schema_refs(project: Path, spec: Path) -> dict[str, str | None]:
+    """Each case's expected schema reference, as ``case-name -> #/pointer`` (the spec file name stripped)."""
+    refs: dict[str, str | None] = {}
+    for name, case in _cases(project).items():
+        expect = case.steps[0].api.expect  # type: ignore[union-attr]
+        ref = expect.json_schema if expect is not None else None
+        refs[name] = ref.removeprefix(spec.name) if ref is not None else None
+    return refs
+
+
+def _ok(description: str = "ok", media_type: str = "application/json", schema: dict | None = None) -> dict:
+    return {"description": description, "content": {media_type: {"schema": schema or {"type": "object"}}}}
+
+
+def test_every_schema_reference_points_at_a_schema_that_exists(tmp_path: Path) -> None:
+    """A shared response, a +json media type and a chain of references each get a pointer that resolves (#253)."""
+    from testzeus_hercules.act.api_schema import pointer
+
+    document = {
+        "openapi": "3.0.3",
+        "info": {"title": "t", "version": "1"},
+        "paths": {
+            "/inline": {"get": {"responses": {"200": _ok(schema={"type": "array"})}}},
+            "/shared": {"get": {"responses": {"200": {"$ref": "#/components/responses/PetList"}}}},
+            "/chained": {"get": {"responses": {"200": {"$ref": "#/components/responses/Alias"}}}},
+            "/hal": {"get": {"responses": {"200": _ok(media_type="application/hal+json")}}},
+            "/shared-hal": {"get": {"responses": {"201": {"$ref": "#/components/responses/Created"}}}},
+            "/spaced": {"get": {"responses": {"200": {"$ref": "#/components/responses/Pet%20List"}}}},
+            "/a~b": {"get": {"responses": {"200": _ok(media_type="application/problem+json")}}},
+        },
+        "components": {
+            "responses": {
+                "PetList": _ok(schema={"type": "array"}),
+                "Alias": {"$ref": "#/components/responses/PetList"},
+                "Created": _ok(media_type="application/vnd.api+json"),
+                "Pet List": _ok(),
+            }
+        },
+    }
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(document))
+
+    import_openapi(OpenAPIImportOptions(spec_path=spec, project_dir=tmp_path, base_url="http://localhost:1"))
+
+    refs = _schema_refs(tmp_path, spec)
+    assert refs == {
+        "get-a-b": "#/paths/~1a~0b/get/responses/200/content/application~1problem+json/schema",
+        "get-chained": "#/components/responses/PetList/content/application~1json/schema",
+        "get-hal": "#/paths/~1hal/get/responses/200/content/application~1hal+json/schema",
+        "get-inline": "#/paths/~1inline/get/responses/200/content/application~1json/schema",
+        "get-shared": "#/components/responses/PetList/content/application~1json/schema",
+        "get-shared-hal": "#/components/responses/Created/content/application~1vnd.api+json/schema",
+        "get-spaced": "#/components/responses/Pet List/content/application~1json/schema",
+    }
+    for ref in refs.values():
+        assert isinstance(pointer(document, ref), dict)  # what the API check reads at run time
+
+
+def test_a_yaml_status_code_read_as_a_number_still_resolves(tmp_path: Path) -> None:
+    from testzeus_hercules.act.api_schema import load_document, pointer
+
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("""
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      responses:
+        200:
+          description: ok
+          content: {application/hal+json: {schema: {type: array}}}
+""")
+
+    import_openapi(OpenAPIImportOptions(spec_path=spec, project_dir=tmp_path, base_url="http://localhost:1"))
+
+    ref = _schema_refs(tmp_path, spec)["get-pets"]
+    assert ref == "#/paths/~1pets/get/responses/200/content/application~1hal+json/schema"
+    assert pointer(load_document(spec), ref) == {"type": "array"}
