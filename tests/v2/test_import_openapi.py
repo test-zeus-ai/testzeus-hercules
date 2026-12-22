@@ -254,3 +254,69 @@ def test_references_are_percent_decoded_and_wide_schemas_stop_at_a_budget(tmp_pa
     assert cases["post-a"].steps[0].api.body == {"name": "found"}  # type: ignore[union-attr]
     wide = cases["post-w"].steps[0].api.body  # type: ignore[union-attr]
     assert isinstance(wide, dict) and sum(len(value) for value in wide.values()) < 2_000
+
+
+def test_shared_response_refs_and_plus_json_media_types_point_to_existing_schemas(tmp_path: Path) -> None:
+    from testzeus_hercules.act.api_schema import pointer
+
+    spec_doc = {
+        "openapi": "3.0.3",
+        "info": {"title": "t", "version": "1"},
+        "components": {
+            "responses": {
+                "PetList": {
+                    "description": "ok",
+                    "content": {
+                        "application/json": {
+                            "schema": {"type": "array", "items": {"type": "string"}},
+                        }
+                    },
+                },
+                "ChainedHal": {"$ref": "#/components/responses/HalResponse"},
+                "HalResponse": {
+                    "description": "ok",
+                    "content": {
+                        "application/hal+json": {
+                            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+                        }
+                    },
+                },
+            }
+        },
+        "paths": {
+            "/pets": {"get": {"responses": {"200": {"$ref": "#/components/responses/PetList"}}}},
+            "/chained": {"get": {"responses": {"200": {"$ref": "#/components/responses/ChainedHal"}}}},
+            "/problem": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "ok",
+                            "content": {
+                                "application/problem+json": {
+                                    "schema": {"type": "object", "properties": {"title": {"type": "string"}}},
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+        },
+    }
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(spec_doc))
+
+    import_openapi(OpenAPIImportOptions(spec_path=spec, project_dir=tmp_path, base_url="http://localhost:1"))
+
+    cases = _cases(tmp_path)
+    pets_schema = cases["get-pets"].steps[0].api.expect.json_schema  # type: ignore[union-attr]
+    chained_schema = cases["get-chained"].steps[0].api.expect.json_schema  # type: ignore[union-attr]
+    problem_schema = cases["get-problem"].steps[0].api.expect.json_schema  # type: ignore[union-attr]
+
+    assert pets_schema == "spec.json#/components/responses/PetList/content/application~1json/schema"
+    assert chained_schema == "spec.json#/components/responses/HalResponse/content/application~1hal+json/schema"
+    assert problem_schema == "spec.json#/paths/~1problem/get/responses/200/content/application~1problem+json/schema"
+
+    for ref in (pets_schema, chained_schema, problem_schema):
+        assert isinstance(ref, str)
+        resolved = pointer(spec_doc, ref.split("#", 1)[1])
+        assert isinstance(resolved, dict) and "type" in resolved
