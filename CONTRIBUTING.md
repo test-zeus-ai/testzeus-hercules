@@ -39,6 +39,16 @@ Browser tests use Playwright's Chromium. To use another Chromium or Chrome build
 `HERCULES_TEST_CHROMIUM` to its executable. `make test` runs the same suite with
 coverage, after `make lint`.
 
+The tests also type-check exported Playwright Test files with the real compiler. That
+needs Node.js and one install; without it those checks are skipped:
+
+```bash
+(cd tests/typescript && npm ci --ignore-scripts)
+```
+
+CI installs it and sets `HERCULES_TEST_REQUIRE_TYPESCRIPT=1`, which makes a missing
+compiler an error instead of a skip.
+
 Tests marked `live` talk to real models and are skipped unless you turn them on:
 
 - `HERCULES_LIVE_LLM=1` runs them against a real model server, chosen by the usual

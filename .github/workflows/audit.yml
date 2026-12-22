@@ -1,8 +1,9 @@
 name: Dependency audit
 
 # Known vulnerabilities in what Hercules locks: every Python package in uv.lock (all extras and dev tools,
-# with pip-audit) and the tester UI's npm packages (npm audit). Runs on pull requests that change a lockfile,
-# on pushes to main and dev, and weekly, so a new advisory is seen even when nothing changed here.
+# with pip-audit) and the npm packages of the tester UI and of the TypeScript export checks (npm audit).
+# Runs on pull requests that change a lockfile, on pushes to main and dev, and weekly, so a new advisory is
+# seen even when nothing changed here.
 on:
   push:
     branches: [main, dev]
@@ -12,6 +13,8 @@ on:
       - uv.lock
       - ui/package.json
       - ui/package-lock.json
+      - tests/typescript/package.json
+      - tests/typescript/package-lock.json
       - .github/workflows/audit.yml
   schedule:
     - cron: "17 6 * * 1"
@@ -66,3 +69,6 @@ jobs:
           node-version: "22"
       - name: npm audit (what ships and the build tools)
         run: npm audit --audit-level=moderate
+      - name: npm audit (the TypeScript export checks)
+        run: npm audit --audit-level=moderate
+        working-directory: tests/typescript
