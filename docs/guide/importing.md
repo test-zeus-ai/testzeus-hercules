@@ -60,8 +60,8 @@ What is converted:
 - **Feature files** (`opt/input/*.feature`): every scenario becomes a case in
   `.hercules/cases/<id>.json`, tagged `imported:v1`. A `Scenario Outline` becomes one case
   per `Examples` row. `Rule` blocks are accepted, and their tags go to the scenarios under
-  them. Doc strings and data tables are folded into the step text. `Then` lines become `verify` steps, as in
-  [Gherkin files](writing-tests.md#gherkin-feature-files).
+  them. Doc strings and data tables are folded into the step text. `Then` lines become
+  `verify` steps, as in [Gherkin files](writing-tests.md#gherkin-feature-files).
 - **Test data** (`opt/test_data/*`): v1 gave every scenario all of its test data, so flat
   key/value files (a JSON object of plain values, or `KEY=VALUE` lines) become
   `test_data` entries on every case. Keys that name a credential (password, token, API
@@ -70,10 +70,10 @@ What is converted:
   cases whose steps mention them.
 - **`.env`**: the base URL and the names of the secrets the cases use become
   `.hercules/envs/<name>.json`. The imported cases refer to it with `environment.ref`.
-- **Security features** (the feature or scenario name or tags say "security"): each
-  scenario becomes a case with a security scan step whose tag comes from the scenario's
-  topic (CVEs, sensitive data exposure, XSS, SQL injection, ...). See
-  [Security scans](security-scan.md#from-v1).
+- **Security features** (the feature or scenario name, or the feature, Rule or scenario
+  tags, say "security"): each scenario becomes a case with a security scan step whose tag
+  comes from the scenario's topic (CVEs, sensitive data exposure, XSS, SQL injection,
+  ...). See [Security scans](security-scan.md#from-v1).
 
 What is not carried over: v1 engine settings (model, browser, logging and similar
 switches), plain variables from `.env` (add them to a case's `test_data` if a step needs

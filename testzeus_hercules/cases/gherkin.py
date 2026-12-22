@@ -58,8 +58,8 @@ class GherkinError(ValueError):
 
 def tag_line_tags(line: str) -> list[str]:
     """The tags on an ``@`` line, without the ``@``. A comment after them (`` #...``) is not a tag, as in Gherkin."""
-    tags = _TAG_LINE_COMMENT.split(line, maxsplit=1)[0]
-    return [tag.lstrip("@") for tag in tags.split() if tag.lstrip("@")]
+    before_comment = _TAG_LINE_COMMENT.split(line, maxsplit=1)[0]
+    return [name for item in before_comment.split("@") for name in item.split()]
 
 
 @dataclass
