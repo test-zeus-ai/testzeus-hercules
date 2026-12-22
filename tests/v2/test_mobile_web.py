@@ -14,7 +14,7 @@ from testzeus_hercules.engine.run_graph import ChromiumLauncher, parse_viewport
 from testzeus_hercules.export import export_run
 
 from tests.v2.engine_fixtures.browser import require_chromium
-from tests.v2.export_harness import UI_TYPESCRIPT, node, typescript_syntax_errors
+from tests.v2.export_harness import has_typescript, typescript_errors
 
 
 def result(**spec: object) -> RunResult:
@@ -38,8 +38,8 @@ def test_playwright_test_export_uses_the_device(tmp_path: Path) -> None:
     code = export_run(result(device="iPhone 15"), "playwright-ts").code
     assert 'import { test, expect, devices } from "@playwright/test";' in code
     assert 'test.use({ ...devices["iPhone 15"], defaultBrowserType: "chromium" });' in code
-    if node() is not None and UI_TYPESCRIPT.is_dir():
-        assert typescript_syntax_errors(code, tmp_path) == []
+    if has_typescript():
+        assert typescript_errors(code, tmp_path) == ""
     plain = export_run(result(), "playwright-ts").code
     assert "devices" not in plain and "viewport" not in plain
     sized = export_run(result(viewport="390x844"), "playwright-ts").code

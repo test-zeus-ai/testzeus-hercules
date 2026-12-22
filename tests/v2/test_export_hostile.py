@@ -19,7 +19,7 @@ from testzeus_hercules.cases.models import RunResult, StepResult
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.common import one_line
 
-from tests.v2.export_harness import UI_TYPESCRIPT, node, typescript_syntax_errors
+from tests.v2.export_harness import needs_typescript, typescript_errors
 
 PAYLOAD = "os.system('pwned')"
 HOSTILE = [
@@ -93,10 +93,10 @@ def test_hostile_text_stays_in_typescript_comments_and_strings(text: str) -> Non
             assert stripped.startswith("//") or '"' in stripped.split(PAYLOAD)[0], f"payload outside a comment or string: {line!r}"
 
 
-@pytest.mark.skipif(node() is None or not UI_TYPESCRIPT.is_dir(), reason="node and ui/node_modules/typescript are needed to parse TypeScript")
-def test_hostile_typescript_parses(tmp_path: Path) -> None:
+@needs_typescript
+def test_hostile_typescript_type_checks(tmp_path: Path) -> None:
     for index, text in enumerate(HOSTILE):
-        assert typescript_syntax_errors(export_run(run(text), "playwright-ts").code, tmp_path / str(index)) == [], text
+        assert typescript_errors(export_run(run(text), "playwright-ts").code, tmp_path / str(index)) == "", text
 
 
 def test_a_hostile_case_id_is_never_a_path_and_ids_are_sanitised_in_headers() -> None:

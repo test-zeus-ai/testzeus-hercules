@@ -32,7 +32,7 @@ from testzeus_hercules.kernel.telemetry import RecordingTransport, TelemetryClie
 
 from tests.v2.engine_fixtures.browser import require_chromium, serve_fixtures
 from tests.v2.engine_fixtures.fakes import LabelDecider, ScriptedInterpreter, clicks, fills, intent, opens, sees
-from tests.v2.export_harness import REPO, UI_TYPESCRIPT, node, playwright_types, run_exported_python, typescript_syntax_errors, typescript_type_errors
+from tests.v2.export_harness import REPO, has_typescript, run_exported_python, typescript_errors
 from tests.v2.fixtures.api.app import API_KEY, serve_api
 from tests.v2.test_engine_api_e2e import NoBrowser
 
@@ -109,11 +109,8 @@ def run(case: TestCase, tmp_path: Path, deps: RunDeps) -> RunResult:
 
 
 def check_typescript(code: str, tmp_path: Path) -> None:
-    if node() is not None and UI_TYPESCRIPT.is_dir():
-        assert typescript_syntax_errors(code, tmp_path / "ts-parse") == []
-    types = playwright_types()
-    if types is not None and node() is not None:
-        assert typescript_type_errors(code, tmp_path / "ts-types", types) == ""
+    if has_typescript():
+        assert typescript_errors(code, tmp_path / "ts") == ""
 
 
 def test_the_exported_shop_checkout_passes_against_the_shop(tmp_path: Path) -> None:

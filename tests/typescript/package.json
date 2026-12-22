@@ -1,0 +1,11 @@
+{
+  "name": "hercules-export-checks",
+  "private": true,
+  "description": "What the export tests type-check exported Playwright Test files with (tests/v2/export_harness.py)",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

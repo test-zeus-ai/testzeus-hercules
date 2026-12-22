@@ -159,8 +159,15 @@ def test_exports_compile_and_are_black_formatted(tmp_path: Path, make: Any) -> N
     assert black.returncode == 0, black.stdout + black.stderr
 
 
-def test_every_name_the_golden_uses_is_imported_or_defined() -> None:
-    tree = ast.parse(code_of(golden_spec()))
+def form_spec() -> AutomationSpec:
+    """An API step whose form repeats a field, which the export encodes itself."""
+    api: dict[str, Any] = {"method": "POST", "path": "/orders", "body": {"tag": ["a", "b"]}, "body_mode": "urlencoded"}
+    return app_spec([AutomationStep(index=1, action="Send the form", status="passed", kind="api", api=api)], base_url="http://shop.test")
+
+
+@pytest.mark.parametrize("make", [golden_spec, form_spec])
+def test_every_name_an_export_uses_is_imported_or_defined(make: Any) -> None:
+    tree = ast.parse(code_of(make()))
     defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
     defined |= {alias.asname or alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
     defined |= {

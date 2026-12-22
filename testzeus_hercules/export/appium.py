@@ -633,6 +633,7 @@ class AppiumWriter(PythonWriter):
     def open_test(self) -> None:
         self.timed = False
         self.basic_auth = False
+        self.form_encoded = False
         fixtures = ["driver: WebDriver"] + (["api: APIRequestContext"] if self.api_used else [])
         self.emit(f"def test_{snake(self.spec.case_id)}({', '.join(fixtures)}) -> None:")
         self.depth += 1
@@ -696,6 +697,7 @@ class AppiumWriter(PythonWriter):
                 )
                 if helper in used
             }
+            | ({"urlencode"} if self.form_encoded else set())
         )
         if parse:
             lines.append(f"from urllib.parse import {', '.join(parse)}")

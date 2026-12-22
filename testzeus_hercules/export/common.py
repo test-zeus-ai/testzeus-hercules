@@ -23,6 +23,7 @@ WEB_FORMATS: tuple[Format, ...] = ("playwright-ts", "playwright-py")
 APP_FORMATS: tuple[Format, ...] = ("appium-py",)
 REDACTED_MASK = "******"
 BASE_URL_ENV = "BASE_URL"
+FORM_TYPE = "application/x-www-form-urlencoded"
 # A browser executable to run the exported test with (a Chrome for Testing build, as Hercules itself may use); unset,
 # Playwright uses its own downloaded browser.
 BROWSER_ENV = "HERCULES_CHROMIUM"
@@ -165,6 +166,12 @@ def status_codes(expect: Any) -> list[str]:
     return [str(code).lower() for code in raw]
 
 
+def form_fields(body: dict[str, Any]) -> list[tuple[str, Any]]:
+    """The fields of a URL-encoded body as the run sent them: one per list item, null as empty text, an object as its text."""
+    pairs = [(str(name), item) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
+    return [(name, "" if value is None else str(value) if isinstance(value, (dict, list)) else value) for name, value in pairs]
+
+
 class Writer:
     """Walks a spec and writes a test file; subclasses write each statement in their language."""
 
@@ -274,6 +281,10 @@ class Writer:
         if isinstance(node, dict):
             return self.dict_literal([(str(key), self.json_value(value)) for key, value in node.items()])
         return self.string(str(node))
+
+    def form_value(self, value: Any) -> str:
+        """One field of :func:`form_fields` as an expression."""
+        return self.expr(value) if isinstance(value, str) else self.json_value(value)
 
     def url_expr(self, url: str) -> str:
         """A navigation address: relative ones are joined to the base URL as the run did."""

@@ -16,7 +16,7 @@ from testzeus_hercules.engine.verify import Check, run_file_check
 from testzeus_hercules.export import export_run
 from testzeus_hercules.export.typescript import HELPERS
 
-from tests.v2.export_harness import UI_TYPESCRIPT, node
+from tests.v2.export_harness import compile_typescript, needs_typescript, node
 
 ORDERS = 'Order  id, Customer ,Status\n1001,"Lovelace, Ada",paid\n1002,"Hopper,\nGrace",PAID\n1003,Linus,Pending\n'
 LEDGER = 'Name;Amount\n"Smith; J";10\nDoe;20\n'
@@ -138,24 +138,16 @@ async function main(): Promise<void> {
 main();
 """
 
-_TRANSPILE = """
-const ts = require(process.argv[2]);
-const fs = require("fs");
-const out = ts.transpileModule(fs.readFileSync(process.argv[3], "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } });
-fs.writeFileSync(process.argv[4], out.outputText);
-"""
-
 
 def _typescript_helpers(jobs: list[list[Any]], folder: Path) -> list[dict[str, Any]]:
     helpers = "\n".join(HELPERS.emit({"download_rows", "download_cells", "download_type", "download_value"}))
     (folder / "helpers.ts").write_text(_STUBS + helpers + _DRIVER, encoding="utf-8")
-    (folder / "transpile.cjs").write_text(_TRANSPILE, encoding="utf-8")
-    subprocess.run([node() or "node", str(folder / "transpile.cjs"), str(UI_TYPESCRIPT), str(folder / "helpers.ts"), str(folder / "helpers.cjs")], check=True, timeout=120)
-    done = subprocess.run([node() or "node", str(folder / "helpers.cjs"), json.dumps(jobs)], capture_output=True, text=True, timeout=120, check=True)
+    compiled = compile_typescript(folder / "helpers.ts")
+    done = subprocess.run([node() or "node", str(compiled), json.dumps(jobs)], capture_output=True, text=True, timeout=120, check=True)
     return list(json.loads(done.stdout))
 
 
-@pytest.mark.skipif(node() is None or not UI_TYPESCRIPT.is_dir(), reason="node and ui/node_modules/typescript are needed to run the TypeScript helpers")
+@needs_typescript
 def test_the_exported_typescript_helpers_read_files_as_the_run_does(files: dict[str, Path], tmp_path: Path) -> None:
     kinds = ["xlsx", "docx", "zip", "pdf", "json"]
     jobs: list[list[Any]] = [

@@ -19,10 +19,12 @@ from testzeus_hercules.export.common import (
     BASE_URL_ENV,
     BROWSER_ENV,
     DOWNLOADED_FILE,
+    FORM_TYPE,
     Helpers,
     Writer,
     address_pattern,
     file_type_kinds,
+    form_fields,
     json_path_keys,
     one_line,
     row_comparison,
@@ -788,7 +790,14 @@ class TypeScriptWriter(Writer):
                 headers.append(("Content-Type", self.string(text_content_type(body))))
             return [("data", self.expr(body) if isinstance(body, str) else f"JSON.stringify({self.json_value(body)})")]
         if mode == "urlencoded" and isinstance(body, dict):
-            return [("form", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else self.json_value(value)) for key, value in body.items()]))]
+            fields = form_fields(body)
+            if not any(isinstance(value, list) for value in body.values()):
+                return [("form", self.dict_literal([(name, self.form_value(value)) for name, value in fields]))]
+            # A list is sent as one field per item, and `form` takes each name once.
+            if not has_type:
+                headers.append(("Content-Type", self.string(FORM_TYPE)))
+            pairs = ", ".join(f"[{self.string(name)}, {self.form_value(value if isinstance(value, str) else json.dumps(value))}]" for name, value in fields)
+            return [("data", f"new URLSearchParams([{pairs}]).toString()")]
         if mode == "multipart" and isinstance(body, dict) and not any(isinstance(value, dict) for value in body.values()):
             return [("multipart", self.dict_literal([(str(key), self.expr(value) if isinstance(value, str) else f"JSON.stringify({self.json_value(value)})") for key, value in body.items()]))]
         self.todo(step, f"send the {mode} body this step sent (files and binary bodies are not exported)")

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Exported form bodies send what the run sent**: for an API step with a URL-encoded body, a field holding a
+  list, null or an object gave a Playwright Test (TypeScript) file that did not compile, and Python code that
+  left the null field out or sent the list as one text. Both exports now send a list as one field per item and
+  null as an empty field, as the run does. Export the run again to get the corrected code.
+
 ## 2.3.2 (2026-12-22)
 
 - **A lighter daemon**: `hercules serve` no longer loads the run engine (LangGraph, LangChain, SQLAlchemy,
