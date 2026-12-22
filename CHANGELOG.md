@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.1 (2026-12-22)
+
+- **Imported API cases check the right schema**: `hercules import openapi` pointed a case's schema
+  check at a place in the spec that does not exist when the operation's 2xx response is a shared one
+  (`$ref: '#/components/responses/...'`) or uses a `+json` media type such as `application/hal+json`,
+  so the check failed even when the API answered exactly as the spec says. The pointer now names where
+  the response is written, with the media type the spec uses; every pointer that worked before is
+  unchanged. Re-import to fix cases imported earlier (#253; fix by @yuga-hashimoto in #254, with #255).
+
+- **Hearth's licence**: the docs now say Hearth is Apache-2.0, as its repository is (by @Shahalt1, #252).
+
+- **WebRouter 0.19**: the optional `webrouter` extra now accepts WebRouter 0.19 (`webrouter>=0.17,<0.20`),
+  after review: the calls Hercules makes are unchanged, and 0.19 installs two fewer vendor SDKs. WebRouter
+  is still never installed unless you ask for `testzeus-hercules[webrouter]`.
+
+- **Dependencies**: PyYAML 6.0.5 (CVE-2026-142207), LangGraph, langchain-core, uvicorn 0.58, pypdf 7.4,
+  jsonpath-ng 1.18, the Appium client and mypy; vite and the React types in the UI; docutils 0.23.2
+  (CVE-2026-144963, CVE-2026-144966; a development tool only) (#248, #247).
+
 ## 2.3.0 (2026-12-20)
 
 - **The UI speaks Simplified Chinese**: pick English or
