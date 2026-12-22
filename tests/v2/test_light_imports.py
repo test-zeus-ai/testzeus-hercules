@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
+from tests.v2.fixtures.daemon_support import client_for, make_config
+from testzeus_hercules.cases import devices
 from testzeus_hercules.daemon.store import RunStore
 
 # The run engine's stack. Each run is its own worker process and loads these there.
@@ -36,6 +42,43 @@ def _loaded(code: str) -> list[str]:
 )
 def test_the_daemon_does_not_load_the_run_engine(code: str) -> None:
     assert _loaded(code) == []
+
+
+def test_looking_up_a_device_loads_playwright_and_nothing_else() -> None:
+    # The one exception: the device profiles come from the Playwright package, so the first lookup loads it.
+    assert _loaded("from testzeus_hercules.cases.devices import device_names\nassert 'iPhone 15' in device_names()") == ["playwright"]
+
+
+def test_the_device_list_is_read_off_the_event_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    on_the_loop: list[bool] = []
+
+    def names() -> tuple[str, ...]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            on_the_loop.append(False)
+        else:
+            on_the_loop.append(True)
+        return ("iPhone 15",)
+
+    monkeypatch.setattr(devices, "device_names", names)
+    with client_for(make_config(tmp_path)) as client:
+        assert client.get("/api/devices").json() == {"devices": ["iPhone 15"]}
+    assert on_the_loop == [False]
+
+
+def test_lookups_at_the_same_time_read_the_profiles_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[int] = []
+
+    def read() -> dict[str, dict[str, str]]:
+        reads.append(1)
+        time.sleep(0.1)  # as the driver starts
+        return {"iPhone 15": {}}
+
+    monkeypatch.setattr(devices, "_read_profiles", lru_cache(maxsize=1)(read))
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(lambda _: devices.device_names(), range(4))) == [("iPhone 15",)] * 4
+    assert len(reads) == 1
 
 
 def test_a_session_loads_its_start_case_without_the_run_engine(tmp_path: Path) -> None:
