@@ -109,6 +109,12 @@ describe("withEnvironmentTag", () => {
     expect(environmentTag("# @env:old\n@env:live #was @env:other\nFeature: x")).toBe("live");
     expect(environmentTag("@a#b @env:shop\nFeature: x")).toBe("shop");
   });
+
+  it("keeps a tag written straight after the environment tag", () => {
+    expect(environmentTag("@env:shop@device:iPhone_15\nFeature: x")).toBe("shop");
+    expect(withEnvironmentTag("@env:shop@device:iPhone_15\nFeature: x\n", "staging")).toBe("@env:staging@device:iPhone_15\nFeature: x\n");
+    expect(withEnvironmentTag("@env:a@device:x @env:b@smoke\nFeature: x\n", "c")).toBe("@env:c@device:x@smoke\nFeature: x\n");
+  });
 });
 
 describe("unquoted placeholders", () => {

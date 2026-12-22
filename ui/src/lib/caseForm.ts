@@ -189,7 +189,8 @@ export function errorLine(message: string | null | undefined): number | null {
   return match ? Number(match[1]) : null;
 }
 
-const ENV_TAG = /@env:\S+/g;
+/** An `@env:` tag, ending where the next tag starts, since `@a@b` is two tags. */
+const ENV_TAG = /@env:[^\s@]+/g;
 
 /** A line split into what Gherkin reads and its comment: a `#` line, or a ` #` after the tags on a tag line. */
 function splitComment(line: string): [string, string] {
@@ -213,7 +214,7 @@ export function withEnvironmentTag(gherkin: string, name: string): string {
       .map((line) => {
         const [read, comment] = splitComment(line);
         return (
-          read.replace(/([ \t]*)@env:\S+/g, (_match, space: string) => {
+          read.replace(/([ \t]*)@env:[^\s@]+/g, (_match, space: string) => {
             const kept = first ? `${space}${tag}` : "";
             first = false;
             return kept;
