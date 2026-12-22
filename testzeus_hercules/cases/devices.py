@@ -22,14 +22,21 @@ _SOURCE = Path("driver", "package", "lib", "server", "deviceDescriptorsSource.js
 # Profile keys (camelCase, as Playwright writes them) -> ``browser.new_context`` keyword arguments.
 _CONTEXT_KEYS = {"userAgent": "user_agent", "viewport": "viewport", "screen": "screen", "deviceScaleFactor": "device_scale_factor", "isMobile": "is_mobile", "hasTouch": "has_touch"}
 _FROM_PYTHON = {target: key for key, target in _CONTEXT_KEYS.items()} | {"default_browser_type": "defaultBrowserType"}
+_READING = threading.Lock()
 
 
 class UnknownDevice(ValueError):
     """The name is not a Playwright device profile."""
 
 
-@lru_cache(maxsize=1)
 def _profiles() -> Mapping[str, Mapping[str, Any]]:
+    """The profiles, read once: lookups from several threads at the same time wait for the first one's read."""
+    with _READING:
+        return _read_profiles()
+
+
+@lru_cache(maxsize=1)
+def _read_profiles() -> Mapping[str, Mapping[str, Any]]:
     try:
         import playwright
     except ImportError:  # perception is optional in some builds; no profiles then

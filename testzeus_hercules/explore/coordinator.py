@@ -25,12 +25,11 @@ from urllib.parse import urlsplit
 
 from testzeus_hercules.cases.models import EnvironmentRef, RunResult, SecretRef, TestCase
 from testzeus_hercules.explore.charters import candidate_charters, choose_charter, dig_charter
-from testzeus_hercules.explore.explorer import EXPLORE_DIR, ExploreJob, read_jsonl
+from testzeus_hercules.explore.jobs import EXPLORE_DIR, FINDING_FILE, ExploreJob, ReproJob, read_jsonl
 from testzeus_hercules.explore.ledger import Ledger
 from testzeus_hercules.explore.missions import Mission, load_mission, load_rubric, rank
 from testzeus_hercules.explore.models import Charter, Clue, EnvironmentInfo, ExploreSpec, Finding, Move, Promise, SessionView, Turn, now_iso
 from testzeus_hercules.explore.oracles import address_under
-from testzeus_hercules.explore.reproduce import FINDING_FILE, ReproJob
 from testzeus_hercules.explore.scope import production_host
 
 __all__ = ["ChildRunner", "Limits", "Session", "size_problems"]
@@ -312,7 +311,7 @@ class Session:
     def _start_case(self) -> TestCase | None:
         if not self.spec.start_case:
             return None
-        from testzeus_hercules.cli.run import load_case
+        from testzeus_hercules.cli.case_file import load_case
 
         return load_case(self._inside_project(self.spec.start_case))
 
@@ -701,7 +700,7 @@ class Session:
         return self._end(status, reason or "finished", exit_code=code)
 
     async def _teardown(self) -> None:
-        from testzeus_hercules.cli.run import load_case
+        from testzeus_hercules.cli.case_file import load_case
 
         case = load_case(self._inside_project(self.spec.teardown_case or ""))
         created = self.dir / "created.jsonl"

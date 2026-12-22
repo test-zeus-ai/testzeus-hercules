@@ -20,48 +20,24 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from testzeus_hercules.cases.models import RunResult, Step, TestCase
 from testzeus_hercules.decide.contract import ChoiceQuestion, DecisionRequest
 from testzeus_hercules.engine.run_graph import RunDeps, _Run
+from testzeus_hercules.explore.jobs import EXPLORE_DIR, ExploreJob, read_jsonl
 from testzeus_hercules.explore.levers import candidate_moves, elements_of
-from testzeus_hercules.explore.models import Charter, Clue, Move, Promise, Scope, Turn, now_iso
+from testzeus_hercules.explore.models import Clue, Move, Turn, now_iso
 from testzeus_hercules.explore.oracles import ClueDraft, Oracles, normalize_route
 from testzeus_hercules.explore.scope import ScopeGuard
 from testzeus_hercules.kernel.run_context import RunContext
 
-__all__ = ["EXPLORE_DIR", "ExploreJob", "do_direct", "run_exploration"]
+__all__ = ["EXPLORE_DIR", "ExploreJob", "do_direct", "read_jsonl", "run_exploration"]
 
-EXPLORE_DIR = "explore"
 NEXT_PURPOSE = "explore_next"
 _TRIED_MARK = " (tried already)"
 _DONE = "done"
 _MIN_TURNS_BEFORE_DONE = 4
 _STATE_JS = "() => [location.pathname, document.title, [...document.querySelectorAll('h1,h2,[role=dialog] h2')].map(e => e.textContent.trim()).join('|'), [...document.querySelectorAll('input,textarea,select,button')].map(e => (e.name || e.id || e.textContent || '').trim()).sort().join(',')].join('\\n')"
 _HISTORY = 8
-
-
-class ExploreJob(BaseModel):
-    """What one explorer run is asked to do (written by the coordinator, read by the worker)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    session: str
-    charter: Charter
-    mission: str
-    levers: list[str]
-    scope: Scope = Field(default_factory=Scope)
-    base_url: str
-    start_url: str
-    promises: list[Promise] = Field(default_factory=list)
-    baseline: list[str] = Field(default_factory=list)
-    tried: list[list[str]] = Field(default_factory=list, description="(state, element, lever, variant) the session already tried")
-    judge: bool = True
-    judge_bar: float = 0.9
-    ask_before_forbidden: bool = False
-    replay: list[Turn] = Field(default_factory=list, description="reproducer jobs: the turns to replay instead of exploring")
-    save_state_to: str | None = Field(default=None, description="setup jobs: write the storage state the case's steps reach to this file (mode 0600)")
 
 
 async def run_exploration(case: TestCase, ctx: RunContext, deps: RunDeps, job: ExploreJob) -> RunResult:
@@ -483,15 +459,3 @@ async def do_direct(page: Any, move: Move) -> str:
     except Exception:
         return "error"
     return "passed"
-
-
-def read_jsonl(path: Path, model: type[BaseModel]) -> list[Any]:
-    """Records of ``model`` from a JSON-lines file (a missing file is empty; a bad line is skipped)."""
-    if not path.is_file():
-        return []
-    found = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            with contextlib.suppress(ValueError):
-                found.append(model.model_validate_json(line))
-    return found

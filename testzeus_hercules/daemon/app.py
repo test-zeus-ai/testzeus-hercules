@@ -1025,7 +1025,8 @@ async def list_environments(request: Request, daemon: Daemon) -> Response:
 async def list_devices(request: Request, daemon: Daemon) -> Response:
     from testzeus_hercules.cases.devices import device_names
 
-    return JSONResponse({"devices": list(device_names())})
+    # The first lookup starts the Playwright driver to read its profiles: not on the event loop, where every request waits.
+    return JSONResponse({"devices": list(await asyncio.to_thread(device_names))})
 
 
 def environment_version(env: Environment) -> str:
