@@ -38,6 +38,7 @@ _STEP = re.compile(r"^(Given|When|Then|And|But|\*)\s+(.+)$")
 _DOC_FENCES = ('"""', "```")
 _SECTION = re.compile(r"^(Feature|Background|Scenario|Example|Scenario Outline|Scenario Template|Examples|Scenarios|Rule):\s*(.*)$")
 _SLUG_INVALID = re.compile(r"[^a-z0-9]+")
+_TAG_LINE_COMMENT = re.compile(r"\s#")
 _MAX_SLUG = 100
 
 
@@ -53,6 +54,12 @@ class FeatureData(BaseModel):
 
 class GherkinError(ValueError):
     """The feature text cannot be compiled; the message names the source and line."""
+
+
+def tag_line_tags(line: str) -> list[str]:
+    """The tags on an ``@`` line, without the ``@``. A comment after them (`` #...``) is not a tag, as in Gherkin."""
+    tags = _TAG_LINE_COMMENT.split(line, maxsplit=1)[0]
+    return [tag.lstrip("@") for tag in tags.split() if tag.lstrip("@")]
 
 
 @dataclass
@@ -90,7 +97,7 @@ class _Parser:
         if line.startswith("|"):
             raise self.fail(number, "data tables are not supported yet; write one step per row")
         if line.startswith("@"):
-            self.tags.extend(tag.lstrip("@") for tag in line.split() if tag.lstrip("@"))
+            self.tags.extend(tag_line_tags(line))
             return
         section = _SECTION.match(line)
         if section is not None:

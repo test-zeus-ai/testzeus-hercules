@@ -117,3 +117,9 @@ def test_doc_string_after_a_colon_is_folded_into_the_step() -> None:
 def test_unclosed_doc_string_is_an_error() -> None:
     with pytest.raises(GherkinError, match="not closed"):
         compile_feature('Feature: F\nScenario: S\nGiven the body:\n  """\n  x\n')
+
+
+def test_a_comment_after_the_tags_is_not_a_tag() -> None:
+    case = compile_feature('@smoke #todo flaky on CI\nFeature: x\n  @auth\n  Scenario: s\n    Given I open "/"\n')
+
+    assert case.tags == ["smoke", "auth"]

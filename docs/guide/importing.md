@@ -59,8 +59,8 @@ What is converted:
 
 - **Feature files** (`opt/input/*.feature`): every scenario becomes a case in
   `.hercules/cases/<id>.json`, tagged `imported:v1`. A `Scenario Outline` becomes one case
-  per `Examples` row. `Rule` blocks are accepted, and doc strings and data tables are
-  folded into the step text. `Then` lines become `verify` steps, as in
+  per `Examples` row. `Rule` blocks are accepted, and their tags go to the scenarios under
+  them. Doc strings and data tables are folded into the step text. `Then` lines become `verify` steps, as in
   [Gherkin files](writing-tests.md#gherkin-feature-files).
 - **Test data** (`opt/test_data/*`): v1 gave every scenario all of its test data, so flat
   key/value files (a JSON object of plain values, or `KEY=VALUE` lines) become
