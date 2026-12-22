@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.2 (2026-12-22)
 
 - **A lighter daemon**: `hercules serve` no longer loads the run engine (LangGraph, LangChain, SQLAlchemy,
   Playwright) into its own process. It only plans and supervises; each run already is a separate worker, which
