@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from testzeus_hercules.cases.gherkin import GherkinError, compile_feature, load_feature
+from testzeus_hercules.cases.gherkin import GherkinError, compile_feature, load_feature, tag_line_tags
 from testzeus_hercules.cases.models import SecretRef, TestCase
 
 LOGIN = """\
@@ -117,3 +117,24 @@ def test_doc_string_after_a_colon_is_folded_into_the_step() -> None:
 def test_unclosed_doc_string_is_an_error() -> None:
     with pytest.raises(GherkinError, match="not closed"):
         compile_feature('Feature: F\nScenario: S\nGiven the body:\n  """\n  x\n')
+
+
+def test_a_comment_after_the_tags_is_not_a_tag() -> None:
+    case = compile_feature('@smoke #todo flaky on CI\nFeature: x\n  @auth\n  Scenario: s\n    Given I open "/"\n')
+
+    assert case.tags == ["smoke", "auth"]
+
+
+@pytest.mark.parametrize(
+    ("line", "tags"),
+    [
+        ("@a#b", ["a#b"]),
+        ("@a\t#c", ["a"]),
+        ("@a #c @b", ["a"]),
+        ("@a #", ["a"]),
+        ("@a@b", ["a", "b"]),
+        ("@a  @b\t@c", ["a", "b", "c"]),
+    ],
+)
+def test_tag_line_tags_reads_tags_as_gherkin_does(line: str, tags: list[str]) -> None:
+    assert tag_line_tags(line) == tags

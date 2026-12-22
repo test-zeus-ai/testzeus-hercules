@@ -163,3 +163,46 @@ def test_free_text_after_a_step_is_an_error() -> None:
     text = 'Feature: x\n  Scenario: s\n    Given I open "/cart"\n    this line is not a step\n    Then I see "Cart"\n'
     with pytest.raises(GherkinError, match="this line is not a step"):
         parse_feature(text, source_name="bad.feature")
+
+
+RULES = """\
+@orders
+Feature: Orders
+  @kind:api
+  Rule: order endpoints
+    Scenario: health
+      When I send a GET request to "/api/orders"
+      Then the response status is 200
+
+    @slow
+    Scenario Outline: order <id>
+      When I send a GET request to "/api/orders/<id>"
+      Then the response status is 200
+
+      @edge
+      Examples:
+        | id |
+        | 7  |
+
+  Rule: pages
+    Scenario: list
+      Given I open the orders page
+      Then I see the list
+"""
+
+
+def test_rule_tags_reach_the_scenarios_under_the_rule() -> None:
+    scenarios = parse_feature(RULES, source_name="orders.feature").scenarios
+
+    assert [(scenario.name, scenario.tags) for scenario in scenarios] == [
+        ("health", ["orders", "kind:api"]),
+        ("order 7", ["orders", "kind:api", "slow", "edge"]),
+        ("list", ["orders"]),
+    ]
+
+
+def test_a_comment_after_the_tags_is_not_a_tag() -> None:
+    feature = parse_feature("@web # owned by checkout\nFeature: x\n  @smoke #todo flaky on CI\n  Scenario: s\n    Given a step\n")
+
+    assert feature.tags == ["web"]
+    assert feature.scenarios[0].tags == ["web", "smoke"]

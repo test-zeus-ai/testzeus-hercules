@@ -100,6 +100,21 @@ describe("withEnvironmentTag", () => {
   it("replaces an existing tag and drops repeats", () => {
     expect(withEnvironmentTag("@env:old @smoke @env:older\nFeature: x\n", "shop")).toBe("@env:shop @smoke\nFeature: x\n");
   });
+
+  it("puts the tag before a comment on the tag line and ignores tags inside comments", () => {
+    expect(withEnvironmentTag("@smoke #todo\nFeature: x\n", "shop")).toBe("@smoke @env:shop #todo\nFeature: x\n");
+    expect(withEnvironmentTag("@smoke\t#todo @env:old\nFeature: x\n", "shop")).toBe("@smoke @env:shop\t#todo @env:old\nFeature: x\n");
+    expect(withEnvironmentTag("# was @env:old\n@env:live\nFeature: x\n", "shop")).toBe("# was @env:old\n@env:shop\nFeature: x\n");
+    expect(environmentTag("@smoke #todo @env:shop\nFeature: x")).toBeNull();
+    expect(environmentTag("# @env:old\n@env:live #was @env:other\nFeature: x")).toBe("live");
+    expect(environmentTag("@a#b @env:shop\nFeature: x")).toBe("shop");
+  });
+
+  it("keeps a tag written straight after the environment tag", () => {
+    expect(environmentTag("@env:shop@device:iPhone_15\nFeature: x")).toBe("shop");
+    expect(withEnvironmentTag("@env:shop@device:iPhone_15\nFeature: x\n", "staging")).toBe("@env:staging@device:iPhone_15\nFeature: x\n");
+    expect(withEnvironmentTag("@env:a@device:x @env:b@smoke\nFeature: x\n", "c")).toBe("@env:c@device:x@smoke\nFeature: x\n");
+  });
 });
 
 describe("unquoted placeholders", () => {

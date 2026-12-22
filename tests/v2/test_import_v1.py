@@ -12,6 +12,7 @@ import pytest
 from testzeus_hercules.cases.importers.v1 import V1ImportOptions, import_v1
 from testzeus_hercules.cases.models import TestCase
 from testzeus_hercules.cli.main import main
+from testzeus_hercules.engine.service_intent import case_hint
 
 FIXTURE = Path(__file__).parent / "fixtures" / "import" / "v1_project"
 FAKE_SECRET_VALUES = ("fake-value-never-copied-1", "fake-value-never-copied-2", "fake-value-never-copied-3")
@@ -58,6 +59,20 @@ def test_converts_scenarios_and_expands_outline_rows(v1_project: Path, tmp_path:
     assert row.steps[2].expected == 'I should see the error "Account is blocked"'
     assert "blocked_user" in row.title and "negative" in row.tags
     assert len(report.converted) >= 4
+
+
+def test_rule_tags_reach_the_imported_cases(v1_project: Path, tmp_path: Path) -> None:
+    shutil.rmtree(v1_project / "opt" / "input")
+    (v1_project / "opt" / "input").mkdir()
+    feature = 'Feature: orders\n  @kind:api\n  Rule: endpoints\n    Scenario: health\n      When I send a GET request to "/api/orders"\n      Then the response status is 200\n'
+    (v1_project / "opt" / "input" / "orders.feature").write_text(feature)
+    project = tmp_path / "app"
+
+    import_v1(V1ImportOptions(source_dir=v1_project, project_dir=project))
+
+    case = _cases(project)["health"]
+    assert "kind:api" in case.tags
+    assert case_hint(case.tags) == "api"
 
 
 def test_test_data_becomes_entries_and_secret_keys_become_named_references(v1_project: Path, tmp_path: Path) -> None:
