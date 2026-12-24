@@ -7,7 +7,9 @@ Everything here runs offline with no keys: the check opens no session, and the e
 from __future__ import annotations
 
 import asyncio
+import importlib
 import io
+import json
 import os
 import signal
 import shutil
@@ -19,6 +21,7 @@ import types
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from tests.v2.engine_fixtures.browser import require_chromium
@@ -29,7 +32,7 @@ from testzeus_hercules.cli import cloud_cmd
 from testzeus_hercules.cli.main import build_parser
 from testzeus_hercules.clouds import check as check_module
 from testzeus_hercules.clouds import runner as runner_module
-from testzeus_hercules.clouds.bundle import WEBROUTER_MIN_VERSION, WebOptions, connect_conftest, web_bundle
+from testzeus_hercules.clouds.bundle import WEBROUTER_MIN_VERSION, WEBROUTER_SESSION_TIMEOUT_S, WebOptions, connect_conftest, web_bundle
 from testzeus_hercules.clouds.check import check_credentials
 from testzeus_hercules.clouds.credentials import (
     CloudCredentials,
@@ -41,7 +44,7 @@ from testzeus_hercules.clouds.credentials import (
 )
 from testzeus_hercules.clouds.devices import DeviceFetchError, fetch_devices
 from testzeus_hercules.clouds.mobile import appium_export_for_cloud
-from testzeus_hercules.clouds.registry import APP_CLOUD_IDS, CLOUD_IDS, CLOUDS
+from testzeus_hercules.clouds.registry import APP_CLOUD_IDS, CLOUD_IDS, CLOUDS, WEBROUTER_BACKENDS
 from testzeus_hercules.clouds.runner import CloudRunError, CloudRuns, MobileOptions
 from testzeus_hercules.daemon.clouds import CloudRunCreate
 from testzeus_hercules.export.common import ExportError
@@ -272,6 +275,41 @@ def test_the_conftest_takes_the_key_from_its_own_variable_only(monkeypatch: pyte
         {"provider_config": {"steel": {"api_key": KEY}}, "use_environment": False},
         {"provider_config": {"local": {"executable_path": "/opt/chromium"}}, "use_environment": False},
     ]
+
+
+@pytest.mark.parametrize("backend", WEBROUTER_BACKENDS)
+def test_every_session_is_opened_with_the_time_limit_its_backend_takes(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    opened: list[dict[str, Any]] = []
+    conftest = _conftest_module(monkeypatch, types.ModuleType("web_router"))
+    router = types.SimpleNamespace(open_browser=lambda **kwargs: opened.append(kwargs))
+
+    conftest["_open"](router, backend)
+
+    limit = "idle_timeout" if backend == "kernel" else "timeout"
+    assert opened == [{"provider": backend, limit: WEBROUTER_SESSION_TIMEOUT_S}]
+
+
+@pytest.mark.parametrize("backend", [name for name in WEBROUTER_BACKENDS if name != "local"])
+def test_the_installed_webrouter_takes_what_the_conftest_asks_each_backend_for(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    """The real WebRouter, stopped at the first request: an option the backend does not take is refused before that."""
+    sent: list[httpx.Request] = []
+
+    def refuse(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        raise httpx.ConnectError("no network in this test")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    conftest = _conftest_module(monkeypatch, importlib.import_module("web_router"))
+    monkeypatch.setenv(BACKEND_ENV, backend)
+    monkeypatch.setenv(KEY_ENV, KEY)
+    name, router = conftest["_router"]()
+
+    with pytest.raises(RuntimeError, match="no network in this test"):
+        conftest["_open"](router, name)
+
+    assert sent, "WebRouter refused the options before it sent anything"
+    if backend == "kernel":
+        assert json.loads(sent[0].content)["timeout_seconds"] == WEBROUTER_SESSION_TIMEOUT_S
 
 
 def test_a_failed_cdp_connection_names_no_address(monkeypatch: pytest.MonkeyPatch) -> None:
