@@ -97,6 +97,8 @@ class _Parser:
             self._open_section(number, section.group(1), section.group(2).strip())
             return
         step = _STEP.match(line)
+        if step is None and self.feature is not None and self.section is None:
+            return  # free text under the Feature line: its description
         if step is None:
             raise self.fail(number, f"expected a step (Given/When/Then/And/But/*) or a section keyword, got {line[:60]!r}")
         self._add_step(number, step.group(1), step.group(2).strip())
@@ -141,7 +143,7 @@ class _Parser:
             raise self.fail(number, "Rule blocks are not supported yet")
         self.in_then = False
         if keyword == "Feature":
-            self.feature = name or None
+            self.feature = name
             self.section = None
         elif keyword == "Background":
             self.section = "background"
@@ -191,7 +193,7 @@ def compile_feature(
     return TestCase(
         id=slugify(scenario.name),
         title=scenario.name or "Scenario",
-        description=parser.feature,
+        description=parser.feature or None,
         tags=parser.tags,
         environment=_environment(parser.tags, base_url, source_name),
         test_data=dict(test_data or {}),
