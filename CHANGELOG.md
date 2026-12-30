@@ -16,6 +16,10 @@
   Export the run again to get the corrected code.
 - **One Content-Type per form**: a form step that sets its own `content-type` header in lower case no longer
   sends a second, default one.
+- **An unsure decision is not asked twice**: when the decider is not sure which element a step means, Hercules
+  waits a moment and looks at the page again, but asks again only if the page changed (or a call for the first
+  answer had failed). Such a step used to ask the same question up to three times, and up to three more after
+  the step was read again.
 - **WebRouter's `kernel` backend opens a session**: `hercules cloud run <run> --cloud webrouter` could not open a
   session on `kernel` and failed before it reached Kernel, because the exported `conftest.py` set `timeout`, which
   WebRouter does not take for Kernel. It now sets Kernel's idle limit, `idle_timeout`: the session ends after 30
