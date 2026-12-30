@@ -692,6 +692,10 @@ class AppiumWriter(PythonWriter):
                     ("urlsplit", "with_query"),
                     ("urlencode", "form_body"),
                     ("urlunsplit", "with_query"),
+                    ("parse_qsl", "with_fields"),
+                    ("urlencode", "with_fields"),
+                    ("urlsplit", "with_fields"),
+                    ("urlunsplit", "with_fields"),
                     ("urlsplit", "api_url"),
                     ("urlunsplit", "api_url"),
                 )

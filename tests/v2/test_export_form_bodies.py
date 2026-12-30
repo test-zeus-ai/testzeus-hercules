@@ -1,4 +1,4 @@
-"""Request bodies exported as code: both exports must send the fields and values the run sent, whatever they are."""
+"""Request bodies and queries exported as code: both exports must send the fields and values the run sent, whatever they are."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
@@ -24,9 +24,17 @@ from tests.v2.test_export_roundtrip import run
 
 FORM_TYPE = "application/x-www-form-urlencoded"
 Fields = list[tuple[str, str]]
-Received = list[tuple[list[str], Any]]  # the content types, and the form fields or JSON, of every body sent
+Received = list[tuple[list[str], Any]]  # the content types, and the form fields, JSON or query, of every request checked
 
-SAVED = {"none": None, "ids": [1, 2], "yes": True, "word": "a b", "count": 5, "pet": {"name": 'Rex\'s "dog"', "tags": ["a\\b", None, False], "age": 3}}  # what the first step's response holds
+SAVED = {
+    "none": None,
+    "ids": [1, 2],
+    "empty": [],
+    "yes": True,
+    "word": "a b",
+    "count": 5,
+    "pet": {"name": 'Rex\'s "dog"', "tags": ["a\\b", None, False], "age": 3},
+}  # what the first step's response holds
 
 PET_TEXT = str(SAVED["pet"])  # an object in a form is sent as Python writes it
 
@@ -42,6 +50,8 @@ def recording_server() -> Iterator[tuple[str, Received]]:
                 received.append((self.headers.get_all("Content-Type") or [], parse_qsl(body, keep_blank_values=True)))
             elif self.path == "/json":
                 received.append((self.headers.get_all("Content-Type") or [], json.loads(body)))
+            elif self.path.startswith("/query"):
+                received.append(([], parse_qsl(urlsplit(self.path).query, keep_blank_values=True)))
             answer = json.dumps(SAVED).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(answer)))
@@ -115,9 +125,64 @@ def test_a_json_body_keeps_the_types_and_names_the_run_sent(tmp_path: Path) -> N
     check_sent({"path": "/json", "body": body}, ("application/json", {"Sam Lee": [1, 2], "text": "[1,2]", "inner": [{"on": True, "none": None}]}), tmp_path)
 
 
-def check_sent(api: dict[str, Any], sent: tuple[str, Any], tmp_path: Path) -> None:
-    """The run, its Python export and its TypeScript export each send this body once, with one Content-Type."""
-    expected = ([sent[0]], sent[1])
+@pytest.mark.parametrize(
+    ("path", "query", "sent"),
+    [
+        ("/query?z=1&user=x", {"user": "{{name}}", "note": "a & b=c ~*é", "tag": ["dog", "{{name}}"]}, [("z", "1"), ("user", "Sam Lee"), ("note", "a & b=c ~*é"), ("tag", "dog"), ("tag", "Sam Lee")]),
+        (
+            "/query",
+            {"none": "{{none}}", "ids": "{{ids}}", "yes": "{{yes}}", "word": "{{word}}", "n": "{{count}}"},
+            [("none", ""), ("ids", "1"), ("ids", "2"), ("yes", "true"), ("word", "a b"), ("n", "5")],
+        ),
+        ("/query", {"pet": "{{pet}}"}, [("pet", PET_TEXT)]),
+        ("/query", {"tag": ["{{ids}}", "{{none}}", "{{yes}}", "{{pet}}", "x"]}, [("tag", "[1, 2]"), ("tag", ""), ("tag", "true"), ("tag", PET_TEXT), ("tag", "x")]),
+        ("/query", {"ids": "${ids}", "none": "${none}", "pair": "{{ids}} x"}, [("ids", "[1,2]"), ("none", "null"), ("pair", "[1,2] x")]),
+        ("/query", {"{{name}}": "1", "Sam Lee": "2"}, [("Sam Lee", "1"), ("Sam Lee", "2")]),
+        ("/query?ids=9&z=1", {"ids": "{{ids}}"}, [("z", "1"), ("ids", "1"), ("ids", "2")]),
+        ("/query?ids=9&z=1", {"ids": "{{empty}}"}, [("z", "1")]),
+        ("/query?ids=9&z=1", {"ids": []}, [("z", "1")]),
+        ("/query?ids=9", {"ids": "{{empty}}"}, [("ids", "9")]),
+    ],
+    ids=[
+        "text",
+        "saved-values",
+        "saved-object",
+        "saved-values-in-a-list",
+        "dollar-references-are-text",
+        "names-that-become-the-same",
+        "a-saved-list-replaces-the-address",
+        "an-empty-saved-list-replaces-the-address",
+        "an-empty-list-replaces-the-address",
+        "nothing-left-keeps-the-address",
+    ],
+)
+def test_the_exports_send_the_query_the_run_sent(path: str, query: Any, sent: Fields, tmp_path: Path) -> None:
+    check_sent({"path": path, "query": query}, (None, sent), tmp_path)
+
+
+def test_a_saved_value_that_is_missing_fails_the_export_before_it_sends_the_query(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with recording_server() as (base, received):
+        steps = [
+            {"action": "Get values", "api": {"method": "POST", "path": "/values", "save": [{"name": "ids", "json_path": "$.ids"}]}},
+            {"action": "Send the query", "api": {"method": "POST", "path": "/query", "query": {"ids": "{{ids}}"}, "expect": {"status": 200}}},
+        ]
+        case = TestCase.model_validate({"id": "query", "title": "Send a query", "environment": {"base_url": base}, "steps": steps})
+        result = run(case, tmp_path, RunDeps(decider=LabelDecider(), launcher=NoBrowser(), env={}))
+        assert result.status == "passed", result.summary_text()
+        received.clear()
+        monkeypatch.delitem(SAVED, "ids")  # the service no longer answers with it
+
+        python = run_exported_python(export_run(result, "playwright-py").code, tmp_path / "python", env={"BASE_URL": base}, chromium=None)
+        assert python.returncode != 0 and "a saved value sent in the request is missing" in python.stdout
+        if has_typescript():
+            typescript = run_exported_typescript(export_run(result, "playwright-ts").code, tmp_path / "typescript", env={"BASE_URL": base})
+            assert typescript.returncode != 0 and "The saved value sent as ids is missing" in typescript.stdout + typescript.stderr
+        assert received == []
+
+
+def check_sent(api: dict[str, Any], sent: tuple[str | None, Any], tmp_path: Path) -> None:
+    """The run, its Python export and its TypeScript export each send this once, a body with one Content-Type."""
+    expected = ([sent[0]] if sent[0] else [], sent[1])
     with recording_server() as (base, received):
         case = TestCase.model_validate(
             {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.3.4 (2026-12-30)
+
+- **Exported API queries send what the run sent**: when an API step used a value saved by an earlier step in its
+  query, the Playwright (Python and TypeScript) and Appium exports sent a list as one text (`ids=[1,2]`), null as
+  `null` and an object as JSON. They now send what the run sends: one parameter per item (`ids=1&ids=2`), an empty
+  value for null, and the same text for an object. A list with no items also removes the parameter of that name from
+  the address, as in the run. In TypeScript a saved number JavaScript cannot tell apart (`2.0` from `2`) is still
+  sent as JavaScript writes it, and an integer above 2^53 is rounded. Export the run again to get the corrected code.
+- **Coding agents see why a resource could not be read**: with version 2.4 of the MCP SDK, which a new install
+  gets, opening a run's file that does not exist answered only "Internal server error". The Hercules MCP server
+  gives the reason again: the file is missing, the address is wrong, or the daemon cannot be reached. The tools,
+  `hercules_check_env` included, now also say why when the daemon cannot be started (a Hercules home that cannot be
+  created, for example), and a daemon error is no longer reported as a missing file.
+- **Dependency updates**: Playwright 1.66.1, MCP SDK 2.4.0, Starlette 1.11.1, pypdf 7.4.2 (security fixes),
+  LangGraph 1.3.5 and Appium-Python-Client 6.7.11 in the lock file; React Query 5.108.9 and TypeScript 7.1.2 for the
+  UI; and `action-gh-release` 3.1.0 for releases.
+
 ## 2.3.3 (2026-12-30)
 
 - **Rule tags reach their scenarios**: `hercules import v1` passes the tags on a `Rule` to the scenarios under it,

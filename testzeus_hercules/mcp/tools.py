@@ -813,8 +813,10 @@ class HerculesTools(ExploreToolsMixin):
         max_side = int(args.get("max_side") or IMAGE_SIDE)
         is_image = relative.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
         response = await self.client.request("GET", f"/api/runs/{_run_id(run_id)}/evidence/{relative}", params={"max_side": max_side} if is_image else None)
-        if response.status_code != 200:
+        if response.status_code == 404:
             raise ToolError(f"evidence not found: {uri}")
+        if response.status_code != 200:
+            raise ToolError(f"the Hercules daemon answered {response.status_code} for {uri}")
         mime = response.headers.get("content-type", "application/octet-stream").split(";")[0]
         structured: dict[str, Any] = {"uri": uri, "mime_type": mime, "size_bytes": len(response.content), "truncated": False}
         view = await self._view(run_id)
