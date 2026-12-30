@@ -104,9 +104,9 @@ class _Parser:
             self._open_section(number, section.group(1), section.group(2).strip())
             return
         step = _STEP.match(line)
-        if step is None and self.feature is not None and self.section is None:
-            return  # free text under the Feature line: its description
         if step is None:
+            if self.feature is not None and self.section is None:
+                return  # free text under the Feature line: its description
             raise self.fail(number, f"expected a step (Given/When/Then/And/But/*) or a section keyword, got {line[:60]!r}")
         self._add_step(number, step.group(1), step.group(2).strip())
 

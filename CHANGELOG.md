@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Free text under `Feature:` in a runnable `.feature` file**: a description such as "As a user ..." between the
+  `Feature:` line and the first `Background` or `Scenario` is now skipped. It used to be an error.
+
 ## 2.3.3 (2026-12-30)
 
 - **Rule tags reach their scenarios**: `hercules import v1` passes the tags on a `Rule` to the scenarios under it,

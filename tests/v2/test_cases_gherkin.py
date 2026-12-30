@@ -69,6 +69,26 @@ def test_free_text_under_feature_is_skipped() -> None:
     assert [s.action for s in case.steps] == ["I open /"]
 
 
+def test_free_text_under_a_feature_without_a_name_is_skipped() -> None:
+    case = compile_feature("Feature:\n  As a user\nScenario: S\nGiven I open /\n")
+
+    assert case.description is None
+    assert [s.action for s in case.steps] == ["I open /"]
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("As a user\nFeature: F\nScenario: S\nGiven I open /\n", 1),
+        ("Feature: F\nScenario: S\nGiven I open /\nGevin I log in\n", 4),
+        ("Feature: F\nBackground:\nGiven I open /\nGevin I log in\nScenario: S\nThen I see x\n", 4),
+    ],
+)
+def test_free_text_anywhere_else_is_still_an_error(text: str, line: int) -> None:
+    with pytest.raises(GherkinError, match=rf":{line}: expected a step"):
+        compile_feature(text)
+
+
 def test_base_url_and_test_data_are_carried() -> None:
     text = 'Feature: F\nScenario: S\nGiven I open "/login"\nWhen I fill "{{user}}" in "Username"\n'
     case = compile_feature(text, base_url="http://127.0.0.1:8000", test_data={"user": "alice", "pw": SecretRef(secret="APP_PW")})
