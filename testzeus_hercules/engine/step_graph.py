@@ -24,7 +24,9 @@ the model inferred its controls, or a menu entry or submit only appears later). 
 then sees each field's state (what it holds, empty, required, invalid) and the page's
 messages and headings. Recovery is bounded per action: re-perceive (after a short wait on
 a first miss, scrolling after later ones) and decide again without the elements that
-failed, at most ``max_recoveries`` times and ``max_actions`` actions. When acting on the
+failed, at most ``max_recoveries`` times and ``max_actions`` actions. A question the
+decider was unsure of is asked again only once the page changed (or when a call for the
+first answer had failed). When acting on the
 case reading still fails (at once, for a control the reading only inferred), the step is
 read once more on the page as it is (``reread``): the model plans what the step still
 needs, given what was done. A failure never repeats the actions that already succeeded, and a click or
@@ -82,7 +84,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator, Literal, Mapping, TypedDict
+from typing import Any, Awaitable, Callable, Iterator, Literal, Mapping, Sequence, TypedDict
 
 from langgraph.constants import END, START
 from langgraph.errors import GraphRecursionError
@@ -99,7 +101,7 @@ from testzeus_hercules.decide.locate import describe_locations
 from testzeus_hercules.decide.contract import Decision, DecisionRequest, NoulAnswer, NoulCriteria, NoulQuestion
 from testzeus_hercules.decide.engine import DecisionEngine
 from testzeus_hercules.decide.payload import ImagePart, strip_image_payloads
-from testzeus_hercules.decide.questions import StepQuestions, TargetSpec, build_step_request, build_step_requests, md_from_option, offered_elements, target_terms
+from testzeus_hercules.decide.questions import StepQuestions, TargetSpec, build_step_request, build_step_requests, md_from_option, offered_elements, question_key, target_terms
 from testzeus_hercules.engine.control import RunControl, StepInterrupt
 from testzeus_hercules.engine.criteria import evaluate
 from testzeus_hercules.engine.data import CaseData
@@ -312,6 +314,10 @@ class StepState(TypedDict, total=False):
     locator: Any
     excluded: frozenset[int]
     recoveries: int
+    # The target question of the last look (see ``question_key``; empty when a call for it failed, so it may be asked
+    # again) and, per question answered without enough confidence, why: it is not asked again about an unchanged page.
+    question: str
+    unsure: Mapping[str, str]
     actions: int
     decisions: int
     outcome: Outcome | None
@@ -376,6 +382,7 @@ class StepRunner(AutomationRecorder):
             "part_actions": 0,
             "excluded": frozenset(),
             "recoveries": 0,
+            "unsure": {},
             "actions": 0,
             "decisions": 0,
             "done": (),
@@ -1147,8 +1154,14 @@ class StepRunner(AutomationRecorder):
         after_input = bool(state.get("done")) and state["done"][-1].startswith(("fill ", "select "))
         ask_tool = intent.source == "case" and intent.kind in _CHOICE_KINDS
         spec = TargetSpec(kind=intent.kind, target=redact(intent.target) if intent.target else None, role=intent.role, text=redact(text), after_input=after_input, ask_tool=ask_tool)
+        groups = build_step_requests(spec, state["snapshot"], images=deps.images, exclude=_excluded_mds(state["snapshot"], state["excluded"]))
+        question = question_key(groups)
+        if question in state["unsure"]:
+            logger.info("step %d: the page did not change since the unsure answer; not asking the same question again", state["index"])
+            return {"decision": None, "question": question}
         started = time.perf_counter()
-        built, decision, asked = await self._pick(spec, state)
+        built, decision, made = await self._pick(spec, state, groups)
+        asked = len(made)
         wall_ms = _elapsed_ms_since(started)
         target = decision.choice("target")
         record: dict[str, Any] = {
@@ -1173,34 +1186,39 @@ class StepRunner(AutomationRecorder):
         if route is not None:
             record["route"] = route
             record["fallback"] = route.get("fallback")
+        if callable(route_of) and any(_call_failed(route_of(item)) for item in made):
+            question = ""  # answered without the engine that should have: the next look may ask again
         uri = deps.evidence.append_decision(state["index"], record)
         deps.events.emit("decision", step=state["index"], purpose="target", engine=decision.engine, choice=target.choice, confidence=target.confidence)
-        return {"decision": decision, "decisions": state["decisions"] + asked, "evidence": _merge(state["evidence"], (uri,))}
+        return {"decision": decision, "question": question, "decisions": state["decisions"] + asked, "evidence": _merge(state["evidence"], (uri,))}
 
-    async def _pick(self, spec: TargetSpec, state: StepState) -> tuple[StepQuestions, Decision, int]:
-        """The decider's pick over every element, in page order; returns the request answered last, its decision and the calls made.
+    async def _pick(self, spec: TargetSpec, state: StepState, groups: Sequence[StepQuestions]) -> tuple[StepQuestions, Decision, list[Decision]]:
+        """The decider's pick over every element, in page order; returns the request answered last, its decision and every decision made.
 
         A page with more elements than one question can offer is asked in page-order groups; when
         several groups pick an element, those elements are compared in one more request.
         """
         deps, snapshot = self.deps, state["snapshot"]
-        groups = build_step_requests(spec, snapshot, images=deps.images, exclude=_excluded_mds(snapshot, state["excluded"]))
         answered = [(group, await deps.decider.decide(group.request, purpose="target")) for group in groups]
         if len(answered) == 1:
-            return answered[0][0], answered[0][1], 1
-        winners = [md for _, decision in answered if (md := _md_of(decision.choice("target").choice)) is not None]
+            return answered[0][0], answered[0][1], [answered[0][1]]
+        made = [decision for _, decision in answered]
+        winners = [md for decision in made if (md := _md_of(decision.choice("target").choice)) is not None]
         if not winners:  # no group found it: keep the answer least sure of that
             group, decision = min(answered, key=lambda pair: pair[1].choice("target").confidence)
-            return group, decision, len(answered)
+            return group, decision, made
         if len(winners) == 1:
             group, decision = next(pair for pair in answered if _md_of(pair[1].choice("target").choice) == winners[0])
-            return group, decision, len(answered)
+            return group, decision, made
         final = build_step_request(spec, snapshot, images=deps.images, only=frozenset(winners))
-        return final, await deps.decider.decide(final.request, purpose="target"), len(answered) + 1
+        last = await deps.decider.decide(final.request, purpose="target")
+        return final, last, [*made, last]
 
     async def _gate(self, state: StepState) -> dict[str, Any]:
         deps, intent, decision = self.deps, state["intent"], state["decision"]
-        assert intent is not None and decision is not None
+        assert intent is not None
+        if decision is None:  # the page is as it was when the decider was unsure: look again after a pause, without asking
+            return self._unsure(state["unsure"][state["question"]])
         threshold = deps.threshold_by_engine(decision.engine) if deps.threshold_by_engine is not None else deps.threshold
         result = _pooled(gate_target(decision, threshold), decision, state["snapshot"], threshold)
         if not result.accepted:
@@ -1208,12 +1226,16 @@ class StepRunner(AutomationRecorder):
                 if state.get("pending"):  # checked by its text now, before the actions after it change the page
                     return {"md": None, **await self._assert_now(state, None)}
                 return {"md": None}  # fall back to a text visibility check
-            first_miss = result.md is None and state["recoveries"] == 0
+            problem = f'{result.reason} for "{deps.data.redact(intent.target or "")}"'
+            if result.md is not None:
+                remembered = {"unsure": {**state["unsure"], state["question"]: problem}} if state["question"] else {}
+                return {**remembered, **self._unsure(problem)}
+            first_miss = state["recoveries"] == 0
             return {
                 "outcome": "recover",
-                "problem": f'{result.reason} for "{deps.data.redact(intent.target or "")}"',
-                "error_class": "TargetNotFound" if result.md is None else "LowConfidence",
-                "scroll": result.md is None and not first_miss,
+                "problem": problem,
+                "error_class": "TargetNotFound",
+                "scroll": not first_miss,
                 "wait_s": deps.limits.miss_wait_s if first_miss else 0.0,
             }
         kind: str = intent.kind
@@ -1233,6 +1255,10 @@ class StepRunner(AutomationRecorder):
         if kind == "upload" and not upload_files(value):
             return {"outcome": "fail", "problem": "the step does not say which file to upload", "error_class": "AmbiguousStep"}
         return {"md": result.md, "kind": kind, "value": value}
+
+    def _unsure(self, problem: str) -> dict[str, Any]:
+        """The decider's pick is not sure enough: give the page a moment to change, then look again."""
+        return {"outcome": "recover", "problem": problem, "error_class": "LowConfidence", "scroll": False, "wait_s": self.deps.limits.miss_wait_s}
 
     async def _act(self, state: StepState) -> dict[str, Any]:
         deps, intent, md = self.deps, state["intent"], state["md"]
@@ -2386,6 +2412,11 @@ def _interchangeable(snapshot: Any, first: int, second: int) -> bool:
     if href and (a.role, a.name, href) == (b.role, b.name, b.attrs.get("href")):
         return True
     return _contains(a, b) or _contains(b, a)
+
+
+def _call_failed(route: Mapping[str, Any] | None) -> bool:
+    """True when a call made for a decision failed: another engine answered, or a weaker answer was kept."""
+    return route is not None and any(call.get("error") for call in route.get("calls", ()))
 
 
 def _pooled(result: GateResult, decision: Decision, snapshot: Any, threshold: float) -> GateResult:

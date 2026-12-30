@@ -16,6 +16,8 @@ groups (:func:`build_step_requests`), and the groups' picks are compared in one 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
@@ -289,3 +291,16 @@ def build_step_requests(
     rows = rows_in_page_order(offered_elements(snapshot), exclude=exclude, only=only, where=describe_locations(snapshot))
     groups = [rows[start : start + MAX_ROWS] for start in range(0, len(rows), MAX_ROWS)] or [()]
     return tuple(StepQuestions(request=DecisionRequest(state=_state(spec, snapshot, group, images), questions=_questions(spec, group)), rows=tuple(group)) for group in groups)
+
+
+def question_key(requests: Sequence[StepQuestions]) -> str:
+    """What these requests ask, screenshot included, as a digest; the snapshot's running number is left out.
+
+    Equal keys mean that asking again would send the same question about the same page.
+    """
+    digest = hashlib.sha256()
+    for item in requests:
+        wire = item.request.to_wire()
+        page = {name: value for name, value in wire["state"]["page"].items() if name != "snapshot"}
+        digest.update(json.dumps({**wire, "state": {**wire["state"], "page": page}}, sort_keys=True).encode())
+    return digest.hexdigest()
