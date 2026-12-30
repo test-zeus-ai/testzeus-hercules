@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.4 (2026-12-30)
 
 - **Exported API queries send what the run sent**: when an API step used a value saved by an earlier step in its
   query, the Playwright (Python and TypeScript) and Appium exports sent a list as one text (`ids=[1,2]`), null as
