@@ -3,7 +3,7 @@
 :mod:`testzeus_hercules.cases.gherkin` compiles exactly one plain scenario. Imported
 files are messier, so this parser also accepts several scenarios, ``Scenario
 Outline`` with one or more ``Examples`` tables (one scenario per row, ``<name>``
-replaced by the row's value), ``Rule`` blocks with their own ``Background``,
+replaced by the row's value), ``Rule`` blocks with their own ``Background`` and tags,
 free-text descriptions, doc strings and step data tables (folded into the step
 text). Step semantics match the single-scenario compiler: a ``Then`` line and the
 ``And``/``But``/``*`` lines after it become ``verify`` steps whose ``expected`` is
@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from testzeus_hercules.cases.gherkin import VERIFY_ACTION, GherkinError
+from testzeus_hercules.cases.gherkin import VERIFY_ACTION, GherkinError, tag_line_tags
 from testzeus_hercules.cases.models import Step
 
 _STEP = re.compile(r"^(Given|When|Then|And|But|\*)\s+(.+)$")
@@ -146,6 +146,7 @@ class _Parser:
     pending_tags: list[str] = field(default_factory=list)
     background: list[_RawStep] = field(default_factory=list)
     rule_background: list[_RawStep] | None = None
+    rule_tags: list[str] = field(default_factory=list)  # the current Rule's tags, inherited by its scenarios
     scenarios: list[_RawScenario] = field(default_factory=list)
     section: str | None = None  # feature | background | rule_background | scenario | examples
     in_then: bool = False
@@ -167,7 +168,7 @@ class _Parser:
         elif line.startswith("|"):
             self._add_row(number, line)
         elif line.startswith("@"):
-            self.pending_tags.extend(tag.lstrip("@") for tag in line.split() if tag.lstrip("@"))
+            self.pending_tags.extend(tag_line_tags(line))
         elif (section := _SECTION.match(line)) is not None:
             self._open_section(number, section.group(1), section.group(2).strip())
         elif (step := _STEP.match(line)) is not None:
@@ -192,12 +193,13 @@ class _Parser:
         if keyword == "Feature":
             self.feature, self.feature_tags, self.section = name or None, tags, "feature"
         elif keyword == "Rule":
-            self.rule_background, self.section = [], "feature"
+            self.rule_tags, self.rule_background, self.section = tags, [], "feature"
         elif keyword == "Background":
             self.section = "rule_background" if self.rule_background is not None else "background"
         elif keyword in _SCENARIO_KEYWORDS:
             background = [*self.background, *(self.rule_background or [])]
-            self.scenarios.append(_RawScenario(name=name, line=number, tags=tags, outline=keyword in _OUTLINE_KEYWORDS, background=background))
+            scenario_tags = [*self.rule_tags, *tags]
+            self.scenarios.append(_RawScenario(name=name, line=number, tags=scenario_tags, outline=keyword in _OUTLINE_KEYWORDS, background=background))
             self.section = "scenario"
         else:  # Examples
             if not self.scenarios or not self.scenarios[-1].outline or self.section not in ("scenario", "examples"):
