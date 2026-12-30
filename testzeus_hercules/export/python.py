@@ -55,6 +55,8 @@ HELPERS = Helpers(
         "bounded",
         "status_in",
         "with_query",
+        "sent_fields",
+        "with_fields",
         "form_body",
         "sqlite",
         "folded",
@@ -74,7 +76,9 @@ HELPERS = Helpers(
         "contains": ("same",),
         "matches": ("text", "missing"),
         "filled": ("missing",),
-        "form_body": ("missing",),
+        "sent_fields": ("missing",),
+        "with_fields": ("sent_fields",),
+        "form_body": ("sent_fields",),
         "size": ("missing",),
         "bounded": ("number", "missing"),
         "download_type": ("download",),
@@ -276,14 +280,25 @@ def with_query(address: str, pairs: list[tuple[str, str]]) -> str:
     kept = [(name, value) for name, value in parse_qsl(parts.query, keep_blank_values=True) if name not in names]
     return urlunsplit(parts._replace(query=urlencode(kept + list(pairs))))
 ''',
+        "sent_fields": '''
+def sent_fields(fields: list[tuple[str, Any]]) -> list[tuple[str, str]]:
+    """Form or query fields as the run sent them: a list as one field per item, null as an empty field, the rest as text."""
+    pairs = [(name, item) for name, value in fields for item in (value if isinstance(value, list) else [value])]
+    assert all(item is not MISSING for _, item in pairs), "a saved value sent in the request is missing"
+    return [(name, "" if item is None else str(item).lower() if isinstance(item, bool) else str(item)) for name, item in pairs]
+''',
+        "with_fields": '''
+def with_fields(address: str, fields: list[tuple[str, Any]]) -> str:
+    """The address with these query fields, replacing any of the same name (unchanged when that leaves no parameter, as in the run)."""
+    parts = urlsplit(address)
+    names = {name for name, _ in fields}
+    pairs = [(name, value) for name, value in parse_qsl(parts.query, keep_blank_values=True) if name not in names] + sent_fields(fields)
+    return urlunsplit(parts._replace(query=urlencode(pairs))) if pairs else address
+''',
         "form_body": '''
 def form_body(body: Any) -> str:
-    """A form URL-encoded as the run did: a list as one field per item, null as an empty field, the rest as text."""
-    if isinstance(body, str):
-        return body
-    pairs = [(name, item) for name, value in body.items() for item in (value if isinstance(value, list) else [value])]
-    assert all(item is not MISSING for _, item in pairs), "a saved value sent in the form is missing"
-    return urlencode([(name, "" if item is None else str(item).lower() if isinstance(item, bool) else str(item)) for name, item in pairs])
+    """A form URL-encoded as the run did."""
+    return body if isinstance(body, str) else urlencode(sent_fields(list(body.items())))
 ''',
         "sqlite": '''
 def sqlite_rows(address: str, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -449,7 +464,7 @@ class PythonWriter(Writer):
             lines.append("from collections.abc import Iterator")
         if used & {"sqlite", "download"}:
             lines.append("from pathlib import Path")
-        if used & {"text", "missing", "sqlite", "download", "form_body"} or self.saved_used:
+        if used & {"text", "missing", "sqlite", "download", "sent_fields"} or self.saved_used:
             lines.append("from typing import Any")
         parse = sorted(
             {
@@ -466,6 +481,10 @@ class PythonWriter(Writer):
                     ("urlsplit", "api_url"),
                     ("urlunsplit", "api_url"),
                     ("urlunsplit", "with_query"),
+                    ("parse_qsl", "with_fields"),
+                    ("urlencode", "with_fields"),
+                    ("urlsplit", "with_fields"),
+                    ("urlunsplit", "with_fields"),
                 )
                 if helper in used
             }
@@ -803,6 +822,9 @@ class PythonWriter(Writer):
         address = self.api_url_expr(call.path or "")
         if not call.query:
             return address
+        if not self.query_plain(call.query):
+            self.helpers.add("with_fields")
+            return f"with_fields({address}, [{', '.join(f'({name}, {value})' for name, value in self.form_fields(call.query))}])"
         self.helpers.add("with_query")
         pairs: list[str] = []
         for name, value in call.query.items():

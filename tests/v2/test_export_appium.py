@@ -165,7 +165,22 @@ def form_spec() -> AutomationSpec:
     return app_spec([AutomationStep(index=1, action="Send the form", status="passed", kind="api", api=api)], base_url="http://shop.test")
 
 
-@pytest.mark.parametrize("make", [golden_spec, form_spec])
+def query_spec() -> AutomationSpec:
+    """An API step whose query has a list without items, which the export works out as the run did."""
+    api: dict[str, Any] = {"method": "GET", "path": "/orders?tag=a&page=1", "query": {"tag": []}}
+    return app_spec([AutomationStep(index=1, action="Get orders", status="passed", kind="api", api=api)], base_url="http://shop.test")
+
+
+def saved_query_spec() -> AutomationSpec:
+    """An API step whose query is a value an earlier step saved, sent with the type it has."""
+    steps = [
+        AutomationStep(index=1, action="Get ids", status="passed", kind="api", api={"path": "/ids", "save": [{"name": "ids", "json_path": "$.ids"}]}),
+        AutomationStep(index=2, action="Get orders", status="passed", kind="api", api={"path": "/orders", "query": {"id": "{{ids}}"}}),
+    ]
+    return app_spec(steps, data={"ids": AutomationData(kind="saved")}, base_url="http://shop.test")
+
+
+@pytest.mark.parametrize("make", [golden_spec, form_spec, query_spec, saved_query_spec])
 def test_every_name_an_export_uses_is_imported_or_defined(make: Any) -> None:
     tree = ast.parse(code_of(make()))
     defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}

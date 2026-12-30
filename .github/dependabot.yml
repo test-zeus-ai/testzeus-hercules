@@ -31,6 +31,10 @@ updates:
     directory: "/tests/typescript"
     schedule:
       interval: "weekly"
+    ignore:
+      # The types follow the Node.js that CI runs (22): newer ones would accept calls it does not have.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       typescript-checks:
         patterns: ["*"]

@@ -55,6 +55,8 @@ HELPERS = Helpers(
         "status_in",
         "escape",
         "with_query",
+        "sent_fields",
+        "with_fields",
         "form_body",
         "folded",
         "download",
@@ -71,6 +73,8 @@ HELPERS = Helpers(
         "contains": ("same",),
         "matches": ("text",),
         "bounded": ("number",),
+        "with_fields": ("sent_fields",),
+        "form_body": ("sent_fields",),
         "download_type": ("download",),
         "download_text": ("download",),
         "download_rows": ("download_text",),
@@ -344,8 +348,8 @@ function withQuery(address: string, pairs: Array<[string, string]>): string {
   return target.toString();
 }
 """,
-        "form_body": r"""
-/** A value inside a form as the run wrote it: Python's text. JavaScript reads 2.0 as 2 and rounds integers above 2^53. */
+        "sent_fields": r"""
+/** A value inside a form or query as the run wrote it: Python's text. JavaScript reads 2.0 as 2, rounds integers above 2^53 and puts number-like names first. */
 function pythonText(value: unknown): string {
   if (value === null) return "None";
   if (typeof value === "boolean") return value ? "True" : "False";
@@ -359,19 +363,32 @@ function pythonText(value: unknown): string {
   return `{${Object.entries(value).map(([name, item]) => `${pythonText(name)}: ${pythonText(item)}`).join(", ")}}`;
 }
 
-/** A form URL-encoded as the run did: a list as one field per item, null as an empty field, the rest as text. */
+/** Form or query fields as the run sent them: a list as one field per item, null as an empty field, the rest as text. */
+function sentFields(fields: Array<[string, unknown]>): Array<[string, string]> {
+  return fields.flatMap(([name, value]) =>
+    (Array.isArray(value) ? value : [value]).map((item: unknown): [string, string] => {
+      if (item === undefined) throw new Error(`The saved value sent as ${name} is missing`);
+      const text = typeof item === "string" || typeof item === "boolean" ? String(item) : pythonText(item);
+      return [name, item === null ? "" : text];
+    }),
+  );
+}
+""",
+        "with_fields": """
+/** The address with these query fields, replacing any of the same name (unchanged when that leaves no parameter, as in the run). */
+function withFields(address: string, fields: Array<[string, unknown]>): string {
+  const target = new URL(address);
+  for (const [name] of fields) target.searchParams.delete(name);
+  for (const [name, value] of sentFields(fields)) target.searchParams.append(name, value);
+  return target.search ? target.toString() : address;
+}
+""",
+        "form_body": """
+/** A form URL-encoded as the run did. */
 function formBody(body: unknown): string {
   if (typeof body === "string") return body;
   const fields = new Map<string, unknown>(Array.isArray(body) ? body : Object.entries(body as Record<string, unknown>));
-  const encoded = new URLSearchParams();
-  for (const [name, value] of fields) {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      if (item === undefined) throw new Error(`The saved value sent as ${name} is missing`);
-      const text = typeof item === "string" || typeof item === "boolean" ? String(item) : pythonText(item);
-      encoded.append(name, item === null ? "" : text);
-    }
-  }
-  return encoded.toString();
+  return new URLSearchParams(sentFields([...fields])).toString();
 }
 """,
     },
@@ -786,6 +803,9 @@ class TypeScriptWriter(Writer):
         address = self.api_url_expr(call.path or "")
         if not call.query:
             return address
+        if not self.query_plain(call.query):
+            self.helpers.add("with_fields")
+            return f"withFields({address}, [{', '.join(f'[{name}, {value}]' for name, value in self.form_fields(call.query))}])"
         self.helpers.add("with_query")
         pairs: list[str] = []
         for name, value in call.query.items():
