@@ -61,7 +61,8 @@ WEBROUTER_MIN_VERSION = "0.17"
 # The newest WebRouter minor release that was reviewed: a later one is opted into by raising this, never picked up silently.
 WEBROUTER_BELOW_VERSION = "0.20"
 # The longest a WebRouter backend keeps a session: the runner's own limit for a cloud run (30 minutes), so a session
-# the test could not release (the process was killed) still ends on its own.
+# the test could not release (the process was killed) still ends on its own. On Kernel it starts when the last
+# client disconnects: WebRouter takes only an idle limit there.
 WEBROUTER_SESSION_TIMEOUT_S = 30 * 60
 
 _BROWSERSTACK_BROWSER = {"chrome": "chrome", "edge": "edge", "chromium": "playwright-chromium", "firefox": "playwright-firefox", "webkit": "playwright-webkit"}
@@ -331,6 +332,8 @@ ENGINE = "chromium"
 BACKENDS = {WEBROUTER_BACKENDS!r}
 # The longest the backend keeps the session, so one this test could not release (the process was killed) still ends.
 SESSION_TIMEOUT_S = {WEBROUTER_SESSION_TIMEOUT_S}
+# WebRouter takes only an idle limit for Kernel, and refuses `timeout`.
+LIMIT_OPTION = {{"kernel": "idle_timeout"}}
 WEBROUTER_MISSING = (
     "this project opens its browser through WebRouter, which is not installed: "
     "pip install -r requirements.txt, or pip install 'testzeus-hercules[webrouter]'"
@@ -381,7 +384,7 @@ def _connect(playwright, backend: str, cdp_url: str):
 def _open(router, backend: str):
     __tracebackhide__ = True  # as in _connect: the backend's answer can name the session's addresses
     try:
-        return router.open_browser(provider=backend, timeout=SESSION_TIMEOUT_S)
+        return router.open_browser(provider=backend, **{{LIMIT_OPTION.get(backend, "timeout"): SESSION_TIMEOUT_S}})
     except Exception as error:
         first = (str(error).strip().splitlines() or [type(error).__name__])[0]
         raise RuntimeError(f"could not open a {{backend}} browser session: " + _ADDRESS.sub("<address>", first)) from None
@@ -636,7 +639,8 @@ def _webrouter_readme(exported: ExportResult, names: tuple[str, str]) -> str:
             "",
             f"For a cloud backend set `{names[0]}` to steel, browserbase, hyperbrowser, anchor or kernel and `{names[1]}` to its key.",
             "Cloud backends bill a session from the moment it opens. The test releases the session when it ends, whether it passed,",
-            f"failed or was stopped, and the backend ends it on its own after {WEBROUTER_SESSION_TIMEOUT_S // 60} minutes.",
+            f"failed or was stopped, and the backend ends it on its own after {WEBROUTER_SESSION_TIMEOUT_S // 60} minutes",
+            "(kernel: after that long with no client connected).",
             "",
             "WebRouter runs Chromium only. Whether the run prints a session link depends on the backend: one is printed only when the",
             "backend offers a watch-only page.",

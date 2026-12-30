@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Rule tags reach their scenarios**: `hercules import v1` passes the tags on a `Rule` to the scenarios under it,
+  in the order Gherkin uses, and a comment after a tag line (`@smoke #todo`) is no longer read as tags, there or
+  in a runnable `.feature` file. `@a@b` now gives two tags, as in Gherkin.
+- **The environment picker keeps tag-line comments working**: choosing an environment for a feature puts
+  `@env:<name>` before a comment on the tag line, not after it, and an `@env:` inside a comment no longer counts
+  as the chosen environment.
 - **Exported request bodies send what the run sent**: for an API step with a URL-encoded body, a list, null or
   object gave a Playwright Test (TypeScript) file that did not compile, and Python code that left the null field
   out or sent the list as one text. Values saved by an earlier step, placeholders in field names, whole decimals
@@ -14,6 +20,11 @@
   waits a moment and looks at the page again, but asks again only if the page changed (or a call for the first
   answer had failed). Such a step used to ask the same question up to three times, and up to three more after
   the step was read again.
+- **WebRouter's `kernel` backend opens a session**: `hercules cloud run <run> --cloud webrouter` could not open a
+  session on `kernel` and failed before it reached Kernel, because the exported `conftest.py` set `timeout`, which
+  WebRouter does not take for Kernel. It now sets Kernel's idle limit, `idle_timeout`: the session ends after 30
+  minutes with no client connected. `hercules cloud run` writes the corrected `conftest.py` itself; write a project
+  saved with `hercules cloud bundle` again.
 
 ## 2.3.2 (2026-12-22)
 
