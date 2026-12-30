@@ -126,8 +126,10 @@ def build_server(client: DaemonClient) -> Server[Any]:
             raise MCPError(types.INTERNAL_ERROR, str(exc)) from None
         except httpx.HTTPError as exc:
             raise MCPError(types.INTERNAL_ERROR, f"the Hercules daemon did not answer ({type(exc).__name__}); check it with hercules_check_env") from None
-        if response.status_code != 200:
+        if response.status_code == 404:
             raise MCPError(types.INVALID_PARAMS, f"resource not found: {uri}")
+        if response.status_code != 200:
+            raise MCPError(types.INTERNAL_ERROR, f"the Hercules daemon answered {response.status_code} for {uri}")
         mime = response.headers.get("content-type", "application/octet-stream").split(";")[0]
         textual = mime.startswith("text/") or mime in ("application/json", "application/x-ndjson", "application/xml")
         if textual:

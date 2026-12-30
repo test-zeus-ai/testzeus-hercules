@@ -63,7 +63,10 @@ class DaemonClient:
                 return info
             if not (self.autostart if start is None else start):
                 raise DaemonUnavailable("the Hercules daemon is not running; start it with `hercules serve`")
-            started = await self._start(previous=info)
+            try:
+                started = await self._start(previous=info)
+            except OSError as exc:  # its home, its log or its process could not be created
+                raise DaemonUnavailable(f"the Hercules daemon could not be started: {exc}") from exc
             self._check_project(started)
             self.info = started
             self.started_now = True
