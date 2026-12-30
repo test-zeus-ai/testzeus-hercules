@@ -19,10 +19,13 @@ import httpx
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.types import ImageContent, ResourceLink, TextContent
+from mcp.shared.exceptions import MCPError
+from mcp.types import ImageContent, ReadResourceRequestParams, ResourceLink, TextContent
 from PIL import Image
 
 from testzeus_hercules.daemon.discovery import read_daemon_file
+from testzeus_hercules.mcp.daemon_client import DaemonUnavailable
+from testzeus_hercules.mcp.shim import build_server
 from tests.v2.fixtures.daemon_support import case_dict, daemon_thread, isolated_env, make_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -287,6 +290,42 @@ def test_evidence_tool_and_resources(daemon) -> None:  # type: ignore[no-untyped
     assert any("hercules://runs/{run_id}" in template.uri_template for template in out["templates"])
     assert any(str(resource.uri) == f"hercules://runs/{out['run_id']}/run.json" for resource in out["resources"])
     assert "md_1" in out["read"].contents[0].text
+
+
+def test_a_resource_that_cannot_be_read_says_why(daemon) -> None:  # type: ignore[no-untyped-def]
+    config, _ = daemon
+
+    async def scenario() -> dict[str, str]:
+        async with mcp_session(config.env, config.settings.project_dir) as session:
+            told = {}
+            for uri in ("hercules://nope", "hercules://runs/r_20261025_141502_9f3a1c/run.json"):
+                with pytest.raises(MCPError) as failure:
+                    await session.read_resource(uri)  # type: ignore[arg-type]
+                told[uri] = str(failure.value)
+            return told
+
+    told = asyncio.run(scenario())
+    assert told["hercules://nope"] == "unknown resource: use hercules://runs/<run_id>/<file>"
+    assert told["hercules://runs/r_20261025_141502_9f3a1c/run.json"] == "resource not found: hercules://runs/r_20261025_141502_9f3a1c/run.json"
+
+
+def test_a_resource_says_when_the_daemon_cannot_be_reached() -> None:
+    class Unreachable:
+        def __init__(self, problem: Exception) -> None:
+            self.problem = problem
+
+        async def request(self, *args: Any, **kwargs: Any) -> Any:
+            raise self.problem
+
+    async def read(problem: Exception) -> str:
+        handler = build_server(Unreachable(problem)).get_request_handler("resources/read")  # type: ignore[arg-type]
+        assert handler is not None
+        with pytest.raises(MCPError) as failure:
+            await handler.handler(None, ReadResourceRequestParams(uri="hercules://runs/r_1/run.json"))  # type: ignore[arg-type]
+        return str(failure.value)
+
+    assert asyncio.run(read(DaemonUnavailable("no daemon is running"))) == "no daemon is running"
+    assert "did not answer (ReadTimeout)" in asyncio.run(read(httpx.ReadTimeout("slow")))
 
 
 def test_quality_options_result_summary_and_report(daemon) -> None:  # type: ignore[no-untyped-def]

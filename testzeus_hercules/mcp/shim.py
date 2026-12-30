@@ -27,6 +27,7 @@ import mcp.types as types  # noqa: E402
 from mcp.server.context import ServerRequestContext  # noqa: E402
 from mcp.server.lowlevel.server import NotificationOptions, Server  # noqa: E402
 from mcp.server.stdio import stdio_server  # noqa: E402
+from mcp.shared.exceptions import MCPError  # noqa: E402
 
 from testzeus_hercules.mcp.daemon_client import DaemonClient, DaemonUnavailable  # noqa: E402
 from testzeus_hercules.mcp.specs import INSTRUCTIONS, RESOURCE_TEMPLATES, TOOLS  # noqa: E402
@@ -113,14 +114,20 @@ def build_server(client: DaemonClient) -> Server[Any]:
         return types.ListResourcesResult(resources=found)
 
     async def read_resource(ctx: ServerRequestContext[Any], params: types.ReadResourceRequestParams) -> types.ReadResourceResult:
+        """A run's file; only an ``MCPError`` keeps its message on the way to the agent (mcp 2.4 hides any other)."""
         uri = str(params.uri)
         parsed = _RESOURCE.match(uri)
         if parsed is None or ".." in uri:
-            raise ValueError("unknown resource: use hercules://runs/<run_id>/<file>")
+            raise MCPError(types.INVALID_PARAMS, "unknown resource: use hercules://runs/<run_id>/<file>")
         run_id, relative = parsed.groups()
-        response = await client.request("GET", f"/api/runs/{run_id}/evidence/{relative}")
+        try:
+            response = await client.request("GET", f"/api/runs/{run_id}/evidence/{relative}")
+        except DaemonUnavailable as exc:
+            raise MCPError(types.INTERNAL_ERROR, str(exc)) from None
+        except httpx.HTTPError as exc:
+            raise MCPError(types.INTERNAL_ERROR, f"the Hercules daemon did not answer ({type(exc).__name__}); check it with hercules_check_env") from None
         if response.status_code != 200:
-            raise ValueError(f"resource not found: {uri}")
+            raise MCPError(types.INVALID_PARAMS, f"resource not found: {uri}")
         mime = response.headers.get("content-type", "application/octet-stream").split(";")[0]
         textual = mime.startswith("text/") or mime in ("application/json", "application/x-ndjson", "application/xml")
         if textual:
