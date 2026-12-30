@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.3 (2026-12-30)
 
 - **Rule tags reach their scenarios**: `hercules import v1` passes the tags on a `Rule` to the scenarios under it,
   in the order Gherkin uses, and a comment after a tag line (`@smoke #todo`) is no longer read as tags, there or
