@@ -15,6 +15,7 @@ from typing import Any, Sequence
 import pytest
 
 from testzeus_hercules.cases.models import SecretRef, Step, TestCase
+from testzeus_hercules.decide.backends.jev_fallback import JevFallbackDecider
 from testzeus_hercules.decide.backends.stub import StubDecider
 from testzeus_hercules.decide.contract import ChoiceAnswer
 from testzeus_hercules.decide.errors import DecisionUnavailable
@@ -26,6 +27,7 @@ from testzeus_hercules.kernel.run_context import ListEventSink
 
 from tests.v2.engine_fixtures.fakes import (
     FakeActions,
+    FakeBBox,
     FakeElement,
     FakePage,
     FakePerceiver,
@@ -250,20 +252,155 @@ def test_action_budget_is_bounded(tmp_path: Path) -> None:
     assert outcome.error_class == "ActionFailed"
 
 
-def test_low_confidence_recovers_then_fails(tmp_path: Path) -> None:
-    def answer(request: Any, qid: str) -> Any:
-        options = request.questions["target"].criteria
-        return ChoiceAnswer(choice="md_6", confidence=0.3, probabilities={name: (0.3 if name == "md_6" else 0.0) for name in options})
+def _unsure(request: Any, qid: str) -> Any:
+    """JEV's answer when it is unsure: md_6 ("Sign in") at 0.3."""
+    options = request.questions["target"].criteria
+    return ChoiceAnswer(choice="md_6", confidence=0.3, probabilities={name: (0.3 if name == "md_6" else 0.0) for name in options})
 
-    decider = StubDecider({"target": answer})
+
+def _unsure_until(sign: str) -> Any:
+    """Unsure until the request shows ``sign``, then certain of md_6."""
+
+    def answer(request: Any, qid: str) -> Any:
+        if sign not in json.dumps(request.to_wire(), default=str):
+            return _unsure(request, qid)
+        options = request.questions["target"].criteria
+        return ChoiceAnswer(choice="md_6", confidence=0.9, probabilities={name: (0.9 if name == "md_6" else 0.0) for name in options})
+
+    return answer
+
+
+def test_an_unsure_answer_is_not_asked_for_again_while_the_page_stays_the_same(tmp_path: Path) -> None:
+    decider = StubDecider({"target": _unsure})
     h = Harness(tmp_path, decider=decider, threshold=0.5)
 
     outcome = h.run(Step(action='click "Sign in"'))
 
     assert outcome.status == "failed"
-    assert "low confidence" in (outcome.actual or "")
-    assert len(decider.calls) == 3
-    assert h.actions.calls == []  # re-perceived without scrolling or clicking
+    assert outcome.error_class == "LowConfidence"
+    assert "low confidence 0.30" in (outcome.actual or "")
+    assert len(decider.calls) == outcome.decisions == 1
+    assert len(h.perceiver.calls) >= 3, "the page is still looked at again, twice"
+    assert h.actions.calls == [("wait_seconds", 1.0), ("wait_seconds", 1.0)]  # given time to change, no scroll and no click
+
+
+def test_an_unsure_answer_is_asked_for_again_once_the_page_changes(tmp_path: Path) -> None:
+    before = FakeSnapshot(seq=0, elements=login_elements())
+    after = dataclasses.replace(before, elements=login_elements() + (FakeElement(md=8, role="link", name="Late link"),))
+    decider = StubDecider({"target": _unsure_until("Late link")})
+    h = Harness(tmp_path, decider=decider, threshold=0.5, perceiver=FakePerceiver(before, before, after))
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "passed", outcome.actual
+    assert len(decider.calls) == 2, "asked on the first look and on the third, when the page had changed"
+    assert ("click", 6) in h.actions.calls
+
+
+def test_an_unsure_answer_is_asked_for_again_when_only_the_screenshot_changes(tmp_path: Path) -> None:
+    before = FakeSnapshot(seq=0, elements=login_elements())
+    after = dataclasses.replace(before, som_jpeg=b"\xff\xd8loaded")
+    decider = StubDecider({"target": _unsure})
+    h = Harness(tmp_path, decider=decider, threshold=0.5, perceiver=FakePerceiver(before, after))
+    h.deps.images = True
+
+    h.run(Step(action='click "Sign in"'))
+
+    assert len(decider.calls) == 2
+
+
+def test_an_unsure_answer_is_weighed_again_on_each_look(tmp_path: Path) -> None:
+    """The question gives an element's centre, not its size: once the button has grown around its icon, their votes count together."""
+
+    def split(request: Any, qid: str) -> Any:
+        return ChoiceAnswer(choice="md_6", confidence=0.4, probabilities={"md_6": 0.4, "md_7": 0.35, "no_match": 0.25})
+
+    icon = FakeElement(md=7, role="img", name="Arrow", bbox=FakeBBox(x=125, y=80, width=20, height=40))
+    narrow = FakeElement(md=6, role="button", name="Sign in", bbox=FakeBBox(x=80, y=80, width=40, height=40))
+    wide = dataclasses.replace(narrow, bbox=FakeBBox(x=50, y=80, width=100, height=40))
+    before = FakeSnapshot(seq=0, elements=(narrow, icon))
+    decider = StubDecider({"target": split})
+    h = Harness(tmp_path, decider=decider, threshold=0.5, perceiver=FakePerceiver(before, dataclasses.replace(before, elements=(wide, icon))))
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "passed", outcome.actual
+    assert len(decider.calls) == outcome.decisions == 1, "weighed again, not asked again"
+    assert h.actions.calls == [("wait_seconds", 1.0), ("click", 6)]
+
+
+def test_a_reread_that_plans_the_same_action_does_not_repeat_an_unsure_question(tmp_path: Path) -> None:
+    decider = StubDecider({"target": _unsure})
+    again = clicks("Sign in").model_copy(update={"source": "page"})
+    interpreter = ScriptedInterpreter(READINGS, remaining=[(again,)])
+    h = Harness(tmp_path, decider=decider, threshold=0.5, interpreter=interpreter)
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "failed"
+    assert outcome.error_class == "LowConfidence"
+    assert "low confidence 0.30" in (outcome.actual or "")
+    assert len(interpreter.remaining_calls) == 1
+    assert len(decider.calls) == 1
+
+
+@pytest.mark.parametrize("planned", ["Sign in", "Log in"], ids=["same-question", "new-question"])
+def test_a_page_still_changing_after_a_reread_is_given_time(planned: str, tmp_path: Path) -> None:
+    """A guessed control is read again at once, before any wait: the looks after that must still wait for the page."""
+    before = FakeSnapshot(seq=0, elements=login_elements())
+    after = dataclasses.replace(before, elements=login_elements() + (FakeElement(md=8, role="link", name="Late link"),))
+    decider = StubDecider({"target": _unsure_until("Late link")})
+    guess = clicks("Sign in").model_copy(update={"complete": False})
+    again = clicks(planned).model_copy(update={"source": "page"})
+    interpreter = ScriptedInterpreter({'click "Sign in"': guess}, remaining=[(again,)])
+    # looks: the first, the page view for the re-read, and two more that still show the old page
+    h = Harness(tmp_path, decider=decider, threshold=0.5, interpreter=interpreter, perceiver=FakePerceiver(before, before, before, before, after))
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "passed", outcome.actual
+    assert h.actions.calls.count(("wait_seconds", 1.0)) == 2
+    assert len(decider.calls) == (2 if planned == "Sign in" else 3)
+
+
+def test_an_unsure_answer_given_while_jev_failed_is_asked_for_again(tmp_path: Path) -> None:
+    class Flaky(StubDecider):
+        """JEV that is down for the first call, then sure."""
+
+        async def decide(self, request: Any, *, purpose: str) -> Any:
+            self._error = DecisionUnavailable("timed out") if not self.calls else None
+            return await super().decide(request, purpose=purpose)
+
+    jev = Flaky({"target": _unsure_until("Sign in")})
+    local = StubDecider({"target": _unsure})
+    h = Harness(tmp_path, decider=JevFallbackDecider(jev, local, images=False), threshold=0.5)
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "passed", outcome.actual
+    assert (len(jev.calls), len(local.calls)) == (2, 1)
+
+
+def test_an_unsure_answer_kept_because_the_screenshot_call_failed_is_asked_for_again(tmp_path: Path) -> None:
+    class Flaky(StubDecider):
+        """JEV that is unsure from text alone, fails on the first screenshot, then is sure from the screenshot."""
+
+        async def decide(self, request: Any, *, purpose: str) -> Any:
+            self._error = DecisionUnavailable("timed out") if len(self.calls) == 1 else None
+            return await super().decide(request, purpose=purpose)
+
+    def answer(request: Any, qid: str) -> Any:
+        return _unsure_until("Sign in")(request, qid) if request.has_images() else _unsure(request, qid)
+
+    jev, local = Flaky({"target": answer}), StubDecider({"target": _unsure})
+    h = Harness(tmp_path, decider=JevFallbackDecider(jev, local, images=True), threshold=0.5)
+    h.deps.images = True
+
+    outcome = h.run(Step(action='click "Sign in"'))
+
+    assert outcome.status == "passed", outcome.actual
+    assert [call.request.has_images() for call in jev.calls] == [False, True, False, True]
+    assert not local.calls
 
 
 def test_rows_are_offered_in_page_order_without_ranking(tmp_path: Path) -> None:

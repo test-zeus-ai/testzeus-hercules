@@ -216,9 +216,12 @@ flowchart TD
 - **dispose** decides what a failure leads to. **recover** looks again (after a short wait
   on a first miss, by scrolling after later ones) and asks the decider again without the
   elements that already failed, at most `max_recoveries` (2) times per action and
-  `max_actions` (6) actions. **reread** asks the local model once to plan what the step
-  still needs on the page as it is, given what was already done. Actions that already
-  succeeded are never repeated.
+  `max_actions` (6) actions. When the decider was unsure, each new look comes after a short
+  wait, and the same question is asked again only if the page (its elements or its
+  screenshot) changed or a call for the first answer had failed; otherwise the first answer
+  is weighed again against the new layout. **reread** asks the local model once to plan what
+  the step still needs on the page as it is, given what was already done. Actions that
+  already succeeded are never repeated.
 - A continuation or re-read plans for **the current step's words only**. The model is given
   the step's text, how the case reading read it, what was done, and the case's earlier steps
   as "already done: never repeat them". Each planned action must quote, in a `because` field,
