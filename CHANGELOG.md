@@ -16,6 +16,11 @@
   Export the run again to get the corrected code.
 - **One Content-Type per form**: a form step that sets its own `content-type` header in lower case no longer
   sends a second, default one.
+- **WebRouter's `kernel` backend opens a session**: `hercules cloud run <run> --cloud webrouter` could not open a
+  session on `kernel` and failed before it reached Kernel, because the exported `conftest.py` set `timeout`, which
+  WebRouter does not take for Kernel. It now sets Kernel's idle limit, `idle_timeout`: the session ends after 30
+  minutes with no client connected. `hercules cloud run` writes the corrected `conftest.py` itself; write a project
+  saved with `hercules cloud bundle` again.
 
 ## 2.3.2 (2026-12-22)
 
