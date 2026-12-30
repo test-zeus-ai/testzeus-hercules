@@ -142,7 +142,8 @@ What to expect:
 - **The session is always released.** It ends when the test run ends: passed, failed or stopped.
   Hercules stops a cloud run with SIGTERM, which the test turns into an interrupt so its
   teardown still runs, and kills it 5 seconds later. Each session is also opened with a
-  30-minute limit, so the backend ends it on its own if the test process is killed.
+  30-minute limit, so the backend ends it on its own if the test process is killed. On `kernel`,
+  which takes only an idle limit, the 30 minutes start when the last client disconnects.
 - **Check the local browser before running a test.** `hercules cloud check webrouter --launch`
   starts a temporary Chromium on this machine, checks that Playwright can connect over CDP, and
   closes it. Plain `hercules cloud check webrouter` reports the configured backend and installation

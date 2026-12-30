@@ -189,10 +189,19 @@ export function errorLine(message: string | null | undefined): number | null {
   return match ? Number(match[1]) : null;
 }
 
-const ENV_TAG = /@env:\S+/g;
+/** An `@env:` tag, ending where the next tag starts, since `@a@b` is two tags. */
+const ENV_TAG = /@env:[^\s@]+/g;
+
+/** A line split into what Gherkin reads and its comment: a `#` line, or a ` #` after the tags on a tag line. */
+function splitComment(line: string): [string, string] {
+  if (/^\s*#/.test(line)) return ["", line];
+  const at = /^\s*@/.test(line) ? line.search(/\s#/) : -1;
+  return at < 0 ? [line, ""] : [line.slice(0, at), line.slice(at)];
+}
 
 export function environmentTag(gherkin: string): string | null {
-  const found = [...gherkin.matchAll(ENV_TAG)].at(-1);
+  const read = gherkin.split("\n").map((line) => splitComment(line)[0]).join("\n");
+  const found = [...read.matchAll(ENV_TAG)].at(-1);
   return found ? found[0].slice("@env:".length) : null;
 }
 
@@ -200,16 +209,25 @@ export function withEnvironmentTag(gherkin: string, name: string): string {
   const tag = `@env:${name}`;
   if (environmentTag(gherkin) !== null) {
     let first = true;
-    return gherkin.replace(/([ \t]*)@env:\S+/g, (_match, space: string) => {
-      const kept = first ? `${space}${tag}` : "";
-      first = false;
-      return kept;
-    });
+    return gherkin
+      .split("\n")
+      .map((line) => {
+        const [read, comment] = splitComment(line);
+        return (
+          read.replace(/([ \t]*)@env:[^\s@]+/g, (_match, space: string) => {
+            const kept = first ? `${space}${tag}` : "";
+            first = false;
+            return kept;
+          }) + comment
+        );
+      })
+      .join("\n");
   }
   const lines = gherkin.split("\n");
   const feature = lines.findIndex((line) => /^\s*Feature:/.test(line));
   if (feature > 0 && lines[feature - 1].trim().startsWith("@")) {
-    lines[feature - 1] = `${lines[feature - 1].trimEnd()} ${tag}`;
+    const [read, comment] = splitComment(lines[feature - 1]);
+    lines[feature - 1] = `${read.trimEnd()} ${tag}${comment}`;
     return lines.join("\n");
   }
   const at = Math.max(feature, 0);
