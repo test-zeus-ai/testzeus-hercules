@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -315,8 +316,8 @@ class Writer:
             for name, value in body.items()
         )
 
-    def form_fields(self, body: dict[str, Any]) -> list[tuple[str, str]]:
-        """A URL-encoded body's fields as (name, value) expressions; a list stays one (the helper sends a field per item)."""
+    def form_fields(self, body: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """The fields of a URL-encoded body or a query as (name, value) expressions; a list stays one (the helper sends a field per item)."""
         return [(self.expr(str(name)), "[" + ", ".join(map(self.form_item, value)) + "]" if isinstance(value, list) else self.form_item(value)) for name, value in body.items()]
 
     def form_item(self, value: Any) -> str:
@@ -324,6 +325,10 @@ class Writer:
             return self.expr(value, typed="{{" in value)
         # An object is written as text only once its references are resolved, as the run did.
         return self.json_value(value, sent=True) if isinstance(value, (dict, list)) and self.refers(value) else self.string(form_text(value))
+
+    def query_plain(self, query: Mapping[str, str | list[str]]) -> bool:
+        """Whether every query value is text known here: no saved value sent with its type, no list without items."""
+        return all(value != [] and not any(map(self.saved_as_typed, value if isinstance(value, list) else [value])) for value in query.values())
 
     def url_expr(self, url: str) -> str:
         """A navigation address: relative ones are joined to the base URL as the run did."""
