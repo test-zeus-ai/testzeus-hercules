@@ -26,7 +26,7 @@ messages and headings. Recovery is bounded per action: re-perceive (after a shor
 a first miss, scrolling after later ones) and decide again without the elements that
 failed, at most ``max_recoveries`` times and ``max_actions`` actions. A question the
 decider was unsure of is asked again only once the page changed (or when a call for the
-first answer had failed). When acting on the
+first answer had failed); until then its answer is weighed against each new look. When acting on the
 case reading still fails (at once, for a control the reading only inferred), the step is
 read once more on the page as it is (``reread``): the model plans what the step still
 needs, given what was done. A failure never repeats the actions that already succeeded, and a click or
@@ -315,9 +315,10 @@ class StepState(TypedDict, total=False):
     excluded: frozenset[int]
     recoveries: int
     # The target question of the last look (see ``question_key``; empty when a call for it failed, so it may be asked
-    # again) and, per question answered without enough confidence, why: it is not asked again about an unchanged page.
+    # again) and the answers given without enough confidence, by question: an unchanged question is not asked again, but
+    # its answer is weighed against each new look, since the gate also reads what the question leaves out (full boxes).
     question: str
-    unsure: Mapping[str, str]
+    unsure: Mapping[str, Decision]
     actions: int
     decisions: int
     outcome: Outcome | None
@@ -1157,8 +1158,8 @@ class StepRunner(AutomationRecorder):
         groups = build_step_requests(spec, state["snapshot"], images=deps.images, exclude=_excluded_mds(state["snapshot"], state["excluded"]))
         question = question_key(groups)
         if question in state["unsure"]:
-            logger.info("step %d: the page did not change since the unsure answer; not asking the same question again", state["index"])
-            return {"decision": None, "question": question}
+            logger.info("step %d: the question did not change since the unsure answer; weighing that answer again instead of asking", state["index"])
+            return {"decision": state["unsure"][question], "question": question}
         started = time.perf_counter()
         built, decision, made = await self._pick(spec, state, groups)
         asked = len(made)
@@ -1216,9 +1217,7 @@ class StepRunner(AutomationRecorder):
 
     async def _gate(self, state: StepState) -> dict[str, Any]:
         deps, intent, decision = self.deps, state["intent"], state["decision"]
-        assert intent is not None
-        if decision is None:  # the page is as it was when the decider was unsure: look again after a pause, without asking
-            return self._unsure(state["unsure"][state["question"]])
+        assert intent is not None and decision is not None
         threshold = deps.threshold_by_engine(decision.engine) if deps.threshold_by_engine is not None else deps.threshold
         result = _pooled(gate_target(decision, threshold), decision, state["snapshot"], threshold)
         if not result.accepted:
@@ -1227,9 +1226,9 @@ class StepRunner(AutomationRecorder):
                     return {"md": None, **await self._assert_now(state, None)}
                 return {"md": None}  # fall back to a text visibility check
             problem = f'{result.reason} for "{deps.data.redact(intent.target or "")}"'
-            if result.md is not None:
-                remembered = {"unsure": {**state["unsure"], state["question"]: problem}} if state["question"] else {}
-                return {**remembered, **self._unsure(problem)}
+            if result.md is not None:  # not sure enough: give the page a moment to change, then look again
+                remembered = {"unsure": {**state["unsure"], state["question"]: decision}} if state["question"] else {}
+                return {**remembered, "outcome": "recover", "problem": problem, "error_class": "LowConfidence", "scroll": False, "wait_s": deps.limits.miss_wait_s}
             first_miss = state["recoveries"] == 0
             return {
                 "outcome": "recover",
@@ -1255,10 +1254,6 @@ class StepRunner(AutomationRecorder):
         if kind == "upload" and not upload_files(value):
             return {"outcome": "fail", "problem": "the step does not say which file to upload", "error_class": "AmbiguousStep"}
         return {"md": result.md, "kind": kind, "value": value}
-
-    def _unsure(self, problem: str) -> dict[str, Any]:
-        """The decider's pick is not sure enough: give the page a moment to change, then look again."""
-        return {"outcome": "recover", "problem": problem, "error_class": "LowConfidence", "scroll": False, "wait_s": self.deps.limits.miss_wait_s}
 
     async def _act(self, state: StepState) -> dict[str, Any]:
         deps, intent, md = self.deps, state["intent"], state["md"]

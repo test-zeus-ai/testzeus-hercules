@@ -296,7 +296,8 @@ def build_step_requests(
 def question_key(requests: Sequence[StepQuestions]) -> str:
     """What these requests ask, screenshot included, as a digest; the snapshot's running number is left out.
 
-    Equal keys mean that asking again would send the same question about the same page.
+    Equal keys mean that asking again would send the same question. The page's layout can still differ: a row
+    gives an element's rounded centre, not its box.
     """
     digest = hashlib.sha256()
     for item in requests:
