@@ -453,7 +453,8 @@ How the file becomes a test case:
   step.
 - Each `Then` line, and the `And`, `But` and `*` lines after it, becomes a `verify` step
   whose `expected` is the line's text.
-- Lines starting with `#` are comments.
+- Lines starting with `#` are comments, and so is everything from a ` #` after the tags
+  on a tag line.
 
 Not supported yet in a runnable `.feature` file: more than one scenario, `Scenario
 Outline` and `Examples`, `Rule`, doc strings (`"""`) except after a step that ends with
