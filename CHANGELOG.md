@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Dates in YAML specs stay as written**: `hercules import openapi` skipped an operation when an example in its
+  body was a date without quotes (`example: 2026-01-15`), sent a date-time in a path or query as
+  `2026-01-15 10:30:00+00:00`, and read a clock time (`10:30`) as the number 630. A YAML spec now gives the same
+  cases as the same spec in JSON, and the schema check of a run reads dates the same way.
+
 ## 2.3.4 (2026-12-30)
 
 - **Exported API queries send what the run sent**: when an API step used a value saved by an earlier step in its
