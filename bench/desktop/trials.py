@@ -1,5 +1,6 @@
 """The desktop preview's release trials, on this machine's real editor (see docs/guide/desktop-testing.md).
 
+    python bench/desktop/trials.py smoke                   # start here on a new machine: about a minute, on every platform
     python bench/desktop/trials.py flows     [--each 10]   # both flows: fresh, with the tester's own tab open, at another scale
     python bench/desktop/trials.py faults    [--each 5]    # five injected faults: none may pass
     python bench/desktop/trials.py takeovers [--each 5]    # six ways to take the desktop back: nothing may be sent after one
@@ -8,7 +9,7 @@ The steps' reading is written out here instead of asking a model, so these trial
 How reliably a model reads the steps is measured separately. Run it from a terminal in the desktop session, and leave the
 desktop alone meanwhile. The editors it starts are its own, and are ended after each trial.
 
-Linux needs a throwaway GNOME session started with ``--unsafe-mode``: that is how a script can take the focus away.
+All but ``smoke`` need a throwaway GNOME session started with ``--unsafe-mode``: that is how a script can take the focus away.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ from testzeus_hercules.kernel.settings import Settings  # noqa: E402
 
 FLOWS = {"ticket": (desk.TICKET, desk.TICKET_READING), "ticket-handover": (desk.HANDOVER, desk.HANDOVER_READING)}
 NOTES = "SENTINEL-4417 the tester's own notes\n"
+# The trials' own editor opens in under a second on Linux; on a new machine the first start of an app may take a while.
+OPEN_S = 5.0 if sys.platform == "linux" else 20.0
 Hook = Callable[["Hooked"], None]
 
 
@@ -97,7 +100,7 @@ class Trial:
         settings = Settings.load(project, env={"HERCULES_HOME": str(project / "home"), "HERCULES_DESKTOP": "1", "HERCULES_TELEMETRY": "0"})
         ctx = RunContext.create(settings)
         self.hooked = Hooked(provider_for(profile, env), after, see)
-        self.grant = self.hooked.grant = desk.grant_for(self.hooked, lock_path(env), limits=DesktopLimits(open_s=5.0, action_s=5.0), profile=profile)
+        self.grant = self.hooked.grant = desk.grant_for(self.hooked, lock_path(env), limits=DesktopLimits(open_s=OPEN_S, action_s=5.0), profile=profile)
         self.model = desk.ScriptedReader(reading)
         began = time.monotonic()
         deps = RunDeps(decider=StubDecider(), interpreter=Interpreter(self.model), desktop=self.grant)  # type: ignore[arg-type]
@@ -317,16 +320,63 @@ def takeovers(each: int, project: Path, tester: Tester) -> dict[str, Any]:
     return report
 
 
+def smoke(project: Path) -> tuple[dict[str, Any], bool]:
+    """The essentials, once each: the machine, the Stop control, both flows, a stale file, and Stop in the middle of a run."""
+    from testzeus_hercules.desktop.contracts import DesktopError
+    from testzeus_hercules.desktop.stop import stop_control
+
+    profile = resolve_profile("native-editor")
+    provider = provider_for(profile, dict(os.environ))
+    probed = provider.probe()
+    provider.detach()
+    report: dict[str, Any] = {"machine": [f"{'ok' if check.ok else 'PROBLEM'}: {check.detail}{f' (fix: {check.fix})' if check.fix else ''}" for check in probed.checks]}
+    if probed.problems:
+        return report, False
+    stop = stop_control(profile.platform)
+    try:
+        report["stop control"] = f"ok: {stop.show(lambda reason: None)}"
+        time.sleep(2)
+    except DesktopError as exc:
+        report["stop control"] = f"PROBLEM: {exc}"
+    finally:
+        stop.hide()
+    stale = FAULTS["stale disk content"]
+    stopped: dict[str, Any] = {"after": {"replace1": lambda hooked: hooked.grant.gate.stop("stopped by the tester (Stop)")}}
+    wanted = (("ticket", "passed", {}), ("ticket-handover", "passed", {"flow": "ticket-handover"}), ("stale file is caught", "failed", stale), ("stop", "cancelled", stopped))
+    good = report["stop control"].startswith("ok")
+    for name, status, options in wanted:
+        trial = Trial(project, **options)
+        right = trial.result.status == status and (status != "cancelled" or trial.sent[-1:] == ["replace"])
+        if status == "failed":  # for the right reason: what came back is the old text
+            right = right and "Status: Open" in str(trial.failing.actual if trial.failing else "")
+        good = good and right
+        entry: dict[str, Any] = {"ok": right, "status": trial.result.status, "seconds": round(trial.seconds, 1)}
+        if not right:
+            entry.update(
+                steps=[f"{step.index} {step.status}: {step.actual}" for step in trial.result.steps if step.status != "skipped"], hints=trial.result.hints, dispatches=trial.record["dispatches"]
+            )
+        elif trial.record["left_open"]:
+            entry["left open"] = "on purpose: close it without saving"
+        report[name] = entry
+        _say(f"{'ok  ' if right else 'FAIL'} {name}: {trial.result.status}")
+    return report, good
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("suite", choices=("flows", "faults", "takeovers"))
+    parser.add_argument("suite", choices=("smoke", "flows", "faults", "takeovers"))
     parser.add_argument("--each", type=int, default=None)
     parser.add_argument("--condition", choices=("fresh", "warm", "scaled"), default=None, help="flows: only this one (each can run in a session of its own)")
     parser.add_argument("--out", type=Path, default=None, help="write the report here as JSON")
     args = parser.parse_args()
-    if sys.platform != "linux":
-        raise SystemExit("the takeovers are scripted for GNOME only so far: add this platform's before its trials")
-    folder = Path(tempfile.mkdtemp(prefix="hercules-desktop-trials-"))
+    if args.suite != "smoke" and sys.platform != "linux":
+        raise SystemExit("these trials are scripted for GNOME only so far; run `smoke` here")
+    folder = Path(tempfile.mkdtemp(prefix="hercules-desktop-trials-")).resolve()
+    if args.suite == "smoke":
+        began = time.monotonic()
+        report, good = smoke(folder)
+        _report(args, began, report)
+        return 0 if good else 1
     tester = Tester(folder)
     shell("Main.overview.hide(); 1")
     each = args.each or (10 if args.suite == "flows" else 5)
@@ -338,16 +388,22 @@ def main() -> int:
             report = {"faults": faults, "takeovers": takeovers}[args.suite](each, folder, tester)
     finally:
         tester.close()
+    _report(args, began, report)
+    return 0
+
+
+def _report(args: argparse.Namespace, began: float, report: dict[str, Any]) -> None:
     probed = provider_for(resolve_profile("native-editor"), dict(os.environ)).probe()
     text = json.dumps(
         {"suite": args.suite, "os": probed.os_build, "editor": probed.editor_version, "driver": probed.driver, "took_s": round(time.monotonic() - began, 1), "results": report},
         indent=2,
         ensure_ascii=False,
     )
+    for private in {str(Path.home()), str(Path(tempfile.gettempdir()).resolve()), tempfile.gettempdir()}:  # the report is made to be shared
+        text = text.replace(json.dumps(private)[1:-1], "~")
     if args.out:
         args.out.write_text(text + "\n", encoding="utf-8")
     print(text)
-    return 0
 
 
 if __name__ == "__main__":

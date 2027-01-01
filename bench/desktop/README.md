@@ -2,6 +2,26 @@
 
 Release trials for the [desktop preview](../../docs/guide/desktop-testing.md), on the real editor of the machine they run on.
 
+## On a new machine, start here
+
+From a clone of the repository, in a terminal on the desktop, with [uv](https://docs.astral.sh/uv/) installed:
+
+```bash
+uv sync --python 3.13 --extra desktop
+uv run python bench/desktop/trials.py smoke
+```
+
+It needs no model and takes about a minute. It checks the machine, shows the Stop control, runs both flows, makes sure a stale
+file is caught, and stops a run half way. Leave the editor's window in front meanwhile. It prints one report, with your
+home folder masked. The last run leaves its document open on purpose; close it without saving.
+
+On macOS, give your terminal app the Accessibility permission first: System Settings > Privacy & Security > Accessibility.
+
+On Windows, stay signed in at the console or keep the remote session open and in view. Closing a Remote Desktop window locks
+the desktop, and Hercules then refuses to run.
+
+## Release trials
+
 | Command | What it does | Threshold, per platform |
 |---|---|---|
 | `python bench/desktop/trials.py flows --each 10` | Both flows, 10 times each: fresh, with the tester's own tab open, and at another display scale | 29 of 30 per flow |
