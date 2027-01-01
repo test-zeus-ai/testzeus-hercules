@@ -37,8 +37,12 @@ Set `HERCULES_DESKTOP=1`, install the `desktop` extra, and leave the desktop alo
 only. Two faults (wrong owner, missing read) are played between the adapter and the session, since an editor cannot be made to
 show them on demand. The others happen in the real editor or on the real disk.
 
-`trials.py` is scripted for GNOME. For Windows and macOS, add a way to open the tester's own document, to take the focus and to
-change the display scale. Everything else is shared.
+On Windows and macOS the run shares the editor with the tester, so the trials keep a document of the tester's open beside it and
+check that it stays open and unchanged, and that the clipboard does. They end the editor between runs, with whatever is open in
+it: they refuse to start without `--throwaway`, which is for a machine without anyone's work. Display scale and the stale tab
+are GNOME only; on the others another document taking the front is one of the takeovers.
+
+`python bench/desktop/command.py` drives `hercules run` itself: the start screen, a whole run, and Ctrl+C in the middle of one.
 
 ## A throwaway GNOME session
 
@@ -53,5 +57,18 @@ A headless session has no keyboard, and without one GNOME gives no window the fo
 
 ## Results so far
 
-Ubuntu 24.04.5, GNOME Text Editor 46.3, headless GNOME 46 on Wayland, 1 January 2027: 60 of 60 flows passed, 0 of 25 faults
-passed, and nothing was sent after any of 25 takeovers; 5 of 5 second runs were refused. Windows and macOS: not run yet.
+1 January 2027. Nobody was using these machines: they were hosted, or headless.
+
+| Editor | Machine | Flows passed | Faults passed (should be 0) | Sent after a takeover (should be 0) |
+|---|---|---|---|---|
+| GNOME Text Editor 46.3 | Ubuntu 24.04.5, headless GNOME 46 on Wayland | 60 of 60 | 0 of 25 | 0 in 25 |
+| TextEdit 1.20 | macOS 26.7.3, Apple silicon | 60 of 60 | 0 of 20 | 0 in 25 |
+| Notepad 11.2609 (Windows 11's, with tabs) | Windows Server 2025, x64 | 59 of 60, then 60 of 60 | 0 of 20 | 0 in 20 |
+| Notepad, classic | Windows Server 2025, x64 | 60 of 60 | 0 of 20 | 0 in 20 |
+
+A second run at the same time was refused in 5 of 5 trials on each. The tester's own document, and the clipboard, were never
+touched. The one flow that did not pass stopped because the focus seemed lost right after saving; since then the adapter waits
+for Notepad's menu to close, and the flow passed 60 more times.
+
+Still to do: a Windows 11 PC, and a tester's own computer on each platform. GitHub's Windows 11 machines (ARM) do not let a
+program bring Notepad to the front, so Hercules refuses to work there.
