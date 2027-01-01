@@ -559,13 +559,14 @@ def test_a_secret_is_masked_when_the_case_itself_closes_the_document(tmp_path: P
     assert "Status: ******" in document and "fake-pin-889133" not in document
 
 
-def test_losing_the_focus_right_after_an_edit_stops_the_run_even_when_it_comes_back(tmp_path: Path) -> None:
+@pytest.mark.parametrize("late", [False, True], ids=["the edit shows at once", "the edit shows only later"])
+def test_losing_the_focus_right_after_an_edit_stops_the_run_even_when_it_comes_back(tmp_path: Path, late: bool) -> None:
     def leave(editor: FakeEditor) -> None:
-        editor.front, away = False, editor.looks + 1
+        editor.front, editor.unreadable, away = False, late, editor.looks + 1
 
         def back(editor: FakeEditor) -> None:
-            if editor.looks >= away:  # one look sees the edited text without the focus, the next one has it again
-                editor.front = True
+            if editor.looks >= away:  # one look has no focus, the next one has it again and shows the edited text
+                editor.front, editor.unreadable = True, False
 
         editor.before["observe"] = back
 

@@ -307,7 +307,7 @@ class DesktopSession:
             return lambda: self.provider.replace(seen, start, end, text)
 
         await self._send(work, operation.kind, plan)
-        seen = await self._wait(lambda look: look.text == planned[0], self.limits.action_s)
+        seen = await self._wait(lambda look: look.text == planned[0] or takeover(look, self._document) is not None, self.limits.action_s)
         problem = takeover(seen, self._document)
         if seen.text == planned[0]:
             self._known = (*self._known, f"{planned[0]}\n" if self.profile.hides_final_newline else planned[0])
