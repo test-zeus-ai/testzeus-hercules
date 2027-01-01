@@ -326,3 +326,34 @@ def test_a_failed_run_is_exported_for_a_cloud_only_when_allowed() -> None:
 
 def test_the_runner_supplies_the_app_id() -> None:
     assert APP_ENV == "APPIUM_APP" and RUNNER_SET_ENV == frozenset({"APPIUM_APP"})
+
+
+@pytest.mark.parametrize("region", ["eu-central-1", "us-east-4"])
+def test_saucelabs_export_uses_the_requested_region_hub(tmp_path: Path, region: str) -> None:
+    app, server = RUNS["local"]
+    exported = appium_export_for_cloud(_run_on(app, server), "saucelabs", sauce_region=region)
+    compile(exported.code, exported.filename, "exec")
+    _black(exported.code, tmp_path)
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.{region}.saucelabs.com:443/wd/hub")' in exported.code
+
+
+def test_saucelabs_export_preserves_recorded_region_unless_overridden_and_rejects_unknown_region() -> None:
+    eu_hub = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
+    eu_run = _run_on({"platform": "android", "app": "storage:abc", "cloud": "saucelabs"}, {"url": eu_hub, "provider": "saucelabs"})
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in appium_export_for_cloud(eu_run, "saucelabs").code
+    overridden = appium_export_for_cloud(eu_run, "saucelabs", sauce_region="us-east-4").code
+    assert 'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.us-east-4.saucelabs.com:443/wd/hub")' in overridden
+    with pytest.raises(ValueError, match="unknown Sauce Labs region"):
+        appium_export_for_cloud(eu_run, "saucelabs", sauce_region="ap-south-1")
+
+
+def test_cloud_runner_mobile_bundle_propagates_configured_saucelabs_region(tmp_path: Path) -> None:
+    from testzeus_hercules.clouds.bundle import MobileOptions, WebOptions
+    from testzeus_hercules.clouds.runner import CloudRuns
+
+    env = {"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_EGRESS": "hybrid", "SAUCE_USERNAME": USER, "SAUCE_ACCESS_KEY": KEY, "SAUCE_REGION": "eu-central-1"}
+    config = Settings.load(tmp_path, env=env)
+    runner = CloudRuns(tmp_path / "cloud-runs", config, env, tmp_path)
+    bundle = runner.bundle(_run_on(*RUNS["local"]), "saucelabs", WebOptions(), MobileOptions())
+    code = bundle.files[bundle.export.filename]
+    assert 'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub")' in code

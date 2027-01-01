@@ -779,11 +779,11 @@ def _sauce_bundle(result: RunResult, exported: ExportResult, options: WebOptions
     return Bundle("saucelabs", "web", "saucectl", files, exported, exported.filename, exported.env)
 
 
-def mobile_bundle(result: RunResult, cloud: CloudId, options: MobileOptions, *, allow_failed: bool = False) -> Bundle:
+def mobile_bundle(result: RunResult, cloud: CloudId, options: MobileOptions, *, sauce_region: str | None = None, allow_failed: bool = False) -> Bundle:
     """The native app project for ``cloud``: the Appium export targeting it."""
     from testzeus_hercules.clouds.mobile import appium_export_for_cloud
 
-    exported = appium_export_for_cloud(result, cloud, device=options.device, platform_version=options.platform_version, allow_failed=allow_failed)
+    exported = appium_export_for_cloud(result, cloud, device=options.device, platform_version=options.platform_version, sauce_region=sauce_region, allow_failed=allow_failed)
     info = cloud_info(cloud)
     readme = "\n".join(
         [
