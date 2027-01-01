@@ -87,6 +87,43 @@ jobs:
           path: test-results.xml
           retention-days: 14
 
+  # The desktop preview's adapters load the real Windows and macOS interfaces here, which Ubuntu never does. The editors
+  # themselves are driven by the Desktop trials workflow, started by hand.
+  desktop:
+    name: desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked --extra desktop
+      - name: Hercules starts, and doctor reaches the desktop
+        env:
+          HERCULES_DESKTOP: "1"
+          HERCULES_TELEMETRY: "0"
+          FORCE_COLOR: ""
+        run: |
+          uv run --no-sync hercules run --help > /dev/null
+          uv run --no-sync hercules doctor > doctor.txt || true # no model answers here, so doctor as a whole fails
+          cat doctor.txt
+          grep -E "^ +(ok|WARN) +desktop " doctor.txt
+          ! grep "desktop extra is not installed" doctor.txt
+      - name: Desktop tests
+        run: uv run --no-sync pytest -q tests/v2/test_desktop_core.py tests/v2/test_desktop_providers.py tests/v2/test_desktop_run.py
+
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15

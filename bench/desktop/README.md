@@ -42,6 +42,9 @@ check that it stays open and unchanged, and that the clipboard does. They end th
 it: they refuse to start without `--throwaway`, which is for a machine without anyone's work. Display scale and the stale tab
 are GNOME only; on the others another document taking the front is one of the takeovers.
 
+The Desktop trials workflow runs these on GitHub's macOS and Windows machines. Start it from the Actions tab after a change to
+`testzeus_hercules/desktop`: CI checks the adapters against fakes only.
+
 `python bench/desktop/command.py` drives `hercules run` itself: the start screen, a whole run, and Ctrl+C in the middle of one.
 
 ## A throwaway GNOME session

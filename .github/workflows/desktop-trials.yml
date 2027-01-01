@@ -10,9 +10,6 @@ on:
         description: The complete release trials, not only the smoke test (about 25 minutes)
         type: boolean
         default: false
-  push: # temporary, while the pull request is reviewed
-    branches: [claude/desktop-preview]
-    paths: [.github/workflows/desktop-trials.yml, "testzeus_hercules/desktop/**", "bench/desktop/**"]
 
 permissions:
   contents: read
@@ -48,41 +45,32 @@ jobs:
           version: "0.13.8"
           python-version: "3.13"
           enable-cache: false
-      - run: uv sync --locked --extra desktop
+      - run: uv sync --locked --no-dev --extra desktop
       - name: Install Windows 11's Notepad
         if: matrix.editor == 'Windows 11 Notepad'
         shell: pwsh
         run: winget install --id 9MSMLRH6LZF3 --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity
-      - name: Desktop tests
-        continue-on-error: true
-        timeout-minutes: 8
-        run: uv run --no-sync pytest -q -p no:warnings --tb=short tests/v2/test_desktop_core.py tests/v2/test_desktop_providers.py tests/v2/test_desktop_run.py
       - name: How the editor looks
         continue-on-error: true
         timeout-minutes: 3
         run: uv run --no-sync python bench/desktop/outline.py
       - name: Smoke test
-        continue-on-error: ${{ github.event_name == 'push' }}
         timeout-minutes: 6
         run: uv run --no-sync python bench/desktop/trials.py smoke --throwaway
       - name: hercules run
-        continue-on-error: ${{ github.event_name == 'push' }}
         timeout-minutes: 4
         env:
           PYTHONUTF8: "0" # as on a tester's machine
         run: uv run --no-sync python bench/desktop/command.py --throwaway
       - name: Flows
-        if: inputs.full || github.event_name == 'push'
-        continue-on-error: ${{ github.event_name == 'push' }}
+        if: inputs.full
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py flows --each 15 --throwaway
       - name: Faults
-        if: inputs.full || github.event_name == 'push'
-        continue-on-error: ${{ github.event_name == 'push' }}
+        if: inputs.full
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py faults --each 5 --throwaway
       - name: Takeovers
-        if: inputs.full || github.event_name == 'push'
-        continue-on-error: ${{ github.event_name == 'push' }}
+        if: inputs.full
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py takeovers --each 5 --throwaway
