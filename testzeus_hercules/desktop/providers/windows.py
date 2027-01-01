@@ -225,6 +225,11 @@ class WindowsProvider:
             raise UnsupportedControl("the File menu has no single Save item")
         if not items[0].invoke():
             raise UncertainDispatch("Save did not confirm")
+        # The menu is this adapter's own: let it close, so that it is not taken for another window with the focus. Only a
+        # wait: when the focus went somewhere else, the next look finds it there.
+        deadline = time.monotonic() + _MENU_S
+        while (self._save_items(window) or self._connect().foreground() != window.handle) and time.monotonic() < deadline:
+            time.sleep(0.05)
 
     def _save_items(self, window: Any) -> list[Any]:
         try:

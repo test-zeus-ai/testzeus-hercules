@@ -587,6 +587,25 @@ def test_windows_waits_for_its_menu_to_open(notepad: tuple[WindowsProvider, Fake
     assert ui.save.invoked == 1 and len(looks) == 3
 
 
+@pytest.mark.parametrize("closes", [True, False])
+def test_windows_lets_its_own_menu_close_after_saving(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch, closes: bool) -> None:
+    provider, ui = notepad
+    seen, now = provider.observe(), [0.0]
+    monkeypatch.setattr(ui.save, "on_invoke", lambda: setattr(ui, "front", 2))  # the menu still has the focus
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+        if closes and now[0] > 0.2:
+            ui.front = 1
+            if ui.popup in ui.all:
+                ui.all.remove(ui.popup)
+
+    monkeypatch.setattr(windows.time, "sleep", sleep)
+    monkeypatch.setattr(windows.time, "monotonic", lambda: now[0])
+    provider.save(seen)
+    assert provider.observe().foreground is closes and now[0] < windows._MENU_S + 0.1 and ui.save.invoked == 1
+
+
 def test_a_document_never_seen_is_not_called_closed(tmp_path: Path) -> None:
     for provider in (WindowsProvider(FakeUi(tmp_path / "a.txt")), MacProvider(FakeAx(tmp_path / "b.txt"))):
         assert provider.closed() is False

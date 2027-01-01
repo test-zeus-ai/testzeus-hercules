@@ -65,6 +65,17 @@ def _for_throwaway(probed: Probe) -> Probe:
     return replace(probed, checks=tuple(check for check in probed.checks if check.name not in ("user", "system")))
 
 
+def _window_in_front(editor: int | None) -> str:
+    """Windows: the kind of window that has the focus, and whether it is the editor's own."""
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    handle, name, owner = user32.GetForegroundWindow(), ctypes.create_unicode_buffer(256), ctypes.c_ulong()
+    user32.GetClassNameW(ctypes.c_void_p(handle), name, 256)
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(handle), ctypes.byref(owner))
+    return f"{name.value or 'none'} ({'the editor' if owner.value == editor else 'another program'})"
+
+
 class Hooked:
     """The real adapter, with something happening right after one of its calls."""
 
@@ -74,6 +85,7 @@ class Hooked:
         self.grant: DesktopGrant | None = None
         self.seen: Observation | None = None
         self.changed_at: float | None = None
+        self.focus_went_to: list[str] = []
 
     def __getattr__(self, name: str) -> Any:
         target = getattr(self.inner, name)
@@ -94,6 +106,8 @@ class Hooked:
 
     def observe(self) -> Observation:
         seen = self.inner.observe()
+        if sys.platform == "win32" and seen.window is not None and not seen.foreground:
+            self.focus_went_to.append(_window_in_front(seen.pid))
         self.seen = self.see(self, seen) if self.see is not None else seen
         return self.seen
 
@@ -316,14 +330,14 @@ def _say(line: str) -> None:
     print(line, flush=True)
 
 
-def flows(each: int, project: Path, tester: Tester | SharedEditorTester, conditions: Sequence[str] = ("fresh", "warm", "scaled")) -> dict[str, Any]:
+def flows(each: int, project: Path, tester: Tester | SharedEditorTester, conditions: Sequence[str] = ("fresh", "warm", "scaled"), only: Sequence[str] = ()) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for condition in conditions:
         if condition == "warm":
             tester.open()
         if condition == "scaled":
             set_scale(2.0)
-        for flow in FLOWS:
+        for flow in only or FLOWS:
             entry = report.setdefault(flow, {"passed": 0, "of": 0, "seconds": [], "retries": 0, "disturbed": [], "leaks": 0, "problems": []})
             for _ in range(each):
                 if condition == "fresh":
@@ -335,7 +349,8 @@ def flows(each: int, project: Path, tester: Tester | SharedEditorTester, conditi
                 entry["retries"] += sum(item["outcome"] == "not_sent" for item in trial.record["dispatches"])
                 entry["leaks"] += trial.leaks()
                 if trial.result.status != "passed":
-                    entry["problems"].append(f"{condition}: {trial.failing.actual if trial.failing else trial.result.hints[:1]}")
+                    went = f" [focus: {', '.join(dict.fromkeys(trial.hooked.focus_went_to[-5:]))}]" if trial.hooked.focus_went_to else ""
+                    entry["problems"].append(f"{condition}: {trial.failing.actual if trial.failing else trial.result.hints[:1]}{went}")
                 if condition == "warm":
                     entry["disturbed"] += tester.changed()
             _say(f"{condition:7} {flow:16} {entry['passed']}/{entry['of']} so far")
@@ -489,6 +504,7 @@ def main() -> int:
     parser.add_argument("suite", choices=("smoke", "flows", "faults", "takeovers"))
     parser.add_argument("--each", type=int, default=None)
     parser.add_argument("--condition", choices=("fresh", "warm", "scaled"), default=None, help="flows: only this one (each can run in a session of its own)")
+    parser.add_argument("--flow", choices=tuple(FLOWS), default=None, help="flows: only this one")
     parser.add_argument("--out", type=Path, default=None, help="write the report here as JSON")
     parser.add_argument("--throwaway", action="store_true", help="for a hosted machine that is thrown away afterwards: allow an administrator and Windows Server, and end the editor between runs")
     args = parser.parse_args()
@@ -510,7 +526,7 @@ def main() -> int:
     began = time.monotonic()
     try:
         if args.suite == "flows":
-            report = flows(each, folder, tester, (args.condition,) if args.condition else ("fresh", "warm", "scaled") if linux else ("fresh", "warm"))
+            report = flows(each, folder, tester, (args.condition,) if args.condition else ("fresh", "warm", "scaled") if linux else ("fresh", "warm"), (args.flow,) if args.flow else ())
         else:
             report = {"faults": faults, "takeovers": takeovers}[args.suite](each, folder, tester)
     finally:

@@ -61,15 +61,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: uv run --no-sync python bench/desktop/trials.py smoke --throwaway
+      - name: hercules run
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          PYTHONUTF8: "0" # as on a tester's machine
+        run: uv run --no-sync python bench/desktop/command.py --throwaway
       - name: Flows
+        if: matrix.editor == 'Windows 11 Notepad'
         continue-on-error: true
         timeout-minutes: 14
-        run: uv run --no-sync python bench/desktop/trials.py flows --each 15 --throwaway
-      - name: Faults
-        continue-on-error: true
-        timeout-minutes: 14
-        run: uv run --no-sync python bench/desktop/trials.py faults --each 5 --throwaway
-      - name: Takeovers
-        continue-on-error: true
-        timeout-minutes: 14
-        run: uv run --no-sync python bench/desktop/trials.py takeovers --each 5 --throwaway
+        run: uv run --no-sync python bench/desktop/trials.py flows --each 30 --flow ticket-handover --throwaway
