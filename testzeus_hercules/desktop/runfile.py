@@ -10,8 +10,10 @@ from __future__ import annotations
 import os
 import secrets
 import stat
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 MAX_BYTES = 1024 * 1024
 _BOM = b"\xef\xbb\xbf"
@@ -69,6 +71,17 @@ class RunFile:
         with open(os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as handle:
             handle.write(text.encode("utf-8"))
         return cls(folder, name, (info.st_dev, info.st_ino))
+
+    def mask(self, redact: Callable[[str], str]) -> None:
+        """Write the closed document again with secret values masked, as in the run's other evidence. Nothing to mask, or a
+        file that is not the run's any more: it stays as it is."""
+        with suppress(FileTampered, FileUnreadable, NotPlainText, OSError):
+            text = self.read().text
+            masked = redact(text)
+            if masked != text:
+                flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                with open(os.open(self.path, flags), "wb") as handle:
+                    handle.write(masked.encode("utf-8"))
 
     def read(self) -> FileState:
         try:

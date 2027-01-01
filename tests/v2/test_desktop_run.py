@@ -137,7 +137,7 @@ def _second_tab(editor: FakeEditor) -> None:
 @pytest.mark.parametrize(
     ("hooks", "step", "status", "said"),
     [
-        ({"after": {"close": _restore}}, 5, "failed", "line 2 is 'Status: Open', not 'Status: Resolved'"),
+        ({"after": {"close": _restore}}, 4, "failed", "no longer holds what was saved: line 2 is 'Status: Open', not 'Status: Resolved'"),
         ({"after": {"save": _other_document}}, 4, "blocked", "another document is in front"),
         ({"after": {"launch": _truncate}}, 4, "failed", "does not show what is on disk: the text ends early after line 1"),
         ({"after": {"launch": _unreadable}}, 4, "unverified", "could not be read"),
@@ -171,8 +171,7 @@ def test_an_old_file_under_a_right_looking_editor_never_passes(tmp_path: Path) -
     assert json.loads((later.dir / "steps" / "6" / "assertions.json").read_text())["first_failing"] == "file_approved"
 
 
-@pytest.mark.parametrize("stale", [True, False])
-def test_nothing_is_checked_while_the_reopened_editor_is_still_loading(tmp_path: Path, stale: bool) -> None:
+def test_nothing_is_checked_while_the_reopened_editor_is_still_loading(tmp_path: Path) -> None:
     """An empty page shows no "Status: Open" either: a check that a text is gone must wait for the document."""
     text = TICKET.replace("the editor shows the complete approved ticket", 'the editor no longer shows "Status: Open" but still shows "Owner: Support"')
     answer = TICKET_READING.but(5, StepAnswer(checks=[check("editor", "absent", "Status: Open"), check("editor", "contains", "Owner: Support")]))
@@ -188,9 +187,42 @@ def test_nothing_is_checked_while_the_reopened_editor_is_still_loading(tmp_path:
 
             editor.before["observe"] = look
 
-    run = Run(tmp_path, FakeEditor(after={"launch": load_late, **({"close": _restore} if stale else {})}), text=text, answer=answer)
+    run = Run(tmp_path, FakeEditor(after={"launch": load_late}), text=text, answer=answer)
 
-    assert run.step(5).status == ("failed" if stale else "passed") and run.result.status == ("failed" if stale else "passed")
+    shown = [entry for entry in json.loads((run.dir / "steps" / "5" / "assertions.json").read_text())["assertions"]]
+    assert run.result.status == "passed" and [entry["verdict"] for entry in shown] == ["passed", "passed"]
+    assert run.editor.before == {}  # the text had loaded before anything was checked
+
+
+@pytest.mark.parametrize("when", ["close", "launch", "check"])
+def test_a_lost_edit_fails_even_when_the_checks_hold_for_the_old_text_too(tmp_path: Path, when: str) -> None:
+    """Both checks look for a text that was there before the edit: only what was saved can tell."""
+    text = TICKET.replace("the editor shows the complete approved ticket", 'the editor shows "Ticket: TZ-1042"').replace(
+        "the saved file matches the complete approved ticket", 'the saved file has "Owner: Support"'
+    )
+    answer = TICKET_READING.but(5, StepAnswer(checks=[check("editor", "contains", "Ticket: TZ-1042")])).but(6, StepAnswer(checks=[check("file", "contains", "Owner: Support")]))
+
+    def lose(editor: FakeEditor) -> None:
+        if when == "close" or editor.calls.count("launch") == 2:
+            _restore(editor)
+            if when == "launch":
+                editor.text = TICKET_BEFORE.removesuffix("\n")
+
+    hooks: dict[str, Any] = {"after": {when: lose}}
+    if when == "check":  # after the reopening, before the file is checked
+        seen = {"looks": 0}
+
+        def late(editor: FakeEditor) -> None:
+            if editor.calls.count("launch") == 2:
+                seen["looks"] += 1
+                if seen["looks"] == 3:
+                    _restore(editor)
+
+        hooks = {"before": {"observe": late}}
+    run = Run(tmp_path, FakeEditor(**hooks), text=text, answer=answer)
+
+    step = run.step(6 if when == "check" else 4)
+    assert run.result.status == "failed" and step.status == "failed" and "'Status: Open', not 'Status: Resolved'" in (step.actual or "")
 
 
 @pytest.mark.parametrize(
@@ -486,8 +518,8 @@ def test_a_secret_is_typed_but_never_sent_or_written_down(tmp_path: Path) -> Non
     run_dir = ctx.paths.run_dir(ctx.run_id)
 
     assert result.steps[1].status == "passed" and result.status == "failed"  # the approved text has no pin
-    assert "fake-pin-889133" in next((run_dir / "desktop").glob("*.txt")).read_text()
-    evidence = "\n".join(path.read_text(errors="replace") for path in run_dir.rglob("*") if path.is_file() and path.parent.name != "desktop")
+    assert "fake-pin-889133" in editor.saved  # it was typed and saved; the closed document is masked like all other evidence
+    evidence = "\n".join(path.read_text(errors="replace") for path in run_dir.rglob("*") if path.is_file())
     assert "fake-pin-889133" not in evidence and "fake-pin-889133" not in json.dumps(model.requests)
 
 
@@ -502,6 +534,16 @@ def test_a_secret_is_masked_before_a_line_is_quoted_or_cut(tmp_path: Path, secre
 
     (failed,) = [step for step in result.steps if step.status == "failed"]
     assert "line 2 is 'Status: ******'" in (failed.actual or "") and "fake" not in result.model_dump_json()
+
+
+def test_a_document_left_open_keeps_its_secret_and_is_never_served(tmp_path: Path) -> None:
+    from testzeus_hercules.daemon.evidence import resolve_evidence
+
+    run = Run(tmp_path, FakeEditor(after={"save": _set(front=False)}))
+    document = next((run.dir / "desktop").glob("*.txt"))
+    assert run.record["left_open"] == str(document)
+    assert resolve_evidence(run.dir.parent, run.dir.name, f"desktop/{document.name}") is None
+    assert resolve_evidence(run.dir.parent, run.dir.name, "desktop.json") == run.dir / "desktop.json"
 
 
 def test_the_automation_record_is_typed_versioned_and_exports_only_as_the_spec(tmp_path: Path) -> None:

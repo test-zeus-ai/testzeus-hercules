@@ -70,5 +70,10 @@ A second run at the same time was refused in 5 of 5 trials on each. The tester's
 touched. The one flow that did not pass stopped because the focus seemed lost right after saving; since then the adapter waits
 for Notepad's menu to close, and the flow passed 60 more times.
 
+The Windows and macOS trials ran with `--throwaway`, which skips two checks that a real run makes: that the system is Windows
+11, and that Hercules does not run as an administrator. So a standard Windows user, which is what `hercules run` asks for, has
+not been part of a trial. `command.py` passed on all three platforms. `reading.py` has only been tried with a small local
+model (8 of 8 cases), not yet with the model a release would recommend.
+
 Still to do: a Windows 11 PC, and a tester's own computer on each platform. GitHub's Windows 11 machines (ARM) do not let a
 program bring Notepad to the front, so Hercules refuses to work there.

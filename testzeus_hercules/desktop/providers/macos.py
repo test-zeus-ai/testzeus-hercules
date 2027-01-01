@@ -16,7 +16,7 @@ import platform
 import subprocess
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Iterator, Protocol
+from typing import Any, Callable, Iterator, Protocol
 from urllib.parse import unquote, urlsplit
 
 from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
@@ -54,7 +54,6 @@ class MacProvider:
         self._path: Path | None = None
         self._bound = False
         self._snapshots = 0
-        self._front: Any = None  # the run's window at the last look
 
     # ------------------------------------------------------------------ the machine
 
@@ -93,7 +92,7 @@ class MacProvider:
     # ------------------------------------------------------------------ the document
 
     def launch(self, path: Path, private_dir: Path) -> None:
-        self._path, self._bound, self._front = path, False, None
+        self._path, self._bound = path, False
         try:
             self._connect().open(BUNDLE, path)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -117,7 +116,7 @@ class MacProvider:
         ours = self._ours(ax, app)
         if not ours:
             return Observation(snapshot=self._snapshots, alive=True, pid=pid, locked=ax.locked())
-        window = self._front = ours[0]
+        window = ours[0]
         self._bound = True
         areas = [item for item, role in self._walk(ax, window) if role == "AXTextArea"]
         sheets = [item for item in ax.get(window, "AXChildren") or () if ax.get(item, "AXRole") == "AXSheet"]
@@ -195,7 +194,7 @@ class MacProvider:
             raise UnsupportedControl("TextEdit's text area does not take a selection") from None  # nothing was changed
         _sent(lambda: ax.set_text(area, "AXSelectedText", text))
 
-    def save(self, seen: Observation) -> None:
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         ax, app, _, _ = self._owned()
         try:
             menus = [item for item in ax.get(ax.get(app, "AXMenuBar"), "AXChildren") or () if ax.get(item, "AXTitle") == "File"]
@@ -207,6 +206,9 @@ class MacProvider:
         if len(items) != 1:
             raise UnsupportedControl("TextEdit's File menu has no single Save item (this preview needs English labels)")
         if usable:
+            self._owned()  # Save acts on the window in front, and finding it in the menus took a moment
+            if not allowed():
+                raise StaleObservation("the run was stopped while the menu was read")
             _sent(lambda: ax.press(usable[0]))
 
     def close_document(self, seen: Observation) -> None:
@@ -230,7 +232,7 @@ class MacProvider:
             return False
 
     def detach(self) -> None:
-        self._front, self._bound = None, False
+        self._bound = False
 
 
 def _units(text: str) -> int:

@@ -64,7 +64,7 @@ Feature: Support handover
     And the saved file matches the complete approved ticket
 ```
 
-Write steps in your own words, and put the texts to type or find in quotes. A step can open, replace, append a line,
+Write steps in your own words, and put the texts to type or find in "double quotes". A step can open, replace, append a line,
 save, close and reopen. A check can compare the editor or the file with the approved text, or look for a text in it
 ("exactly once").
 
@@ -72,8 +72,8 @@ A case that edits must also prove that the edit survived: it saves, closes, reop
 file for a text that must be there. "The old text is gone" alone proves nothing: an empty file has no old text either.
 Hercules refuses the case otherwise, before it opens anything.
 
-Give each check a step of its own (`Then ...`), and use quotes only for texts to type or to look for. Hercules refuses a
-step when a quoted text would go unused.
+Give each check a step of its own (`Then ...`), and use double quotes only for texts to type or to look for. Hercules refuses
+a step when a text in double quotes would go unused. It does not check this for single quotes, which may be apostrophes.
 
 ### The document
 
@@ -101,8 +101,9 @@ hercules run ticket.feature
 
 Hercules shows the app, the folder, where the steps are sent and how to stop. It starts when you press Enter.
 
-**Leave the editor's window in front.** The run stops for good when another window takes the focus, a dialog opens, another
-document comes to the front, the screen locks or a permission is taken back. Start it again when you are ready.
+**Leave the editor's window in front.** Hercules looks right before and after everything it does in the editor. When another
+window has the focus then, a dialog is open, another document is in front, the screen is locked or a permission was taken
+back, the run stops for good. Start it again when you are ready. Reading the document for a check does not need the focus.
 
 **To stop it yourself**, press Stop in the Hercules notification (Linux) or window (Windows, macOS), or Ctrl+C in the
 terminal. Nothing more is sent after that, even while the model is thinking. An action already sent may still finish.

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol
 
 
 class DesktopError(RuntimeError):
@@ -104,7 +104,9 @@ class DesktopProvider(Protocol):
     def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
         """Replace characters ``start`` to ``end`` of ``seen.text`` with ``text``, through the editor's text control."""
 
-    def save(self, seen: Observation) -> None: ...
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
+        """Save the run's document. Getting to the editor's own Save may take a moment: just before it is used, the document
+        must still be in front and ``allowed`` (the run was not stopped meanwhile)."""
 
     def close_document(self, seen: Observation) -> None:
         """Close the run's document and nothing else."""

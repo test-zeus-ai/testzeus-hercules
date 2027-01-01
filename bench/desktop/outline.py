@@ -60,36 +60,36 @@ def _mac(provider: Any) -> None:
                 print("File menu:", [(read(item, "AXTitle"), read(item, "AXEnabled")) for item in read(group, "AXChildren") or ()])
 
 
-def _windows(provider: Any, name: str) -> None:
+def _windows(provider: Any) -> None:
     from testzeus_hercules.desktop.providers.windows import _ROLES, UiGone
 
     ui = provider._connect()
-    mine = [window for window in ui.windows() if window.class_name == "Notepad" or Path(name).stem in window.name]
-    print("windows that may hold the document", [(window.class_name, window.handle, window.handle == ui.foreground()) for window in mine])
-    for window in mine:
-        for kind in (50010, 50009, 50011, 50018, 50019, 50000, 50004, 50030, 50032, 50033):
-            try:
-                found = window.find([kind])
-            except UiGone as exc:
-                print(kind, "gone", exc)
+    window = provider._find(ui)
+    if window is None:
+        print("the document's window was not found among", sum(item.class_name == "Notepad" for item in ui.windows()), "Notepad windows")
+        return
+    print("the document's window", window.handle, "in front", window.handle == ui.foreground())
+    for kind in (50010, 50011, 50018, 50019, 50000, 50004, 50030, 50032, 50033):
+        for item in window.find([kind])[:_MAX]:
+            if kind == 50019 and not provider._is_ours(item.name):
+                print("  tab (another document: not read)")
                 continue
-            for item in found[:_MAX]:
-                text = item.text() if kind in (50004, 50030) else None
-                print(
-                    f"  {_ROLES.get(kind, kind)} {item.class_name!r} {item.name!r} handle={item.handle} offscreen={item.offscreen} selected={item.selected()}"
-                    + (f" text={text!r}" if text is not None else "")
-                )
-        menus = [item for item in window.find([50011]) if item.name == "File"]
-        if menus:
-            try:
-                print("File menu: expanded", menus[0].expand())
-            except UiGone as exc:
-                print("File menu: not expanded", exc)
-            time.sleep(1)
-            for other in ui.windows():
-                if other.pid == window.pid or other.class_name in ("#32768", "PopupHost"):
-                    print("  ", other.class_name, repr(other.name), "same process" if other.pid == window.pid else "another process", [item.name for item in other.find([50011])])
-            menus[0].collapse()
+            text = item.text() if kind in (50004, 50030) and provider._is_ours(provider._front(window)[0]) else None
+            print(
+                f"  {_ROLES.get(kind, kind)} {item.class_name!r} {item.name!r} handle={item.handle} offscreen={item.offscreen} selected={item.selected()}"
+                + (f" text={text!r}" if text is not None else "")
+            )
+    menus = [item for item in window.find([50011]) if item.name == "File"]
+    if menus:
+        try:
+            print("File menu: expanded", menus[0].expand())
+        except UiGone as exc:
+            print("File menu: not expanded", exc)
+        time.sleep(1)
+        for other in ui.windows():
+            if other.pid == window.pid or other.class_name in ("#32768", "PopupHost"):
+                print("  ", other.class_name, repr(other.name), "same process" if other.pid == window.pid else "another process", [item.name for item in other.find([50011])])
+        menus[0].collapse()
 
 
 def main() -> int:
@@ -118,7 +118,7 @@ def main() -> int:
     if profile.platform == "macos":
         _mac(provider)
     elif profile.platform == "windows":
-        _windows(provider, path.name)
+        _windows(provider)
     elif seen is not None:
         for control in seen.controls:
             print(" ", control.role, repr(control.name), ", ".join(control.actions))

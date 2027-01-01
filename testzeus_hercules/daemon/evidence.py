@@ -59,6 +59,8 @@ def resolve_evidence(runs_dir: Path, run_id: str, relative: str) -> Path | None:
     parts = relative.split("/")
     if len(parts) > _MAX_DEPTH or any(not _SEGMENT.match(part) or ".." in part for part in parts):
         return None
+    if parts[0] == "desktop":  # a desktop run's document: an open one may hold a secret as it was typed
+        return None
     run_dir = runs_dir / run_id
     current = run_dir
     try:

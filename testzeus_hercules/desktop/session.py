@@ -4,7 +4,8 @@ Each step's typed operations (see :mod:`~testzeus_hercules.desktop.reading`) run
 
 1. **look**: a fresh observation of the run's document;
 2. **guard**: the same process, window and document, in front, with no dialog and the session unlocked. Anything
-   else is a takeover: the gate shuts, and the run must be started again, even when the window comes back;
+   else is a takeover: the gate shuts, and the run must be started again, even when the window comes back. A check
+   only reads, so it needs the document but not the focus;
 3. **act**: one dispatch, on the same thread as the look, straight after it. A stale look is taken again at most
    twice within ten seconds. An action that was sent is never sent again;
 4. **verify**: look again until the action's own outcome shows: the edited text, the saved file, the closed or
@@ -148,6 +149,8 @@ class DesktopSession:
         self._started = time.monotonic()
         self._open = False
         self._finished = False
+        # What the run knows the file to hold: the text last confirmed in it, and an edit the editor may save by itself.
+        self._known: tuple[str, ...] = ()
         # One thread for the whole run: Windows' and macOS' interfaces belong to the thread that made them, and a look
         # and the action it allows are never split by another call.
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop")
@@ -174,6 +177,7 @@ class DesktopSession:
     def seed(self) -> RunFile:
         """Write the document the run starts from, in the run's own folder. From here on only the editor writes to it."""
         self.file = RunFile.create(self.evidence.run_dir, self.fixture_name, self.fixture.before)
+        self._known = (self.fixture.before,)
         return self.file
 
     # ------------------------------------------------------------------ a step
@@ -247,6 +251,8 @@ class DesktopSession:
 
     async def _open_document(self, work: _Work, kind: str) -> str:
         assert self.file is not None
+        if kind == "reopen":
+            self._check_unchanged(self._file_or_none())
         path, private = self.file.path, self.file.folder / "editor"
         private.mkdir(mode=0o700, exist_ok=True)
 
@@ -274,6 +280,8 @@ class DesktopSession:
         if not seen.alive:
             raise _StepEnd("error", f"{self.profile.app_name} ended before it showed the document", "EditorEnded")
         if ready(seen):
+            if kind == "reopen":  # what the editor loaded, not only what was there before it did
+                self._check_unchanged(self._file_or_none())
             return f"{'opened' if kind == 'open' else 'reopened'} the document in {self.profile.app_name}"
         problem = takeover(seen, self._document)
         if problem is not None:
@@ -302,6 +310,7 @@ class DesktopSession:
         seen = await self._wait(lambda look: look.text == planned[0], self.limits.action_s)
         problem = takeover(seen, self._document)
         if seen.text == planned[0]:
+            self._known = (*self._known, f"{planned[0]}\n" if self.profile.hides_final_newline else planned[0])
             self._note(work, "edit", "the document changed only where the step says", "it did", "passed", "the editor's text, read again")
             return f"{'replaced' if operation.kind == 'replace' else 'added'} the text"
         if problem is not None:
@@ -332,7 +341,7 @@ class DesktopSession:
             if seen.text is None:
                 raise _StepEnd("unverified", "the document's text could not be read before saving", "MissingObservation")
             shown[:] = [seen.text]
-            return lambda: self.provider.save(seen)
+            return lambda: self.provider.save(seen, lambda: not self.gate.is_shut)
 
         await self._send(work, "save", plan)
         deadline = time.monotonic() + self.limits.action_s
@@ -350,6 +359,7 @@ class DesktopSession:
                     raise self._taken_over(f"the save was not confirmed: {problem}")
                 raise _StepEnd("failed", "the saved file does not hold what the editor shows", "SaveNotConfirmed")
             await self._sleep(self.limits.settle_s)
+        self._known = (state.text,)
         self._note(work, "save", "the file holds what the editor showed", "it does, and it stopped changing", "passed", "the file, read separately")
         return "saved the document"
 
@@ -360,6 +370,7 @@ class DesktopSession:
             state = self._file_or_none()
             if seen.text is None or state is None or not self._same(seen.text, state.text):
                 raise _StepEnd("failed", "the document has changes that are not saved, so it was left open", "UnsavedChanges")
+            self._known = (state.text,)
             return lambda: self.provider.close_document(seen)
 
         await self._send(work, "close", plan)
@@ -482,12 +493,17 @@ class DesktopSession:
     async def _file_check(self, check: CheckSpec, expected: str) -> tuple[str, str]:
         assert self.file is not None
         try:
-            text = self.file.read().text
+            state = self.file.read()
+            text = state.text
         except FileUnreadable as exc:
             return "unverified", str(exc)
         except (FileTampered, NotPlainText) as exc:
             return "failed", str(exc)
-        return ("passed", "it does") if _holds(check, expected, text) else ("failed", self._mismatch(check, expected, text))
+        if not _holds(check, expected, text):
+            return "failed", self._mismatch(check, expected, text)
+        if text not in self._known:  # true of the file, and still not what the run saved
+            return "failed", f"it does, but the file changed after it was saved: {self._difference(self._known[0], text)}"
+        return "passed", "it does"
 
     def _mismatch(self, check: CheckSpec, expected: str, text: str) -> str:
         if check.match == "approved":
@@ -568,6 +584,11 @@ class DesktopSession:
         except (FileTampered, NotPlainText) as exc:
             raise _StepEnd("failed", str(exc), type(exc).__name__) from None
 
+    def _check_unchanged(self, state: FileState | None) -> None:
+        """Refuse to go on with a file that no longer holds what was confirmed in it: whatever it holds now, the edit did not survive."""
+        if state is not None and state.text not in self._known:
+            raise _StepEnd("failed", f"the file no longer holds what was saved: {self._difference(self._known[0], state.text)}", "FileChanged")
+
     async def _save(self, work: _Work) -> None:
         first = next((item["check"] for item in work.assertions if item["verdict"] != "passed"), None)
         self.evidence.save_json(work.index, "assertions.json", {"assertions": work.assertions, "first_failing": first})
@@ -601,7 +622,11 @@ class DesktopSession:
                 await asyncio.wait_for(asyncio.shield(self._tidy()), self.limits.in_flight_s + self.limits.action_s)
             except Exception as exc:  # cleaning up never changes the result
                 logger.info("the desktop document was left open (%s)", type(exc).__name__)
-            if self._open and not await self._ended():
+            if not self._open:
+                self.file.mask(self.data.redact)
+            elif await self._ended():
+                self.file.mask(self.data.redact)
+            else:
                 self.left_open = str(self.file.path)
                 notes.append(f"the test document was left open in {self.profile.app_name}: {self.left_open}")
         self.gate.shut("the run ended")

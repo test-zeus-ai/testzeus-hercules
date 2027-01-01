@@ -20,7 +20,7 @@ import shutil
 import subprocess
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 
@@ -250,7 +250,7 @@ class LinuxProvider:
         # One call for the whole change: a deletion and an insertion could be split by the tester taking over.
         self._send(box, _EDITABLE, "SetTextContents", "s", (now[:start] + text + now[end:],))
 
-    def save(self, seen: Observation) -> None:
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         self._do(self._window(seen), _SAVE)
 
     def close_document(self, seen: Observation) -> None:

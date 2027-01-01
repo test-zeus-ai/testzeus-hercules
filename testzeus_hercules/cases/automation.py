@@ -24,9 +24,9 @@ from testzeus_hercules.cases.browser_options import BrowserName, BrowserOptions
 # cases.models.DATA_KEY_PATTERN (cases.models imports this module): data names become identifiers in exported code.
 _DATA_KEY = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
-AUTOMATION_VERSION = 1
+AUTOMATION_VERSION: Literal[1] = 1
 # Desktop runs record typed operations and checks, which version 1 readers do not know.
-DESKTOP_AUTOMATION_VERSION = 2
+DESKTOP_AUTOMATION_VERSION: Literal[2] = 2
 
 LocatorStrategy = Literal["test_id", "role", "label", "placeholder", "text", "alt_text", "title", "css"]
 ActionKind = Literal["navigate", "click", "fill", "select", "upload", "download", "check", "uncheck", "hover", "press", "wait_text", "wait_time"]

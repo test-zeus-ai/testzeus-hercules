@@ -752,7 +752,7 @@ TOOLS: list[dict[str, Any]] = [
                         "type": "object",
                         "properties": {
                             "name": {"type": "string"},
-                            "kind": {"type": "string", "enum": ["web", "app"]},
+                            "kind": {"type": "string", "enum": ["web", "app", "desktop"]},
                             "base_url": {"type": ["string", "null"]},
                             "browser": {"type": ["string", "null"]},
                             "device": {"type": ["string", "null"]},

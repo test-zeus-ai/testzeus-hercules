@@ -205,12 +205,12 @@ def test_windows_saves_through_its_own_menu_only(tmp_path: Path, separate: bool,
     ui = FakeUi(tmp_path / "t.txt", separate_menu=separate, shortcut=shortcut)
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
-    provider.save(provider.observe())
+    provider.save(provider.observe(), lambda: True)
     assert ui.save.invoked == 1 and ui.stranger.children[0].invoked == 0
     ui.all.append(ui.popup)
     ui.save.name = "Speichern"
     with pytest.raises(UnsupportedControl, match="no single Save"):
-        provider.save(provider.observe())
+        provider.save(provider.observe(), lambda: True)
 
 
 def test_windows_closes_the_runs_tab_and_leaves_the_testers(notepad: tuple[WindowsProvider, FakeUi]) -> None:
@@ -224,7 +224,7 @@ def test_windows_refuses_to_act_once_the_tab_is_not_in_front(notepad: tuple[Wind
     provider, ui = notepad
     seen = provider.observe()
     ui.tab.is_selected, ui.others[0].is_selected = False, True
-    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen), lambda: provider.close_document(seen)):
+    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen)):
         with pytest.raises(StaleObservation):
             act()
     assert ui.sent == [] and ui.save.invoked == 0 and ui.close_button.invoked == 0
@@ -347,7 +347,7 @@ def test_macos_edits_saves_and_closes_only_the_runs_document(textedit: tuple[Mac
     seen = provider.observe()
     provider.replace(seen, len(TEXT), len(TEXT), "new → line\n")
     assert ax.area["AXValue"] == TEXT + "new → line\n"
-    provider.save(provider.observe())
+    provider.save(provider.observe(), lambda: True)
     provider.close_document(provider.observe())
     assert ax.pressed == ["Save", "close ours"] and provider.closed() and ax.app["AXWindows"] == [ax.notes]
 
@@ -355,18 +355,18 @@ def test_macos_edits_saves_and_closes_only_the_runs_document(textedit: tuple[Mac
 def test_macos_does_not_press_save_when_nothing_changed(textedit: tuple[MacProvider, FakeAx]) -> None:
     provider, ax = textedit
     ax.save["AXEnabled"] = False
-    provider.save(provider.observe())
+    provider.save(provider.observe(), lambda: True)
     assert ax.pressed == []
     ax.save["AXTitle"] = "Sichern"
     with pytest.raises(UnsupportedControl, match="no single Save"):
-        provider.save(provider.observe())
+        provider.save(provider.observe(), lambda: True)
 
 
 def test_macos_never_saves_while_another_window_is_in_front(textedit: tuple[MacProvider, FakeAx]) -> None:
     provider, ax = textedit
     seen = provider.observe()
     ax.app["AXFocusedWindow"] = ax.notes
-    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen), lambda: provider.close_document(seen)):
+    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen)):
         with pytest.raises(StaleObservation):
             act()
     assert ax.pressed == [] and ax.area["AXValue"] == TEXT
@@ -387,7 +387,7 @@ def test_a_lost_answer_on_macos_is_unknown_not_repeated(textedit: tuple[MacProvi
     seen = provider.observe()
     ax.fail.add("press")
     with pytest.raises(UncertainDispatch):
-        provider.save(seen)
+        provider.save(seen, lambda: True)
 
 
 # ---------------------------------------------------------------------- Linux
@@ -485,7 +485,7 @@ def test_linux_sees_every_takeover(gnome: tuple[LinuxProvider, FakeBus], change:
 def test_linux_changes_the_text_in_one_call_and_acts_by_name(gnome: tuple[LinuxProvider, FakeBus]) -> None:
     provider, bus = gnome
     provider.replace(provider.observe(), 16, 28, "Status: Resolved")
-    provider.save(provider.observe())
+    provider.save(provider.observe(), lambda: True)
     provider.close_document(provider.observe())
 
     assert [(ref[1], method) for ref, method, _ in bus.sent] == [("/t", "SetTextContents"), ("/w", "DoAction"), ("/w", "DoAction")]
@@ -498,7 +498,7 @@ def test_linux_refuses_an_editor_without_the_named_action(gnome: tuple[LinuxProv
     seen = provider.observe()
     bus.nodes["/w"]["actions"].remove("page.save")
     with pytest.raises(UnsupportedControl, match="page.save"):
-        provider.save(seen)
+        provider.save(seen, lambda: True)
     assert bus.sent == []
 
 
@@ -566,7 +566,7 @@ def test_controls_that_vanish_before_anything_was_sent_are_a_stale_look(notepad:
         provider.replace(seen, 0, 1, "x")
     monkeypatch.setattr(ui.menu, "expand", gone)
     with pytest.raises(StaleObservation):
-        provider.save(seen)
+        provider.save(seen, lambda: True)
     monkeypatch.setattr(ui.tab, "find", gone)
     with pytest.raises(StaleObservation):
         provider.close_document(seen)
@@ -590,7 +590,7 @@ def test_windows_waits_for_its_menu_to_open(notepad: tuple[WindowsProvider, Fake
             ui.all.append(ui.popup)
 
     monkeypatch.setattr(windows.time, "sleep", sleep)
-    provider.save(seen)
+    provider.save(seen, lambda: True)
     assert ui.save.invoked == 1 and len(looks) == 3
 
 
@@ -609,10 +609,49 @@ def test_windows_lets_its_own_menu_close_after_saving(notepad: tuple[WindowsProv
 
     monkeypatch.setattr(windows.time, "sleep", sleep)
     monkeypatch.setattr(windows.time, "monotonic", lambda: now[0])
-    provider.save(seen)
+    provider.save(seen, lambda: True)
     assert provider.observe().foreground is closes and now[0] < windows._MENU_S + 0.1 and ui.save.invoked == 1
 
 
 def test_a_document_never_seen_is_not_called_closed(tmp_path: Path) -> None:
     for provider in (WindowsProvider(FakeUi(tmp_path / "a.txt")), MacProvider(FakeAx(tmp_path / "b.txt"))):
         assert provider.closed() is False
+
+
+def test_windows_saves_nothing_once_the_tester_changed_tabs_or_pressed_stop_in_the_menu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Notepad's Save acts on the tab in front, which the tester may change while the menu opens."""
+    for change, allowed in ((True, True), (False, False)):
+        ui = FakeUi(tmp_path / "t.txt")
+        provider = WindowsProvider(ui)
+        provider.launch(ui.path, tmp_path)
+        seen = provider.observe()
+
+        def expand(ui: FakeUi = ui, change: bool = change) -> bool:
+            if change:
+                ui.tab.is_selected, ui.others[0].is_selected = False, True
+            return True
+
+        closed: list[int] = []
+        monkeypatch.setattr(ui.menu, "expand", expand)
+        monkeypatch.setattr(ui.menu, "collapse", lambda closed=closed: closed.append(1))
+        with pytest.raises(StaleObservation):
+            provider.save(seen, lambda allowed=allowed: allowed)
+        assert ui.save.invoked == 0 and closed == [1]
+
+
+def test_macos_saves_nothing_once_another_window_is_in_front_or_the_run_was_stopped(textedit: tuple[MacProvider, FakeAx]) -> None:
+    provider, ax = textedit
+    seen, real = provider.observe(), ax.get
+
+    def get(element: Any, name: str) -> Any:
+        if name == "AXEnabled":  # the last thing read before Save
+            ax.app["AXFocusedWindow"] = ax.notes
+        return real(element, name)
+
+    ax.get = get  # type: ignore[method-assign]
+    with pytest.raises(StaleObservation):
+        provider.save(seen, lambda: True)
+    ax.get, ax.app["AXFocusedWindow"] = real, ax.window  # type: ignore[method-assign]
+    with pytest.raises(StaleObservation):
+        provider.save(seen, lambda: False)
+    assert ax.pressed == []

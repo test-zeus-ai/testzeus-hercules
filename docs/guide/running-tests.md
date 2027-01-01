@@ -113,7 +113,8 @@ credentials in URLs, secret query values and credential headers (`Authorization`
 cookies, API keys, tokens) are masked in them, as in every other evidence file.
 
 Step folders are numbered from 1. Each step keeps the snapshot of its last attempt.
-Secret values are replaced with `******` in every text file.
+Secret values are replaced with `******` in every text file. One exception: the document of a
+[desktop test](desktop-testing.md) that was left open still holds what was typed into it. The daemon does not serve it.
 
 Inside Hercules, evidence is referenced by URI:
 `hercules://runs/<run_id>/steps/<n>/<file>` and `hercules://runs/<run_id>/run.json`.

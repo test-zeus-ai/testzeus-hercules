@@ -41,6 +41,7 @@ class FakeEditor:
     after: dict[str, Hook] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     looks: int = 0
+    saved: str = ""  # what was saved last
 
     def _call(self, name: str, work: Callable[[], None]) -> None:
         if name in self.before:
@@ -92,10 +93,11 @@ class FakeEditor:
 
         self._call("replace", work)
 
-    def save(self, seen: Observation) -> None:
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         def work() -> None:
             assert self.path is not None and self.text is not None
-            self.path.write_text(self.text + ("\n" if self.hides_final_newline else ""), encoding="utf-8")
+            self.saved = self.text + ("\n" if self.hides_final_newline else "")
+            self.path.write_text(self.saved, encoding="utf-8")
 
         self._call("save", work)
 

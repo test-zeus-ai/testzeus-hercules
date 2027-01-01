@@ -16,7 +16,7 @@ import sys
 import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any, Iterator, Protocol, Sequence
+from typing import Any, Callable, Iterator, Protocol, Sequence
 
 from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.stop import window_check
@@ -209,7 +209,7 @@ class WindowsProvider:
         if not taken:
             raise UnsupportedControl("this Notepad's text control cannot be edited through UI Automation")
 
-    def save(self, seen: Observation) -> None:
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         window, _ = self._owned(seen)
         with _nothing_sent():
             menus = [item for item in window.find([MENU_ITEM]) if _label(item) == "File"]
@@ -223,6 +223,14 @@ class WindowsProvider:
         if len(items) != 1:
             menus[0].collapse()
             raise UnsupportedControl("the File menu has no single Save item")
+        # Save acts on whichever tab is in front, and the tester may have changed it while the menu opened.
+        try:
+            self._owned(seen)
+            if not allowed():
+                raise StaleObservation("the run was stopped while the menu opened")
+        except StaleObservation:
+            menus[0].collapse()
+            raise
         if not items[0].invoke():
             raise UncertainDispatch("Save did not confirm")
         # The menu is this adapter's own: let it close, so that it is not taken for another window with the focus. Only a

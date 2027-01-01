@@ -725,7 +725,7 @@ class HerculesTools(ExploreToolsMixin):
             return ToolOutput({"environments": []}, "No saved environments yet; make one with hercules_create_environment.")
         lines = []
         for item in items:
-            where = item["base_url"] or f"{item['platform']} app"
+            where = "the computer's text editor (only `hercules run` in a terminal)" if item["kind"] == "desktop" else item["base_url"] or f"{item['platform']} app"
             extra = ", ".join(
                 part
                 for part in (
