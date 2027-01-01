@@ -69,6 +69,10 @@ jobs:
         if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py flows --each 15 --throwaway
+      - name: More runs, for a stop seen once # temporary
+        if: github.event_name == 'push' && matrix.editor == 'TextEdit'
+        timeout-minutes: 20
+        run: uv run --no-sync python bench/desktop/trials.py flows --each 75 --flow ticket-handover --throwaway
       - name: Faults
         if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14

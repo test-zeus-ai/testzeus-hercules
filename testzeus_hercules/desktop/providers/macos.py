@@ -170,8 +170,12 @@ class MacProvider:
             app = ax.application(pid) if pid is not None else None
             ours = self._ours(ax, app) if app is not None else []
             focused = ax.get(app, "AXFocusedWindow") if app is not None else None
-            if len(ours) != 1 or focused is None or not ax.same(focused, ours[0]) or not ax.get(app, "AXFrontmost"):
-                raise NotInFront("the run's window is not in front any more")
+            if app is None or not ax.get(app, "AXFrontmost"):
+                raise NotInFront("another app is in front")
+            if len(ours) != 1 or focused is None:  # TextEdit cannot say now: the next look decides
+                raise StaleObservation("TextEdit's windows changed")
+            if not ax.same(focused, ours[0]):
+                raise NotInFront("another TextEdit window is in front")
         except AxGone:
             raise StaleObservation("TextEdit's controls changed") from None
         return ax, app, ours[0]

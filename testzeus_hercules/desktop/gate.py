@@ -29,9 +29,18 @@ class Dispatch:
     at_s: float
     outcome: Literal["in_flight", "done", "not_needed", "not_sent", "failed", "unknown"] = "in_flight"
     took_ms: int | None = None
+    why: str | None = None  # not sent: what the adapter found instead
 
     def record(self) -> dict[str, Any]:
-        return {"number": self.number, "step": self.step, "operation": self.operation, "at_s": round(self.at_s, 3), "outcome": self.outcome, "took_ms": self.took_ms}
+        return {
+            "number": self.number,
+            "step": self.step,
+            "operation": self.operation,
+            "at_s": round(self.at_s, 3),
+            "outcome": self.outcome,
+            "took_ms": self.took_ms,
+            **({"why": self.why} if self.why else {}),
+        }
 
 
 class DispatchGate:
@@ -95,8 +104,8 @@ class DispatchGate:
         except UncertainDispatch:
             entry.outcome = "unknown"
             raise
-        except (AccessLost, StaleObservation, UnsupportedControl):  # the adapter found nothing safe to act on
-            entry.outcome = "not_sent"
+        except (AccessLost, StaleObservation, UnsupportedControl) as exc:  # the adapter found nothing safe to act on
+            entry.outcome, entry.why = "not_sent", str(exc)
             raise
         except BaseException:
             entry.outcome = "failed"

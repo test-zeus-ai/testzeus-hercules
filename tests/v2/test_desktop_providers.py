@@ -726,6 +726,22 @@ def test_windows_never_closes_a_window_that_has_tabs(notepad: tuple[WindowsProvi
     assert ui.window.invoked == 0 and ui.close_button.invoked == 0
 
 
+@pytest.mark.parametrize("change", ["no window has the focus", "the document is not known"])
+def test_macos_looks_again_when_textedit_cannot_say_which_window_is_in_front(textedit: tuple[MacProvider, FakeAx], change: str) -> None:
+    provider, ax = textedit
+    seen = provider.observe()
+    if change == "no window has the focus":
+        ax.app["AXFocusedWindow"] = None
+    else:
+        ax.window["AXDocument"] = None
+    for act in ACTIONS.values():
+        with pytest.raises(StaleObservation) as raised:
+            act(provider, seen, lambda: True)
+        assert not isinstance(raised.value, NotInFront)
+    assert ax.pressed == [] and ax.area["AXValue"] == TEXT
+    assert takeover(provider.observe(), str(ax.path)) is not None  # when it lasts, the next look ends the run
+
+
 def test_macos_saves_nothing_once_another_window_is_in_front_or_the_run_was_stopped(textedit: tuple[MacProvider, FakeAx]) -> None:
     provider, ax = textedit
     seen, real = provider.observe(), ax.get

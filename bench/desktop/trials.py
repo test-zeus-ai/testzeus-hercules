@@ -345,7 +345,9 @@ def flows(each: int, project: Path, tester: Tester | SharedEditorTester, conditi
                 entry["of"] += 1
                 entry["passed"] += trial.result.status == "passed"
                 entry["seconds"].append(round(trial.seconds, 3))
-                entry["retries"] += sum(item["outcome"] == "not_sent" for item in trial.record["dispatches"])
+                unsent = [item for item in trial.record["dispatches"] if item["outcome"] == "not_sent"]
+                entry["retries"] += len(unsent)
+                entry.setdefault("not_sent", []).extend(f"{item['operation']}: {item.get('why')}" for item in unsent)
                 entry["leaks"] += trial.leaks()
                 if trial.result.status != "passed":
                     went = f" [focus: {', '.join(dict.fromkeys(trial.hooked.focus_went_to[-5:]))}]" if trial.hooked.focus_went_to else ""
