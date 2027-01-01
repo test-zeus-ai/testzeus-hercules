@@ -96,12 +96,18 @@ class FakeUi:
         self.close_button = FakeElement("Close Tab", BUTTON, on_invoke=self._close)
         self.tab = FakeElement(f"{path.name}. Unmodified.", TAB_ITEM, children=[self.close_button], is_selected=True)
         self.others = [FakeElement(f"{name}. Unmodified.", TAB_ITEM, children=[FakeElement("Close Tab", BUTTON)], is_selected=False) for name in tabs]
-        self.save = FakeElement(f"Save{shortcut}", MENU_ITEM)
+        self.save = FakeElement(f"Save{shortcut}", MENU_ITEM, on_invoke=self.close_menu)
         self.menu = FakeElement("File", MENU_ITEM, children=[] if separate_menu else [self.save])
         self.window = FakeElement(f"{path.name} - Notepad", WINDOW, "Notepad", handle=1, children=[*self.others, self.tab, self.menu, self.editor])
         self.popup = FakeElement("", 50033, "PopupHost", handle=2, children=[FakeElement("Save as", MENU_ITEM), self.save])
         self.stranger = FakeElement("Save", WINDOW, "Other", handle=3, pid=99, children=[FakeElement("Save", MENU_ITEM)])
         self.all = [self.stranger, self.window, *([self.popup] if separate_menu else [])]
+
+    def close_menu(self) -> None:
+        """Choosing an item closes the menu: its items are gone from the tree."""
+        self.menu.children.clear()
+        if self.popup in self.all:
+            self.all.remove(self.popup)
 
     def _close(self) -> None:
         self.window.children.remove(self.tab)
@@ -201,6 +207,7 @@ def test_windows_saves_through_its_own_menu_only(tmp_path: Path, separate: bool,
     provider.launch(ui.path, tmp_path)
     provider.save(provider.observe())
     assert ui.save.invoked == 1 and ui.stranger.children[0].invoked == 0
+    ui.all.append(ui.popup)
     ui.save.name = "Speichern"
     with pytest.raises(UnsupportedControl, match="no single Save"):
         provider.save(provider.observe())

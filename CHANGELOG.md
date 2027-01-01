@@ -6,8 +6,8 @@
   editor: open, edit, save, close and reopen it, then check the editor and the file separately. The environment names
   it with `desktop: {"profile": "native-editor"}`; install the `desktop` extra and set `HERCULES_DESKTOP=1`. It starts only
   from a terminal with the tester present, works on the run's own document only, and stops for good when the tester
-  presses Stop or uses another window. GNOME Text Editor on Ubuntu 24.04 has passed its trials on a real GNOME
-  session; the Notepad and TextEdit adapters have not run on a real desktop yet. See
+  presses Stop or uses another window. GNOME Text Editor, TextEdit and Notepad have passed their trials on hosted
+  machines; Notepad's ran on Windows Server, not on a Windows 11 PC yet. See
   [Desktop testing](docs/guide/desktop-testing.md).
 
 ## 2.3.4 (2026-12-30)

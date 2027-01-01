@@ -8,9 +8,12 @@ This is a limited preview, and it is off unless you turn it on.
 
 | Platform | Editor | Status |
 |---|---|---|
-| Ubuntu 24.04 LTS, GNOME on Wayland | GNOME Text Editor | Run on a real GNOME session, in trials |
-| Windows 11 | Notepad | **Untested.** Written and contract-tested, never run on a real desktop |
-| macOS 26, Apple silicon | TextEdit | **Untested.** Written and contract-tested, never run on a real desktop |
+| Ubuntu 24.04 LTS, GNOME on Wayland | GNOME Text Editor | Trials passed on a real GNOME session |
+| macOS 26, Apple silicon | TextEdit | Trials passed on a real Mac |
+| Windows 11 | Notepad (with tabs, or the classic one) | Trials passed with Windows 11's Notepad, on Windows Server 2025. Not yet run on a Windows 11 PC |
+
+All of these were hosted or headless machines that nobody was using. A tester's own computer, with its other apps and
+notifications, has not been part of a trial yet.
 
 Other editors, Linux desktops, X11 and several displays are not supported yet. Notepad and TextEdit need English menus. On
 Linux the run's own copy of the editor always opens in English, whatever language your desktop uses.
@@ -124,7 +127,8 @@ desktop run; no code format can drive it.
 - **Your documents.** Only the run's own new file is edited, in the run's folder. No keys are pressed, the pointer does not
   move and the clipboard is not used. On Linux the editor runs as a separate copy with its own settings, so your tabs,
   drafts and recent files stay as they are. On Windows and macOS it may be the editor you already have open; the run works in
-  its own tab or window.
+  its own tab or window. TextEdit saves a changed document by itself when you switch away from it, so the run's file may
+  change after a takeover without Hercules having sent anything.
 - **Your model.** It gets the case's steps, and never a screenshot. The document's text goes to it only when a step expects
   something no exact check can decide ("the ticket reads as finished work"). Your usual
   [mode and egress settings](modes-and-privacy.md) decide where that is. When a check fails, no model is asked why: the
@@ -148,6 +152,6 @@ To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
 ## Qualify a platform
 
 `bench/desktop/trials.py` runs the release trials on the real editor: both flows, five injected faults and six ways to take the
-desktop back. It is scripted for GNOME so far. `bench/desktop/reading.py` measures how reliably your model reads desktop
+desktop back. `bench/desktop/reading.py` measures how reliably your model reads desktop
 steps, without opening anything. See [bench/desktop](../../bench/desktop/README.md). A platform counts as supported once its
 trials pass there, and the preview is released only when all three do.
