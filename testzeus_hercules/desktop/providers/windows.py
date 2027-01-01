@@ -63,7 +63,8 @@ class Ui(Protocol):
     def foreground(self) -> int: ...
     def locked(self) -> bool: ...
     def elevated(self) -> bool: ...
-    def replace(self, handle: int, start: int, end: int, text: str) -> None: ...
+    def select(self, handle: int, start: int, end: int) -> None: ...
+    def replace_selection(self, handle: int, text: str) -> None: ...
     def open(self, path: Path) -> None: ...
     def release(self) -> None: ...
 
@@ -230,7 +231,9 @@ class WindowsProvider:
             raise StaleObservation("the text changed since it was read")
         self._last_look(seen, allowed)
         if editor.class_name in _NATIVE_EDITS and editor.handle:
-            self._connect().replace(editor.handle, _position(raw, start), _position(raw, end), text.replace("\n", _line_break(raw)))
+            self._connect().select(editor.handle, _position(raw, start), _position(raw, end))
+            self._last_look(seen, allowed)  # Notepad may take seconds to answer
+            self._connect().replace_selection(editor.handle, text.replace("\n", _line_break(raw)))
             return
         with _nothing_sent():
             taken = editor.set_text((now[:start] + text + now[end:]).replace("\n", _line_break(raw)))
@@ -492,17 +495,26 @@ class ComUi:
     def elevated(self) -> bool:
         return bool(self._shell32.IsUserAnAdmin())
 
-    def replace(self, handle: int, start: int, end: int, text: str) -> None:
-        """Select the range and replace it, with messages to that one control (EM_SETSEL, EM_REPLACESEL)."""
+    def select(self, handle: int, start: int, end: int) -> None:
+        import ctypes
+
+        if not self._message(handle, 0x00B1, start, ctypes.c_void_p(end)):  # EM_SETSEL
+            raise UnsupportedControl("Notepad's text control does not answer")  # only the selection was asked for
+
+    def replace_selection(self, handle: int, text: str) -> None:
+        import ctypes
+
+        if not self._message(handle, 0x00C2, 1, ctypes.cast(ctypes.c_wchar_p(text), ctypes.c_void_p)):  # EM_REPLACESEL
+            raise UncertainDispatch("the text was sent, and Notepad did not answer")
+
+    def _message(self, handle: int, message: int, first: int, second: Any) -> bool:
+        """Send a message to one control; False when it does not answer within five seconds."""
         import ctypes
 
         answer = ctypes.c_size_t()
         send = self._user32.SendMessageTimeoutW
         send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_size_t)]
-        if not send(handle, 0x00B1, start, ctypes.c_void_p(end), 0x0002, 5000, ctypes.byref(answer)):
-            raise UnsupportedControl("Notepad's text control does not answer")  # only the selection was asked for
-        if not send(handle, 0x00C2, 1, ctypes.cast(ctypes.c_wchar_p(text), ctypes.c_void_p), 0x0002, 5000, ctypes.byref(answer)):
-            raise UncertainDispatch("the text was sent, and Notepad did not answer")
+        return bool(send(handle, message, first, second, 0x0002, 5000, ctypes.byref(answer)))
 
     def open(self, path: Path) -> None:
         # Windows 11's Notepad is a Store app, started through this link; the system folder may hold the classic one.

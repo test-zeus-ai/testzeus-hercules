@@ -206,7 +206,7 @@ class MacProvider:
             ax.set_range(area, first, last - first)
         except AxGone:
             raise UnsupportedControl("TextEdit's text area does not take a selection") from None  # nothing was changed
-        not_stopped(allowed)
+        self._last_look(allowed)
         _sent(lambda: ax.set_text(area, "AXSelectedText", text))
 
     def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:

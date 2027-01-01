@@ -126,8 +126,12 @@ class FakeUi:
     def elevated(self) -> bool:
         return self.admin
 
-    def replace(self, handle: int, start: int, end: int, text: str) -> None:
-        self.sent.append((handle, start, end, text))
+    def select(self, handle: int, start: int, end: int) -> None:
+        self.selected = (handle, start, end)
+
+    def replace_selection(self, handle: int, text: str) -> None:
+        assert self.selected[0] == handle
+        self.sent.append((*self.selected, text))
 
     def open(self, path: Path) -> None:
         assert path == self.path
@@ -815,6 +819,24 @@ def test_no_adapter_acts_once_something_else_is_in_front(adapter: Adapter, monke
     monkeypatch.setattr(provider, "_last_look", too_late)
     with pytest.raises(NotInFront):
         ACTIONS[action](provider, provider.observe(), lambda: True)
+    assert not adapter.sent()
+
+
+@pytest.mark.parametrize("change", ["lose_focus", "change_document", "stop"])
+def test_an_edit_is_not_finished_once_something_changes_after_the_text_was_selected(adapter: Adapter, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    """TextEdit and Notepad take two calls: select the old text, then replace it. The first may take seconds."""
+    name = {MacProvider: "set_range", WindowsProvider: "select"}.get(type(adapter.provider))
+    if name is None:
+        pytest.skip("one call changes the whole text")
+    select, stopped = getattr(adapter.fake, name), []
+
+    def slowly(*args: Any) -> None:
+        select(*args)
+        stopped.append(1) if change == "stop" else getattr(adapter, change)()
+
+    monkeypatch.setattr(adapter.fake, name, slowly)
+    with pytest.raises(StaleObservation):
+        ACTIONS["edit"](adapter.provider, adapter.provider.observe(), lambda: not stopped)
     assert not adapter.sent()
 
 

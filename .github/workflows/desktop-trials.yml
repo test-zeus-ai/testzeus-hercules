@@ -10,6 +10,9 @@ on:
         description: The complete release trials, not only the smoke test (about 25 minutes)
         type: boolean
         default: false
+  push: # temporary, while the pull request is reviewed
+    branches: [claude/desktop-preview]
+    paths: [.github/workflows/desktop-trials.yml]
 
 permissions:
   contents: read
@@ -63,14 +66,14 @@ jobs:
           PYTHONUTF8: "0" # as on a tester's machine
         run: uv run --no-sync python bench/desktop/command.py --throwaway
       - name: Flows
-        if: inputs.full
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py flows --each 15 --throwaway
       - name: Faults
-        if: inputs.full
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py faults --each 5 --throwaway
       - name: Takeovers
-        if: inputs.full
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py takeovers --each 5 --throwaway
