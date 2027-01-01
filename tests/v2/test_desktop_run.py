@@ -620,6 +620,8 @@ def test_a_document_left_open_keeps_its_secret_and_is_never_served(tmp_path: Pat
     document = next((run.dir / "desktop").glob("*.txt"))
     assert run.record["left_open"] == str(document)
     assert resolve_evidence(run.dir.parent, run.dir.name, f"desktop/{document.name}") is None
+    for spelling in ("Desktop", "DESKTOP", "desktop."):  # the same folder on Windows and macOS
+        assert resolve_evidence(run.dir.parent, run.dir.name, f"{spelling}/{document.name}") is None
     assert resolve_evidence(run.dir.parent, run.dir.name, "desktop.json") == run.dir / "desktop.json"
 
 

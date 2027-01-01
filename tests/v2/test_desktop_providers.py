@@ -11,7 +11,7 @@ from typing import Any, Callable, Sequence
 
 import pytest
 
-from testzeus_hercules.desktop.contracts import AccessLost, Check, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import AccessLost, Check, NotInFront, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.providers import linux, macos, windows
 from testzeus_hercules.desktop.providers.linux import LinuxProvider
 from testzeus_hercules.desktop.providers.macos import AxGone, MacProvider
@@ -639,15 +639,18 @@ def test_windows_saves_nothing_once_the_tester_changed_tabs_or_pressed_stop_in_t
         assert ui.save.invoked == 0 and closed == [1]
 
 
-@pytest.mark.parametrize("front", ["another program", "another Notepad window", "Notepad's own menu"])
+@pytest.mark.parametrize("front", ["another program", "another Notepad window", "a window that is not listed", "Notepad's own menu", "nothing for a moment"])
 def test_windows_saves_only_while_notepad_has_the_focus_in_the_menu(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch, front: str) -> None:
     provider, ui = notepad
     seen, closed = provider.observe(), []
     ui.all.append(FakeElement("notes.txt - Notepad", WINDOW, "Notepad", handle=4))
 
     def expand() -> bool:
-        ui.front = {"another program": 3, "another Notepad window": 4, "Notepad's own menu": 2}[front]
+        ui.front = {"another program": 3, "another Notepad window": 4, "a window that is not listed": 555, "Notepad's own menu": 2, "nothing for a moment": 0}[front]
         return True
+
+    def wait(seconds: float) -> None:
+        ui.front = ui.front or 2
 
     def choose() -> None:
         ui.close_menu()
@@ -656,13 +659,58 @@ def test_windows_saves_only_while_notepad_has_the_focus_in_the_menu(notepad: tup
     monkeypatch.setattr(ui.menu, "expand", expand)
     monkeypatch.setattr(ui.menu, "collapse", lambda: closed.append(1))
     monkeypatch.setattr(ui.save, "on_invoke", choose)
-    if front == "Notepad's own menu":
+    monkeypatch.setattr(windows.time, "sleep", wait)
+    if front in ("Notepad's own menu", "nothing for a moment"):
         provider.save(seen, lambda: True)
         assert ui.save.invoked == 1 and not closed
     else:
         with pytest.raises(StaleObservation):
             provider.save(seen, lambda: True)
         assert ui.save.invoked == 0 and closed == [1]
+
+
+def test_windows_saves_nothing_while_no_window_has_the_focus(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, ui = notepad
+    seen, now = provider.observe(), [0.0]
+    monkeypatch.setattr(ui.menu, "expand", lambda: setattr(ui, "front", 0) is None)
+    monkeypatch.setattr(windows.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    monkeypatch.setattr(windows.time, "monotonic", lambda: now[0])
+    with pytest.raises(NotInFront):
+        provider.save(seen, lambda: True)
+    assert ui.save.invoked == 0
+
+
+def test_windows_edits_and_closes_nothing_once_the_focus_is_gone(notepad: tuple[WindowsProvider, FakeUi]) -> None:
+    provider, ui = notepad
+    seen = provider.observe()
+    for front in (0, 3, 555):
+        ui.front = front
+        with pytest.raises(NotInFront):
+            provider.replace(seen, 0, 1, "x")
+        with pytest.raises(NotInFront):
+            provider.close_document(seen)
+    assert ui.sent == [] and ui.close_button.invoked == 0 and ui.window.invoked == 0
+
+
+@pytest.mark.parametrize("change", ["no tab is selected", "the tester's tab is selected", "the tabs cannot be read"])
+def test_windows_never_closes_a_window_that_has_tabs(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    """The tabs are read again right before closing; whatever they say then, the tester's tabs stay."""
+    provider, ui = notepad
+    seen, real, reads = provider.observe(), ui.window.find, [0]
+
+    def find(kinds: Sequence[int]) -> list[Any]:
+        if TAB_ITEM in kinds:
+            reads[0] += 1
+            if reads[0] >= 2:
+                ui.tab.is_selected, ui.others[0].is_selected = False, change == "the tester's tab is selected"
+                if change == "the tabs cannot be read":
+                    return []
+        return real(kinds)
+
+    monkeypatch.setattr(ui.window, "find", find)
+    with pytest.raises(StaleObservation):
+        provider.close_document(seen)
+    assert ui.window.invoked == 0 and ui.close_button.invoked == 0
 
 
 def test_macos_saves_nothing_once_another_window_is_in_front_or_the_run_was_stopped(textedit: tuple[MacProvider, FakeAx]) -> None:

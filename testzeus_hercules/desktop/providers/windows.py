@@ -73,6 +73,7 @@ class WindowsProvider:
         self._ui = ui
         self._path: Path | None = None
         self._window: int | None = None
+        self._tabbed = False  # the run's window has shown tabs, which may be the tester's
         self._snapshots = 0
 
     # ------------------------------------------------------------------ the machine
@@ -111,7 +112,7 @@ class WindowsProvider:
     # ------------------------------------------------------------------ the document
 
     def launch(self, path: Path, private_dir: Path) -> None:
-        self._path, self._window = path, None
+        self._path, self._window, self._tabbed = path, None, False
         try:
             self._connect().open(path)
         except OSError as exc:
@@ -137,6 +138,7 @@ class WindowsProvider:
         ours = self._is_ours(front)
         if ours:
             self._window = window.handle
+            self._tabbed = self._tabbed or bool(tabs)
         same_name = sum(self._is_ours(tab.name) for tab in tabs)
         ambiguous = f"{same_name} tabs with the document's name" if same_name > 1 else f"{len(editors)} text areas" if len(editors) > 1 else None
         return Observation(
@@ -181,18 +183,38 @@ class WindowsProvider:
     def _editors(window: Any) -> list[Any]:
         return [item for item in window.find([DOCUMENT, EDIT]) if not item.offscreen]
 
-    def _owned(self, seen: Observation) -> tuple[Any, Any]:
-        """The run's window and text control, read again just before acting."""
+    def _owned(self, seen: Observation, *, menu: bool = False) -> tuple[Any, Any]:
+        """The run's window and text control, read again just before acting; the window must have the focus (or, with
+        ``menu``, its open menu)."""
         try:
             window = self._find(self._connect())
-            if window is None or str(window.handle) != seen.window or not self._is_ours(self._front(window)[0]):
+            if window is None or str(window.handle) != seen.window:
+                raise NotInFront("the run's window is not in front any more")
+            front = self._front(window)[0]
+            if not front:
+                raise StaleObservation("Notepad's tabs changed")
+            if not self._is_ours(front):
                 raise NotInFront("the run's tab is not in front any more")
+            if not self._focused(window, menu=menu):
+                raise NotInFront("another window has the focus")
             editors = self._editors(window)
         except UiGone:
             raise StaleObservation("Notepad's controls changed") from None
         if len(editors) != 1:
             raise UnsupportedControl(f"Notepad shows {len(editors)} text areas; exactly one is needed")
         return window, editors[0]
+
+    def _focused(self, window: Any, *, menu: bool) -> bool:
+        """Whether ``window`` has the focus. With ``menu``, its open menu may have it, which is a window of its own; no window
+        at all may have it for a moment while the menu opens. A window that is not known is not ours."""
+        ui = self._connect()
+        front, deadline = ui.foreground(), time.monotonic() + _MENU_S
+        while menu and not front and time.monotonic() < deadline:
+            time.sleep(0.05)
+            front = ui.foreground()
+        if front == window.handle:
+            return True
+        return menu and bool(front) and any(other.handle == front and other.pid == window.pid and other.class_name != _NOTEPAD_CLASS for other in ui.windows())
 
     def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
         _, editor = self._owned(seen)
@@ -225,12 +247,10 @@ class WindowsProvider:
             raise UnsupportedControl("the File menu has no single Save item")
         # Save acts on whichever tab is in front, and the tester may have changed it, or left, while the menu opened.
         try:
-            self._owned(seen)
-            if self._left(window):
-                raise NotInFront("another window has the focus")
+            self._owned(seen, menu=True)
             if not allowed():
                 raise StaleObservation("the run was stopped while the menu opened")
-        except StaleObservation:
+        except (StaleObservation, UnsupportedControl):
             menus[0].collapse()
             raise
         if not items[0].invoke():
@@ -240,15 +260,6 @@ class WindowsProvider:
         deadline = time.monotonic() + _MENU_S
         while (self._save_items(window) or self._connect().foreground() != window.handle) and time.monotonic() < deadline:
             time.sleep(0.05)
-
-    def _left(self, window: Any) -> bool:
-        """Whether another program, or another Notepad window, has the focus. An open menu is a window of its own, and the run's."""
-        ui = self._connect()
-        front = ui.foreground()
-        try:
-            return any(other.handle == front and (other.pid != window.pid or other.class_name == _NOTEPAD_CLASS) for other in ui.windows() if other.handle != window.handle)
-        except UiGone:
-            raise StaleObservation("Notepad's controls changed") from None
 
     def _save_items(self, window: Any) -> list[Any]:
         try:
@@ -264,12 +275,15 @@ class WindowsProvider:
     def close_document(self, seen: Observation) -> None:
         window, _ = self._owned(seen)
         with _nothing_sent():
-            tabs = [tab for tab in window.find([TAB_ITEM]) if tab.selected()]
-            buttons = tabs[0].find([BUTTON]) if len(tabs) == 1 else []
-        if not tabs:
+            tabs = window.find([TAB_ITEM])
+            chosen = [tab for tab in tabs if tab.selected()]
+            buttons = chosen[0].find([BUTTON]) if len(chosen) == 1 and self._is_ours(chosen[0].name) else None
+        if not tabs and not self._tabbed:  # a Notepad without tabs: the window holds the run's document only
             if not window.close():
                 raise UnsupportedControl("Notepad's window cannot be closed through UI Automation")
             return
+        if buttons is None:  # never the window: its other tabs are the tester's
+            raise StaleObservation("Notepad's tabs changed")
         if len(buttons) != 1:
             raise UnsupportedControl("the run's tab has no single close button")
         if not buttons[0].invoke():
