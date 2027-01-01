@@ -223,9 +223,11 @@ class WindowsProvider:
         if len(items) != 1:
             menus[0].collapse()
             raise UnsupportedControl("the File menu has no single Save item")
-        # Save acts on whichever tab is in front, and the tester may have changed it while the menu opened.
+        # Save acts on whichever tab is in front, and the tester may have changed it, or left, while the menu opened.
         try:
             self._owned(seen)
+            if self._left(window):
+                raise StaleObservation("another window has the focus")
             if not allowed():
                 raise StaleObservation("the run was stopped while the menu opened")
         except StaleObservation:
@@ -238,6 +240,15 @@ class WindowsProvider:
         deadline = time.monotonic() + _MENU_S
         while (self._save_items(window) or self._connect().foreground() != window.handle) and time.monotonic() < deadline:
             time.sleep(0.05)
+
+    def _left(self, window: Any) -> bool:
+        """Whether another program, or another Notepad window, has the focus. An open menu is a window of its own, and the run's."""
+        ui = self._connect()
+        front = ui.foreground()
+        try:
+            return any(other.handle == front and (other.pid != window.pid or other.class_name == _NOTEPAD_CLASS) for other in ui.windows() if other.handle != window.handle)
+        except UiGone:
+            raise StaleObservation("Notepad's controls changed") from None
 
     def _save_items(self, window: Any) -> list[Any]:
         try:

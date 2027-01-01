@@ -639,6 +639,32 @@ def test_windows_saves_nothing_once_the_tester_changed_tabs_or_pressed_stop_in_t
         assert ui.save.invoked == 0 and closed == [1]
 
 
+@pytest.mark.parametrize("front", ["another program", "another Notepad window", "Notepad's own menu"])
+def test_windows_saves_only_while_notepad_has_the_focus_in_the_menu(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch, front: str) -> None:
+    provider, ui = notepad
+    seen, closed = provider.observe(), []
+    ui.all.append(FakeElement("notes.txt - Notepad", WINDOW, "Notepad", handle=4))
+
+    def expand() -> bool:
+        ui.front = {"another program": 3, "another Notepad window": 4, "Notepad's own menu": 2}[front]
+        return True
+
+    def choose() -> None:
+        ui.close_menu()
+        ui.front = 1
+
+    monkeypatch.setattr(ui.menu, "expand", expand)
+    monkeypatch.setattr(ui.menu, "collapse", lambda: closed.append(1))
+    monkeypatch.setattr(ui.save, "on_invoke", choose)
+    if front == "Notepad's own menu":
+        provider.save(seen, lambda: True)
+        assert ui.save.invoked == 1 and not closed
+    else:
+        with pytest.raises(StaleObservation):
+            provider.save(seen, lambda: True)
+        assert ui.save.invoked == 0 and closed == [1]
+
+
 def test_macos_saves_nothing_once_another_window_is_in_front_or_the_run_was_stopped(textedit: tuple[MacProvider, FakeAx]) -> None:
     provider, ax = textedit
     seen, real = provider.observe(), ax.get
