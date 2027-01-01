@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-trials-${{ github.ref }}
+  group: desktop-trials-mac-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,8 +32,6 @@ jobs:
           - { os: macos-26, editor: TextEdit, shard: 2 } # temporary, as is the next one
           - { os: macos-26, editor: TextEdit, shard: 3 }
           - { os: macos-26, editor: TextEdit, shard: 4 }
-          - { os: windows-2025, editor: classic Notepad }
-          - { os: windows-2025, editor: Windows 11 Notepad }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
