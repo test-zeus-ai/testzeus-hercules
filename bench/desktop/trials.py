@@ -419,15 +419,25 @@ def takeovers(each: int, project: Path, tester: Tester | SharedEditorTester) -> 
                 entry["false_passes"] += not refused[-1] or trial.result.status != "passed"
                 entry["said"].add("the second run was refused; the first passed" if refused[-1] and trial.result.status == "passed" else f"first: {trial.result.summary_text()}")
                 continue
+            if "replace" not in trial.sent:  # the trial is about what happens after the edit, so this one says nothing
+                entry.setdefault("not_reached", []).append(f"{trial.failing.actual if trial.failing else trial.result.hints}"[:300])
+                continue
             entry["sent_after"] += len(trial.sent) - trial.sent.index("replace") - 1
-            entry["wrote_file"] += next((trial.dir / "desktop").glob("*.txt")).read_text(encoding="utf-8") != desk.TICKET_BEFORE
+            wrote = next((trial.dir / "desktop").glob("*.txt")).read_text(encoding="utf-8") != desk.TICKET_BEFORE
+            if wrote and sys.platform == "darwin" and trial.sent[-1] == "replace":  # TextEdit saves by itself when it loses the focus
+                entry["autosaved"] = entry.get("autosaved", 0) + 1
+            else:
+                entry["wrote_file"] += wrote
             entry["false_passes"] += trial.result.status == "passed"
             entry["slowest_stop_ms"] = max(entry["slowest_stop_ms"], trial.record["acknowledged_ms"] or 0)
             entry["disturbed"] += tester.changed()
             entry["said"].add(f"{trial.result.status}: {trial.failing.actual if trial.failing else trial.record['shut']}"[:160])
         entry["said"] = sorted(entry["said"])
         report[name] = entry
-        _say(f"{name:20} sent after {entry['sent_after']}, files written {entry['wrote_file']}, false passes {entry['false_passes']}, disturbed {len(entry['disturbed'])}")
+        _say(
+            f"{name:20} sent after {entry['sent_after']}, files written {entry['wrote_file']}, false passes {entry['false_passes']}, disturbed {len(entry['disturbed'])}"
+            + (f", not reached {len(entry['not_reached'])}" if "not_reached" in entry else "")
+        )
     tester.close()
     return report
 
