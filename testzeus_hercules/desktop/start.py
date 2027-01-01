@@ -49,8 +49,6 @@ def start_lines(shown: StartScreen) -> list[str]:
         "           It gets the case's steps. The document's text goes to it only for an outcome no exact check can decide. No screenshots.",
         "  Stop:    the Stop button that appears, or Ctrl+C here. Using another window also stops the test.",
     ]
-    if shown.untested:
-        lines.append("  Warning: this editor's adapter has never been run on a real desktop. Save your other work first.")
     return lines
 
 

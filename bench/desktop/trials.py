@@ -84,7 +84,6 @@ class Hooked:
         self.counts: dict[str, int] = {}
         self.grant: DesktopGrant | None = None
         self.seen: Observation | None = None
-        self.changed_at: float | None = None
         self.focus_went_to: list[str] = []
 
     def __getattr__(self, name: str) -> Any:
@@ -100,7 +99,6 @@ class Hooked:
             hook = self.after.get(f"{name}{self.counts[name]}")
             if hook is not None:
                 hook(self)
-                self.changed_at = time.monotonic()
 
         return call
 

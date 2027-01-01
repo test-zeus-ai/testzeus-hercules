@@ -519,8 +519,7 @@ def _desktop_check(settings: Settings, env: Mapping[str, str]) -> CheckResult:
     if probed.problems:
         fixes = [check.fix for check in probed.problems if check.fix]
         return CheckResult(name="desktop", status="warn", detail="; ".join(check.detail for check in probed.problems), fix="; ".join(fixes) or None)
-    note = "" if profile.qualification == "live" else "; this adapter has never been run on a real desktop"
-    return CheckResult(name="desktop", status="warn" if note else "ok", detail=f"{profile.app_name} {probed.editor_version} on {probed.os_build}, {probed.driver}{note}")
+    return CheckResult(name="desktop", status="ok", detail=f"{profile.app_name} {probed.editor_version} on {probed.os_build}, {probed.driver}")
 
 
 def _with_checks(report: DoctorReport, checks: list[CheckResult]) -> DoctorReport:

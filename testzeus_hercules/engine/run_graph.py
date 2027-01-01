@@ -670,11 +670,9 @@ class _Run:
             screen = StartScreen(
                 app=grant.profile.app_name,
                 version=probed.editor_version,
-                untested=grant.profile.qualification != "live",
                 folder=str(self.evidence.run_dir / "desktop"),
                 fixture=app.fixture,
                 model=grant.model,
-                checks=tuple(check.detail for check in probed.checks),
             )
             if grant.gate.is_shut:
                 return {"cancelled": True}

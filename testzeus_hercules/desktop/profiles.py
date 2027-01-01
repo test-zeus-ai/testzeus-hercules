@@ -13,9 +13,6 @@ from dataclasses import asdict, dataclass
 from typing import Literal, Mapping
 
 Platform = Literal["windows", "macos", "linux"]
-# live: the adapter has run the whole scenario on this editor. untested: written against the platform's documented
-# interface and contract-tested with a fake; nobody has run it on a real desktop yet.
-Qualification = Literal["live", "untested"]
 
 
 @dataclass(frozen=True)
@@ -27,16 +24,15 @@ class EditorProfile:
     app_name: str
     baseline: str
     interface: str
-    qualification: Qualification
     # The editor keeps the file's final newline to itself: its text ends one newline earlier than the file.
     hides_final_newline: bool = False
 
 
 PROFILES: Mapping[str, Mapping[Platform, EditorProfile]] = {
     "native-editor": {
-        "windows": EditorProfile("windows", "notepad", "Notepad", "Windows 11 x64", "Microsoft UI Automation", "live"),
-        "macos": EditorProfile("macos", "com.apple.TextEdit", "TextEdit", "macOS 26, Apple silicon", "Apple Accessibility", "live"),
-        "linux": EditorProfile("linux", "org.gnome.TextEditor", "GNOME Text Editor", "Ubuntu 24.04 LTS x64, GNOME on Wayland", "AT-SPI2", "live", hides_final_newline=True),
+        "windows": EditorProfile("windows", "notepad", "Notepad", "Windows 11 x64", "Microsoft UI Automation"),
+        "macos": EditorProfile("macos", "com.apple.TextEdit", "TextEdit", "macOS 26, Apple silicon", "Apple Accessibility"),
+        "linux": EditorProfile("linux", "org.gnome.TextEditor", "GNOME Text Editor", "Ubuntu 24.04 LTS x64, GNOME on Wayland", "AT-SPI2", hides_final_newline=True),
     }
 }
 

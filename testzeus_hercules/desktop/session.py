@@ -637,7 +637,7 @@ class DesktopSession:
         probed = self.probed
         record = {
             "platform": self.profile.platform,
-            "editor": {"app": self.profile.app_id, "name": self.profile.app_name, "version": probed.editor_version if probed else None, "qualification": self.profile.qualification},
+            "editor": {"app": self.profile.app_id, "name": self.profile.app_name, "version": probed.editor_version if probed else None},
             "os_build": probed.os_build if probed else None,
             "driver": probed.driver if probed else None,
             "case_sha256": self.case_sha256,

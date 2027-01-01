@@ -27,11 +27,9 @@ class StartScreen:
 
     app: str
     version: str
-    untested: bool
     folder: str
     fixture: str
     model: str
-    checks: tuple[str, ...] = ()
 
 
 class StopControl(Protocol):

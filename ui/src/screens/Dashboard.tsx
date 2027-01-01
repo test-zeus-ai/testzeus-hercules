@@ -84,7 +84,7 @@ export function DashboardScreen() {
   const caseList = cases.data?.cases ?? [];
   const drafts = caseList.filter((entry) => entry.status === "draft").length;
   const envList = envs.data?.environments ?? [];
-  const native = envList.filter((env) => env.mobile).length;
+  const native = envList.filter((env) => env.mobile || env.desktop).length;
   const connected = (clouds.data?.clouds ?? []).filter((cloud) => cloud.connected);
   const hybrid = models.data?.modes.hybrid;
 

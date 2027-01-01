@@ -113,8 +113,8 @@ def test_the_preview_is_off_unless_turned_on(tmp_path: Path) -> None:
     assert Settings.load(tmp_path, env={"HERCULES_HOME": str(tmp_path), "HERCULES_DESKTOP": "off"}).desktop.enabled is False
 
 
-def test_every_platform_has_an_editor_and_says_how_far_it_is_proven() -> None:
-    assert {name: profile.qualification for name, profile in PROFILES["native-editor"].items()} == {"windows": "live", "macos": "live", "linux": "live"}
+def test_every_platform_has_an_editor() -> None:
+    assert {name: profile.app_name for name, profile in PROFILES["native-editor"].items()} == {"windows": "Notepad", "macos": "TextEdit", "linux": "GNOME Text Editor"}
     assert [current_platform(name) for name in ("win32", "darwin", "linux", "sunos5")] == ["windows", "macos", "linux", None]
     with pytest.raises(ProfileError, match="unknown desktop profile"):
         resolve_profile("calculator")
@@ -367,12 +367,12 @@ def test_the_lock_is_not_written_through_a_link(tmp_path: Path) -> None:
     assert target.read_text() == "keep"
 
 
-SCREEN = StartScreen(app="TextEdit", version="1", untested=True, folder="/run", fixture="ticket", model="pure - local model m", checks=())
+SCREEN = StartScreen(app="TextEdit", version="1", folder="/run", fixture="ticket", model="pure - local model m")
 
 
 def test_the_start_screen_names_the_app_files_model_and_stop() -> None:
     text = "\n".join(start_lines(SCREEN))
-    assert all(part in text for part in ("TextEdit 1", "/run", "'ticket'", "pure - local model m", "Ctrl+C", "never been run on a real desktop"))
+    assert all(part in text for part in ("TextEdit 1", "/run", "'ticket'", "pure - local model m", "Ctrl+C"))
 
 
 @pytest.mark.parametrize(("answer", "starts"), [("\n", True), ("\r\n", True), ("", False), ("n\n", False), ("yes\n", False)])
