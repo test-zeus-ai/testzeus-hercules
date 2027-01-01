@@ -134,6 +134,8 @@ desktop run; no code format can drive it.
   something no exact check can decide ("the ticket reads as finished work"). Your usual
   [mode and egress settings](modes-and-privacy.md) decide where that is. When a check fails, no model is asked why: the
   message quotes the document, so it stays on your machine.
+- **Your secrets.** A secret you type is saved in the document while the run needs it. When the document is closed, its
+  values are replaced with `******`. A document that was left open still holds them, so delete it when you are done.
 - **What is left behind.** A finished run closes its document. A stopped run leaves it open and says where it is. Hercules never
   closes a document with unsaved changes.
 
@@ -147,6 +149,7 @@ To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
 | `did not come to the front` | Click the editor's window when it opens, and leave it in front |
 | `another window has the focus` | Something else took the focus. Run it again |
 | `the case does not prove that the edit survived` | Add the steps the message names |
+| `the file no longer holds what was saved` | Something changed the file after it was saved: a sync tool, another program, or the editor itself |
 | `does not offer 'page.save'` | This version of GNOME Text Editor is not supported |
 | `the Stop notification could not be shown` | Turn on notifications for the session. Without a Stop, Hercules does not start |
 
