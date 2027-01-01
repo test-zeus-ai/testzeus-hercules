@@ -110,7 +110,7 @@ class MacProvider:
         ax = self._connect()
         if not ax.trusted():
             raise AccessLost("the Accessibility permission was taken back")
-        pid = self._process(ax)
+        pid = self._textedit(ax)
         if pid is None:
             return Observation(snapshot=self._snapshots, alive=self._pid is None, locked=ax.locked())
         app = ax.application(pid)
@@ -167,7 +167,7 @@ class MacProvider:
         """TextEdit and the run's window, which must be in front."""
         ax = self._connect()
         try:
-            pid = self._process(ax)
+            pid = self._textedit(ax)
             app = ax.application(pid) if pid is not None else None
             ours = self._ours(ax, app) if app is not None else []
             focused = ax.get(app, "AXFocusedWindow") if app is not None else None
@@ -247,7 +247,7 @@ class MacProvider:
             return False
         ax = self._connect()
         try:
-            pid = self._process(ax)
+            pid = self._textedit(ax)
             return pid is None or not self._ours(ax, ax.application(pid))
         except AxGone:
             return False
@@ -255,7 +255,7 @@ class MacProvider:
     def detach(self) -> None:
         self._pid = None
 
-    def _process(self, ax: Ax) -> int | None:
+    def _textedit(self, ax: Ax) -> int | None:
         """TextEdit's process: the one that showed the run's document, as long as it runs."""
         if self._pid is None:
             return ax.pid(BUNDLE)
