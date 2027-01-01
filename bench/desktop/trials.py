@@ -35,7 +35,7 @@ from tests.v2.fixtures import fake_desktop as desk  # noqa: E402
 from testzeus_hercules.cases.gherkin import compile_feature  # noqa: E402
 from testzeus_hercules.cases.models import EnvironmentRef  # noqa: E402
 from testzeus_hercules.decide.backends.stub import StubDecider  # noqa: E402
-from testzeus_hercules.desktop.contracts import Observation, Probe  # noqa: E402
+from testzeus_hercules.desktop.contracts import NotInFront, Observation, Probe  # noqa: E402
 from testzeus_hercules.desktop.grant import DesktopGrant  # noqa: E402
 from testzeus_hercules.desktop.lock import lock_path  # noqa: E402
 from testzeus_hercules.desktop.profiles import resolve_profile  # noqa: E402
@@ -76,6 +76,21 @@ def _window_in_front(editor: int | None) -> str:
     return f"{name.value or 'none'} ({'the editor' if owner.value == editor else 'another program'})"
 
 
+def _front_on_mac(inner: Any) -> str:
+    """macOS: which app is in front after the adapter refused to act, and whether TextEdit comes back by itself."""
+    from testzeus_hercules.desktop.providers.macos import BUNDLE
+
+    ax, began, looks = inner._connect(), time.monotonic(), []
+    while time.monotonic() - began < 1.5:
+        pid = ax.pid(BUNDLE)
+        looks.append("x" if pid is not None and ax.get(ax.application(pid), "AXFrontmost") else ".")
+        if len(looks) == 1:
+            front = subprocess.run(["/usr/bin/lsappinfo", "front"], capture_output=True, text=True, timeout=10).stdout.strip()
+            named = subprocess.run(["/usr/bin/lsappinfo", "info", "-only", "bundleid", front], capture_output=True, text=True, timeout=10).stdout.strip()
+        time.sleep(0.05)
+    return f"{named or front or 'no app'}; TextEdit in front every 50 ms after: {''.join(looks)}"
+
+
 class Hooked:
     """The real adapter, with something happening right after one of its calls."""
 
@@ -94,7 +109,12 @@ class Hooked:
             return target
 
         def call(*args: Any) -> Any:
-            answer = target(*args)
+            try:
+                answer = target(*args)
+            except NotInFront:
+                if sys.platform == "darwin":
+                    self.focus_went_to.append(_front_on_mac(self.inner))
+                raise
             self.counts[name] = self.counts.get(name, 0) + 1
             hook = self.after.get(f"{name}{self.counts[name]}")
             if hook is not None:
