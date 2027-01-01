@@ -288,7 +288,10 @@ class CloudRuns:
         try:
             region = sauce_region(credentials) if cloud == "saucelabs" else DEFAULT_SAUCE_REGION
             if is_app:
-                return mobile_bundle(result, cloud, mobile, sauce_region=region if cloud == "saucelabs" else None, allow_failed=allow_failed)
+                cloud_settings = getattr(self.settings.mobile, cloud, None)
+                explicit_hub = getattr(cloud_settings, "hub_url", None)
+                explicit_region = region if cloud == "saucelabs" and not explicit_hub and credentials.region_source != "default" else None
+                return mobile_bundle(result, cloud, mobile, sauce_region=explicit_region, hub_url=explicit_hub, allow_failed=allow_failed)
             return web_bundle(result, cloud, web, credentials=names, allow_failed=allow_failed, sauce_region=region, project_dir=self.project_dir)
         except (ExportError, ValueError) as exc:
             raise CloudRunError(str(exc)) from None

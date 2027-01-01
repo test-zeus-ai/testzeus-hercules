@@ -357,3 +357,24 @@ def test_cloud_runner_mobile_bundle_propagates_configured_saucelabs_region(tmp_p
     bundle = runner.bundle(_run_on(*RUNS["local"]), "saucelabs", WebOptions(), MobileOptions())
     code = bundle.files[bundle.export.filename]
     assert 'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub")' in code
+
+
+def test_cloud_runner_mobile_bundle_preserves_explicit_saucelabs_hub_override_and_recorded_hub(tmp_path: Path) -> None:
+    from testzeus_hercules.clouds.bundle import MobileOptions, WebOptions
+    from testzeus_hercules.clouds.runner import CloudRuns
+
+    eu_hub = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
+    eu_run = _run_on({"platform": "android", "app": "storage:abc", "cloud": "saucelabs"}, {"url": eu_hub, "provider": "saucelabs"})
+    base_env = {"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_EGRESS": "hybrid", "SAUCE_USERNAME": USER, "SAUCE_ACCESS_KEY": KEY}
+
+    # Explicit mobile.saucelabs.hub_url stays authoritative even when no region is configured.
+    proj_override = project(tmp_path / "override", f"egress:\n  policy: hybrid\nmobile:\n  saucelabs:\n    hub_url: {eu_hub}\n    api_url: https://api.eu-central-1.saucelabs.com\n")
+    runner_override = CloudRuns(proj_override / "cloud-runs", Settings.load(proj_override, env=base_env), base_env, proj_override)
+    for run_result in (eu_run, _run_on(*RUNS["local"])):
+        bundle = runner_override.bundle(run_result, "saucelabs", WebOptions(), MobileOptions())
+        assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in bundle.files[bundle.export.filename]
+
+    # Without an explicit region or hub_url, a run's recorded EU hub is preserved instead of replaced with us-west-1.
+    runner_default = CloudRuns(tmp_path / "cloud-runs", Settings.load(tmp_path, env=base_env), base_env, tmp_path)
+    preserved = runner_default.bundle(eu_run, "saucelabs", WebOptions(), MobileOptions())
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in preserved.files[preserved.export.filename]

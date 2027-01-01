@@ -255,16 +255,24 @@ def _sauce_hub(region: str | None) -> str:
     return f"https://ondemand.{chosen}.saucelabs.com:443/wd/hub"
 
 
-def for_cloud(spec: AutomationSpec, cloud: str, *, device: str | None = None, platform_version: str | None = None, region: str | None = None) -> AutomationSpec:
+def for_cloud(
+    spec: AutomationSpec,
+    cloud: str,
+    *,
+    device: str | None = None,
+    platform_version: str | None = None,
+    region: str | None = None,
+    hub_url: str | None = None,
+) -> AutomationSpec:
     """``spec`` as if it had run on ``cloud``: its hub, the cloud's default credential variables (the run's own when
     it ran there), no local-only fields (udid, appium_url, a local device's name), no other cloud's capabilities, and
-    an app the test reads from APPIUM_APP unless it is already that cloud's app id. ``device``, ``platform_version``
-    and ``region`` (Sauce Labs data center) replace the run's."""
+    an app the test reads from APPIUM_APP unless it is already that cloud's app id. ``device``, ``platform_version``,
+    ``region`` (Sauce Labs data center) and ``hub_url`` (explicit hub override) replace the run's."""
     if cloud not in CLOUDS:
         raise ValueError(f"unknown device cloud {cloud!r}; use one of {', '.join(CLOUDS)}")
     if spec.app is None:
         raise ValueError("only a native app run can be exported for a device cloud")
-    hub = _sauce_hub(region) if cloud == "saucelabs" else CLOUD_HUBS[cloud]
+    hub = without_userinfo(hub_url.rstrip("/"))[0] if hub_url else (_sauce_hub(region) if cloud == "saucelabs" else CLOUD_HUBS[cloud])
     app: dict[str, Any] = {key: value for key, value in spec.app.items() if key not in ("udid", "appium_url")}
     server: dict[str, Any] = dict(spec.appium or {})
     ran_on = str(server.get("provider") or spec.app.get("cloud") or "local")
@@ -286,7 +294,7 @@ def for_cloud(spec: AutomationSpec, cloud: str, *, device: str | None = None, pl
         server = {"provider": cloud, "url": hub}
     else:
         server = {**{key: value for key, value in server.items() if key != "app_ref"}, "provider": cloud}
-        if (cloud == "saucelabs" and region is not None) or not server.get("url") or server.get("url_credentials"):
+        if hub_url or (cloud == "saucelabs" and region is not None) or not server.get("url") or server.get("url_credentials"):
             server.pop("url_credentials", None)
             server["url"] = hub
     if cloud == "hearth":
@@ -298,9 +306,18 @@ class AppiumWriter(PythonWriter):
     """pytest + Appium Python client; browser-free (see the module docstring). ``provider``: export for that device
     cloud instead of where the run ran (see :func:`for_cloud`)."""
 
-    def __init__(self, spec: AutomationSpec, *, run_id: str, partial_note: str | None = None, provider: str | None = None, region: str | None = None) -> None:
+    def __init__(
+        self,
+        spec: AutomationSpec,
+        *,
+        run_id: str,
+        partial_note: str | None = None,
+        provider: str | None = None,
+        region: str | None = None,
+        hub_url: str | None = None,
+    ) -> None:
         if provider is not None and provider != "local":
-            spec = for_cloud(spec, provider, region=region)
+            spec = for_cloud(spec, provider, region=region, hub_url=hub_url)
         super().__init__(spec, run_id=run_id, partial_note=partial_note)
         self.device_helpers: set[str] = set()
         self.app = dict(spec.app or {})
