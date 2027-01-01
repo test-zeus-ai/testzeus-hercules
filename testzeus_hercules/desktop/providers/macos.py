@@ -39,6 +39,7 @@ class Ax(Protocol):
     def trusted(self) -> bool: ...
     def locked(self) -> bool: ...
     def pid(self, bundle: str) -> int | None: ...
+    def running(self, pid: int) -> bool: ...
     def application(self, pid: int) -> Any: ...
     def get(self, element: Any, name: str) -> Any: ...
     def set_range(self, element: Any, start: int, length: int) -> None: ...
@@ -52,7 +53,7 @@ class MacProvider:
     def __init__(self, ax: Ax | None = None) -> None:
         self._ax = ax
         self._path: Path | None = None
-        self._bound = False
+        self._pid: int | None = None  # the TextEdit that showed the run's document
         self._snapshots = 0
 
     # ------------------------------------------------------------------ the machine
@@ -92,7 +93,7 @@ class MacProvider:
     # ------------------------------------------------------------------ the document
 
     def launch(self, path: Path, private_dir: Path) -> None:
-        self._path, self._bound = path, False
+        self._path, self._pid = path, None
         try:
             self._connect().open(BUNDLE, path)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -109,15 +110,15 @@ class MacProvider:
         ax = self._connect()
         if not ax.trusted():
             raise AccessLost("the Accessibility permission was taken back")
-        pid = ax.pid(BUNDLE)
+        pid = self._process(ax)
         if pid is None:
-            return Observation(snapshot=self._snapshots, alive=not self._bound, locked=ax.locked())
+            return Observation(snapshot=self._snapshots, alive=self._pid is None, locked=ax.locked())
         app = ax.application(pid)
         ours = self._ours(ax, app)
         if not ours:
             return Observation(snapshot=self._snapshots, alive=True, pid=pid, locked=ax.locked())
         window = ours[0]
-        self._bound = True
+        self._pid = pid
         areas = [item for item, role in self._walk(ax, window) if role == "AXTextArea"]
         sheets = [item for item in ax.get(window, "AXChildren") or () if ax.get(item, "AXRole") == "AXSheet"]
         focused = ax.get(app, "AXFocusedWindow")
@@ -166,7 +167,7 @@ class MacProvider:
         """TextEdit and the run's window, which must be in front."""
         ax = self._connect()
         try:
-            pid = ax.pid(BUNDLE)
+            pid = self._process(ax)
             app = ax.application(pid) if pid is not None else None
             ours = self._ours(ax, app) if app is not None else []
             focused = ax.get(app, "AXFocusedWindow") if app is not None else None
@@ -242,17 +243,23 @@ class MacProvider:
         _sent(lambda: ax.press(button))
 
     def closed(self) -> bool:
-        if not self._bound:  # never seen: TextEdit may still be opening it
+        if self._pid is None:  # never seen: TextEdit may still be opening it
             return False
         ax = self._connect()
         try:
-            pid = ax.pid(BUNDLE)
+            pid = self._process(ax)
             return pid is None or not self._ours(ax, ax.application(pid))
         except AxGone:
             return False
 
     def detach(self) -> None:
-        self._bound = False
+        self._pid = None
+
+    def _process(self, ax: Ax) -> int | None:
+        """TextEdit's process: the one that showed the run's document, as long as it runs."""
+        if self._pid is None:
+            return ax.pid(BUNDLE)
+        return self._pid if ax.running(self._pid) else None
 
 
 def _units(text: str) -> int:
@@ -298,6 +305,15 @@ class PyObjCAx:
     def pid(self, bundle: str) -> int | None:
         running = self._appkit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bundle)
         return int(running[0].processIdentifier()) if len(running) else None
+
+    def running(self, pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
 
     def application(self, pid: int) -> Any:
         app = self._ax.AXUIElementCreateApplication(pid)

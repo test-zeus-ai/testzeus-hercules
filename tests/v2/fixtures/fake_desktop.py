@@ -15,7 +15,7 @@ from testzeus_hercules.desktop.profiles import EditorProfile, Platform, resolve_
 from testzeus_hercules.desktop.reading import ActionAnswer, CheckAnswer, CheckSpec, Operation
 from testzeus_hercules.desktop.session import DesktopLimits
 
-FAST = DesktopLimits(action_s=0.4, open_s=0.4, settle_s=0.01, stable_s=0.02, in_flight_s=1.0)
+FAST = DesktopLimits(action_s=0.4, open_s=0.4, settle_s=0.01, stable_s=0.02, steady_s=0, in_flight_s=1.0)
 Hook = Callable[["FakeEditor"], None]
 
 

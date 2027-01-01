@@ -66,6 +66,7 @@ class DesktopLimits:
     open_s: float = 30.0
     settle_s: float = 0.15
     stable_s: float = 0.4
+    steady_s: float = 0.6  # an editor that just started may lose the focus to itself for a moment
     stale_retries: int = 2
     in_flight_s: float = 5.0
 
@@ -196,8 +197,12 @@ class DesktopSession:
         except asyncio.CancelledError:  # stopped, or out of time: whatever is queued must not run later
             self.gate.shut("the step was interrupted")
             raise
-        await self._save(work)
-        return self._outcome(work, end)
+        problem = await self._save(work)
+        outcome = self._outcome(work, end)
+        if problem is None:
+            return outcome
+        taken = self._taken_over(f"after the step, {problem}")
+        return self._outcome(work, taken) if outcome.status == "passed" else outcome  # a step that failed keeps its own reason
 
     def _outcome(self, work: _Work, end: _StepEnd | None) -> DesktopOutcome:
         failed = next((entry for entry in work.ledger if entry.verdict == "failed"), None)
@@ -275,7 +280,18 @@ class DesktopSession:
             state = self._file_or_none()
             return state is not None and self._same(seen.text, state.text)
 
-        seen = await self._wait(lambda look: ready(look) or not look.alive, self.limits.open_s)
+        since: float | None = None
+
+        def steady(seen: Observation) -> bool:
+            """The document has loaded and stayed in front for a moment. Until then nothing is a takeover yet."""
+            nonlocal since
+            if not ready(seen):
+                since = None
+                return not seen.alive
+            since = time.monotonic() if since is None else since
+            return time.monotonic() - since >= self.limits.steady_s
+
+        seen = await self._wait(steady, self.limits.open_s)
         if not seen.alive:
             raise _StepEnd("error", f"{self.profile.app_name} ended before it showed the document", "EditorEnded")
         if ready(seen):
@@ -609,19 +625,20 @@ class DesktopSession:
         if state is not None and state.text not in self._known:
             raise _StepEnd("failed", f"the file no longer holds what was saved: {self._difference(self._known[0], state.text)}", "FileChanged")
 
-    async def _save(self, work: _Work) -> None:
+    async def _save(self, work: _Work) -> str | None:
+        """Write the step's evidence. Returns what the look for it found in the way of the run's document, if anything."""
         first = next((item["check"] for item in work.assertions if item["verdict"] != "passed"), None)
         self.evidence.save_json(work.index, "assertions.json", {"assertions": work.assertions, "first_failing": first})
+        problem = None
         if not self._open or self.gate.is_shut:
-            return
+            return None
         with suppress(DesktopError):  # evidence only; the step's result stands without it
             seen = await self._call(self.provider.observe)
             problem = self._owned(seen)
-            if problem is not None:  # seen is seen: nothing may be sent after this either
-                self.gate.shut(problem)
             lines = [f"# {self.profile.app_name} · look {seen.snapshot} · {'in front' if seen.foreground else 'not in front'} · {len(seen.controls)} controls"]
             lines += [f'{control.role} "{control.name}"' + (f" | {', '.join(control.actions)}" if control.actions else "") for control in seen.controls]
             (self.evidence.step_dir(work.index) / "observation.txt").write_text(self.data.redact("\n".join(lines)) + "\n", encoding="utf-8")
+        return problem
 
     def _evidence_uris(self, index: int) -> tuple[str, ...]:
         directory = self.evidence.step_dir(index)

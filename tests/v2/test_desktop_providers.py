@@ -278,6 +278,9 @@ class FakeAx:
     def pid(self, bundle: str) -> int | None:
         return 5 if bundle == macos.BUNDLE and self.app else None
 
+    def running(self, pid: int) -> bool:
+        return pid == 5 and bool(self.app)
+
     def application(self, pid: int) -> Any:
         return self.app
 
@@ -724,6 +727,17 @@ def test_windows_never_closes_a_window_that_has_tabs(notepad: tuple[WindowsProvi
     with pytest.raises(StaleObservation):
         provider.close_document(seen, lambda: True)
     assert ui.window.invoked == 0 and ui.close_button.invoked == 0
+
+
+def test_macos_keeps_to_the_textedit_that_showed_the_document(textedit: tuple[MacProvider, FakeAx], monkeypatch: pytest.MonkeyPatch) -> None:
+    """macOS' list of running apps may leave TextEdit out for a moment, or name another one first."""
+    provider, ax = textedit
+    provider.observe()
+    for listed in (None, 77):
+        monkeypatch.setattr(ax, "pid", lambda bundle, listed=listed: listed)
+        assert takeover(provider.observe(), str(ax.path)) is None and not provider.closed()
+    monkeypatch.setattr(ax, "running", lambda pid: False)
+    assert takeover(provider.observe(), str(ax.path)) == "the editor ended" and provider.closed()
 
 
 @pytest.mark.parametrize("change", ["no window has the focus", "the document is not known"])

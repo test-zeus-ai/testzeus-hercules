@@ -138,7 +138,7 @@ def _second_tab(editor: FakeEditor) -> None:
     ("hooks", "step", "status", "said"),
     [
         ({"after": {"close": _restore}}, 4, "failed", "no longer holds what was saved: line 2 is 'Status: Open', not 'Status: Resolved'"),
-        ({"after": {"save": _other_document}}, 4, "blocked", "another document is in front"),
+        ({"after": {"save": _other_document}}, 3, "blocked", "another document is in front"),
         ({"after": {"launch": _truncate}}, 4, "failed", "does not show what is on disk: the text ends early after line 1"),
         ({"after": {"launch": _unreadable}}, 4, "unverified", "could not be read"),
         ({"after": {"launch": _second_tab}}, 4, "blocked", "could not be told apart (2 open documents)"),
@@ -599,8 +599,41 @@ def test_a_dialog_seen_during_a_check_stops_the_run_even_when_it_goes_away(tmp_p
 
 def test_a_dialog_seen_while_evidence_is_written_stops_the_run_too(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeEditor(after={"launch": _dialog_at(2)}))
-    assert run.result.status != "passed" and run.step(2).status == "blocked" and "an unexpected dialog opened (Open)" in (run.step(2).actual or "")
+    assert run.result.status == "failed" and run.step(1).status == "blocked" and "after the step, an unexpected dialog opened (Open)" in (run.step(1).actual or "")
     assert run.sent == ["open"]
+
+
+def test_a_dialog_seen_after_the_last_step_fails_the_run(tmp_path: Path) -> None:
+    looks = FakeEditor()
+    assert Run(tmp_path / "one", looks).result.status == "passed"
+
+    def dialog(editor: FakeEditor) -> None:
+        editor.modal = "Open" if editor.calls.count("launch") == 2 and editor.looks + 1 == last else None
+
+    for last in range(looks.looks, 0, -1):  # the last look of the run that is not for closing the document
+        run = Run(tmp_path / str(last), FakeEditor(before={"observe": dialog}))
+        if run.step(6).status != "passed":
+            break
+    assert run.result.status == "failed" and run.step(6).status == "blocked" and "after the step, an unexpected dialog" in (run.step(6).actual or "")
+
+
+@pytest.mark.parametrize("gone", [{"front": False}, {"modal": "Welcome"}], ids=["focus", "dialog"])
+def test_an_editor_that_just_started_may_lose_the_focus_for_a_moment(tmp_path: Path, gone: dict[str, Any]) -> None:
+    """TextEdit does, right after it first shows the document. The first action waits until it has settled."""
+
+    def start(editor: FakeEditor) -> None:
+        at = editor.looks + 3
+
+        def flicker(editor: FakeEditor) -> None:
+            _set(front=True, modal=None)(editor)
+            if editor.looks + 1 == at:
+                _set(**gone)(editor)
+
+        editor.before["observe"] = flicker
+
+    steady = replace(FAST, steady_s=0.05, open_s=2.0)
+    assert Run(tmp_path / "steady", FakeEditor(after={"launch": start}), limits=steady).result.status == "passed"
+    assert Run(tmp_path / "at once", FakeEditor(after={"launch": start})).result.status == "failed"
 
 
 def test_an_adapter_that_finds_another_window_in_front_ends_the_run_and_is_not_asked_again(tmp_path: Path) -> None:
