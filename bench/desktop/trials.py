@@ -254,7 +254,8 @@ class SharedEditorTester:
 
     @staticmethod
     def _run(command: list[str], **options: Any) -> str:
-        return subprocess.run(command, capture_output=True, text=True, timeout=30, **options).stdout.strip()
+        # PowerShell may take a minute to start on a busy hosted machine.
+        return subprocess.run(command, capture_output=True, text=True, timeout=120, **options).stdout.strip()
 
     def fresh(self) -> None:
         for name in ("TextEdit", "Calculator") if self.mac else ("notepad.exe", "charmap.exe"):
