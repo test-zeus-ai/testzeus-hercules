@@ -150,7 +150,8 @@ def test_the_run_file_is_private_unique_and_never_followed_through_a_link(tmp_pa
     other = RunFile.create(tmp_path / "two", "ticket", "a\n")
 
     assert file.read().text == "a\n" and file.name != other.name
-    assert file.path.stat().st_mode & 0o077 == 0 and file.folder.stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # on Windows the folder's own permissions decide
+        assert file.path.stat().st_mode & 0o077 == 0 and file.folder.stat().st_mode & 0o077 == 0
     secret = tmp_path / "secret.txt"
     secret.write_text("secret\n")
     file.path.unlink()
@@ -383,7 +384,7 @@ def test_only_enter_starts_the_run(answer: str, starts: bool) -> None:
 def test_ctrl_c_at_the_start_screen_is_a_no() -> None:
     class Interrupted(io.StringIO):
         def readline(self, *_: Any) -> str:  # type: ignore[override]
-            os.kill(os.getpid(), signal.SIGINT)
+            signal.raise_signal(signal.SIGINT)
             time.sleep(1)
             return "\n"
 
@@ -401,10 +402,10 @@ def test_a_pipe_is_not_a_tester() -> None:
 def test_the_first_ctrl_c_stops_the_run_and_the_second_ends_hercules() -> None:
     gate, said, before = DispatchGate(), [], signal.getsignal(signal.SIGINT)
     with pytest.raises(KeyboardInterrupt), ctrl_c_stops(gate, said.append):
-        os.kill(os.getpid(), signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
         time.sleep(0.01)
         assert gate.reason == "stopped by the tester (Ctrl+C)" and len(said) == 1
-        os.kill(os.getpid(), signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
         time.sleep(1)
     assert signal.getsignal(signal.SIGINT) is before
 

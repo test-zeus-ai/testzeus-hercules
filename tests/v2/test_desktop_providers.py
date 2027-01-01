@@ -5,6 +5,7 @@ the real ones."""
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -307,6 +308,8 @@ class FakeAx:
 
 @pytest.fixture
 def textedit(tmp_path: Path) -> tuple[MacProvider, FakeAx]:
+    if sys.platform == "win32":
+        pytest.skip("the adapter reads POSIX paths")
     folder = tmp_path / "a folder"
     folder.mkdir()
     ax = FakeAx(folder / "ticket-1a2b3c.txt")
@@ -450,6 +453,8 @@ class FakeBus:
 
 @pytest.fixture
 def gnome(tmp_path: Path) -> tuple[LinuxProvider, FakeBus]:
+    if sys.platform == "win32":
+        pytest.skip("the adapter reads POSIX paths")
     path = tmp_path / "ticket-1a2b3c.txt"
     provider, process = LinuxProvider({"HOME": str(tmp_path.parent)}, editor="/usr/bin/gnome-text-editor"), FakeProcess()
     bus = FakeBus(process, f"{path.name} (~/{tmp_path.name}) - Text Editor")

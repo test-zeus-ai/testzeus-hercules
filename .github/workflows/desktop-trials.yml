@@ -56,7 +56,7 @@ jobs:
       - name: Desktop tests
         continue-on-error: true
         timeout-minutes: 8
-        run: uv run --no-sync pytest -q -p no:warnings tests/v2/test_desktop_core.py tests/v2/test_desktop_providers.py tests/v2/test_desktop_run.py
+        run: uv run --no-sync pytest -q -p no:warnings --tb=short tests/v2/test_desktop_core.py tests/v2/test_desktop_providers.py tests/v2/test_desktop_run.py
       - name: How the editor looks
         continue-on-error: true
         timeout-minutes: 3

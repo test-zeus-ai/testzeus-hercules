@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import IO, Mapping
 
 LOCK_NAME = "hercules-desktop.lock"
+_LOCKED_BYTE = 1 << 20  # Windows: past the end, so that another run can still read who holds the lock
 
 
 class DesktopBusy(RuntimeError):
@@ -35,6 +36,8 @@ class DesktopLock:
         return self._handle is not None
 
     def acquire(self, run_id: str) -> None:
+        if self.path.is_symlink():  # Windows has no O_NOFOLLOW
+            raise DesktopBusy(f"the desktop lock {self.path} is a link; remove it")
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         try:
             handle = os.fdopen(os.open(self.path, flags, 0o600), "r+", encoding="utf-8")
@@ -63,7 +66,7 @@ def _holder(handle: IO[str]) -> str:
     try:
         handle.seek(0)
         text = handle.read(200).strip()
-    except OSError:  # Windows does not let another process read a locked file
+    except OSError:
         return ""
     return f" ({text})" if text else ""
 
@@ -74,7 +77,7 @@ def _lock(handle: IO[str]) -> None:
     except ImportError:
         import msvcrt
 
-        handle.seek(0)
+        os.lseek(handle.fileno(), _LOCKED_BYTE, os.SEEK_SET)
         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
         return
     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
