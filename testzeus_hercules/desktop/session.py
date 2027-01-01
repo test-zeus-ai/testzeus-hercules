@@ -35,7 +35,7 @@ from typing import Any, Awaitable, Callable, Sequence, TypeVar
 from testzeus_hercules.cases.automation import DesktopAction, DesktopCheck
 from testzeus_hercules.cases.models import Step, StepStatus
 from testzeus_hercules.decide.engine import DecisionEngine
-from testzeus_hercules.desktop.contracts import AccessLost, DesktopError, DesktopProvider, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import AccessLost, DesktopError, DesktopProvider, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.fixtures import Fixture
 from testzeus_hercules.desktop.gate import DispatchGate, GateShut
 from testzeus_hercules.desktop.profiles import EditorProfile, profile_hash
@@ -408,6 +408,8 @@ class DesktopSession:
                 await self._call(once)
                 work.actions += 1
                 return
+            except NotInFront as exc:
+                raise self._taken_over(f"nothing was sent for {operation!r}: {exc}") from None
             except StaleObservation as exc:
                 if attempt == self.limits.stale_retries or time.monotonic() >= deadline:
                     raise _StepEnd("failed", f"the document kept changing, so nothing was sent ({exc})", "StaleObservation") from None
@@ -477,13 +479,13 @@ class DesktopSession:
         wanted = self._shown(expected) if check.match == "approved" else expected
 
         def holds(seen: Observation) -> bool:
-            # Reading needs no focus, but it must be the run's own document.
-            return self._owned(seen) is None and seen.text is not None and _holds(check, wanted, seen.text)
+            return seen.text is not None and _holds(check, wanted, seen.text)
 
-        seen = await self._wait(holds, min(self.limits.action_s, 5.0))
+        # Reading needs no focus, but it must be the run's own document.
+        seen = await self._wait(lambda look: self._owned(look) is not None or holds(look), min(self.limits.action_s, 5.0))
         problem = self._owned(seen)
         if problem is not None:
-            return "unverified", f"not read: {problem}"
+            raise self._taken_over(f"during the check, {problem}")
         if seen.text is None:
             return "unverified", "the editor's text could not be read"
         return ("passed", "it does") if holds(seen) else ("failed", self._mismatch(check, wanted, seen.text))
@@ -516,9 +518,11 @@ class DesktopSession:
         """An outcome no typed check can express: the decider judges it on the text of the run's own document."""
         expectation = self.data.redact(step.expected or step.action)
         seen = await self._look()
-        problem = self._owned(seen) or ("its text could not be read" if seen.text is None else None)
-        verdict, actual = "unverified", f"not judged: {problem}"
-        if problem is None:
+        problem = self._owned(seen)
+        if problem is not None:
+            raise self._taken_over(f"during the check, {problem}")
+        verdict, actual = "unverified", "not judged: its text could not be read"
+        if seen.text is not None:
             try:
                 judgement = await judge(
                     self.decider,
@@ -527,7 +531,7 @@ class DesktopSession:
                     task="A step of a desktop test has run. Judge whether the document open in the text editor now shows that the expected outcome holds.",
                     url="desktop://document",
                     title=self.profile.app_name,
-                    page_text=self.data.redact(seen.text or ""),
+                    page_text=self.data.redact(seen.text),
                 )
                 work.decisions += 1
                 verdict, actual = judgement.verdicts[0], f"judged on the document (p={judgement.probabilities[0]:.2f})"
@@ -597,6 +601,9 @@ class DesktopSession:
             return
         with suppress(DesktopError):  # evidence only; the step's result stands without it
             seen = await self._call(self.provider.observe)
+            problem = self._owned(seen)
+            if problem is not None:  # seen is seen: nothing may be sent after this either
+                self.gate.shut(problem)
             lines = [f"# {self.profile.app_name} · look {seen.snapshot} · {'in front' if seen.foreground else 'not in front'} · {len(seen.controls)} controls"]
             lines += [f'{control.role} "{control.name}"' + (f" | {', '.join(control.actions)}" if control.actions else "") for control in seen.controls]
             (self.evidence.step_dir(work.index) / "observation.txt").write_text(self.data.redact("\n".join(lines)) + "\n", encoding="utf-8")

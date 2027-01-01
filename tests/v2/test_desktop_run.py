@@ -20,7 +20,7 @@ from testzeus_hercules.cases.models import EnvironmentRef, RunResult, SecretRef
 from testzeus_hercules.cli.run import RunCommandDeps, RunOptions, run_command
 from testzeus_hercules.decide.backends.stub import StubDecider
 from testzeus_hercules.decide.contract import NoulAnswer
-from testzeus_hercules.desktop.contracts import AccessLost, Check
+from testzeus_hercules.desktop.contracts import AccessLost, Check, NotInFront
 from testzeus_hercules.desktop.grant import DesktopGrant
 from testzeus_hercules.desktop.lock import DesktopLock
 from testzeus_hercules.engine.run_graph import RunDeps, run_case
@@ -574,6 +574,43 @@ def test_losing_the_focus_right_after_an_edit_stops_the_run_even_when_it_comes_b
     assert run.result.status == "failed" and run.step(2).status == "blocked"
     assert "after the edit, another window has the focus" in (run.step(2).actual or "")
     assert "save" not in run.editor.calls and "close" not in run.editor.calls
+
+
+def _dialog_at(look: int) -> Any:
+    """A dialog that is there for one look only, counted from the document's first opening or its reopening."""
+
+    def start(editor: FakeEditor) -> None:
+        at = editor.looks + look
+
+        def dialog(editor: FakeEditor) -> None:
+            editor.modal = "Open" if editor.looks + 1 == at else None
+
+        editor.before["observe"] = dialog
+
+    return start
+
+
+def test_a_dialog_seen_during_a_check_stops_the_run_even_when_it_goes_away(tmp_path: Path) -> None:
+    reopened = _dialog_at(3)  # 1: the document shows; 2: the step's evidence; 3: the check
+    run = Run(tmp_path, FakeEditor(after={"launch": lambda editor: reopened(editor) if editor.calls.count("launch") == 2 else None}))
+    assert run.result.status == "failed" and run.step(5).status == "blocked"
+    assert "during the check, an unexpected dialog opened (Open)" in (run.step(5).actual or "") and run.sent == ["open", "replace", "save", "close", "reopen"]
+
+
+def test_a_dialog_seen_while_evidence_is_written_stops_the_run_too(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeEditor(after={"launch": _dialog_at(2)}))
+    assert run.result.status != "passed" and run.step(2).status == "blocked" and "an unexpected dialog opened (Open)" in (run.step(2).actual or "")
+    assert run.sent == ["open"]
+
+
+def test_an_adapter_that_finds_another_window_in_front_ends_the_run_and_is_not_asked_again(tmp_path: Path) -> None:
+    def gone(editor: FakeEditor) -> None:
+        editor.before.clear()  # a second try would work
+        raise NotInFront("another window has the focus")
+
+    run = Run(tmp_path, FakeEditor(before={"save": gone}))
+    assert run.result.status == "failed" and run.step(3).status == "blocked"
+    assert "nothing was sent for 'save': another window has the focus" in (run.step(3).actual or "") and "save" not in run.editor.calls
 
 
 def test_a_document_left_open_keeps_its_secret_and_is_never_served(tmp_path: Path) -> None:

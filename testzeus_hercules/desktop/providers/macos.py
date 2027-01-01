@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Protocol
 from urllib.parse import unquote, urlsplit
 
-from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.stop import window_check
 
 BUNDLE = "com.apple.TextEdit"
@@ -171,7 +171,7 @@ class MacProvider:
             ours = self._ours(ax, app) if app is not None else []
             focused = ax.get(app, "AXFocusedWindow") if app is not None else None
             if len(ours) != 1 or focused is None or not ax.same(focused, ours[0]) or not ax.get(app, "AXFrontmost"):
-                raise StaleObservation("the run's window is not in front any more")
+                raise NotInFront("the run's window is not in front any more")
             areas = [item for item, role in self._walk(ax, ours[0]) if role == "AXTextArea"]
         except AxGone:
             raise StaleObservation("TextEdit's controls changed") from None

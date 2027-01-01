@@ -32,6 +32,10 @@ class StaleObservation(DesktopError):
     """What was seen is no longer there; look again. Nothing was dispatched."""
 
 
+class NotInFront(StaleObservation):
+    """Just before acting, something else was in front: a takeover. Nothing was dispatched, and nothing may be from here on."""
+
+
 class UncertainDispatch(DesktopError):
     """The action was sent, and whether it took effect is not known. Never send it again: look first."""
 

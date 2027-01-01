@@ -18,7 +18,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable, Iterator, Protocol, Sequence
 
-from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.stop import window_check
 
 BUTTON, EDIT, MENU_ITEM, TAB_ITEM, DOCUMENT, WINDOW = 50000, 50004, 50011, 50019, 50030, 50032
@@ -186,7 +186,7 @@ class WindowsProvider:
         try:
             window = self._find(self._connect())
             if window is None or str(window.handle) != seen.window or not self._is_ours(self._front(window)[0]):
-                raise StaleObservation("the run's tab is not in front any more")
+                raise NotInFront("the run's tab is not in front any more")
             editors = self._editors(window)
         except UiGone:
             raise StaleObservation("Notepad's controls changed") from None
@@ -227,7 +227,7 @@ class WindowsProvider:
         try:
             self._owned(seen)
             if self._left(window):
-                raise StaleObservation("another window has the focus")
+                raise NotInFront("another window has the focus")
             if not allowed():
                 raise StaleObservation("the run was stopped while the menu opened")
         except StaleObservation:
