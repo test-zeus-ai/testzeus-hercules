@@ -63,12 +63,12 @@ A headless session has no keyboard, and without one GNOME gives no window the fo
 |---|---|---|---|---|
 | GNOME Text Editor 46.3 | Ubuntu 24.04.5, headless GNOME 46 on Wayland | 60 of 60 | 0 of 25 | 0 in 25 |
 | TextEdit 1.20 | macOS 26.7.3, Apple silicon | 60 of 60 | 0 of 20 | 0 in 25 |
-| Notepad 11.2609 (Windows 11's, with tabs) | Windows Server 2025, x64 | 59 of 60, then 60 of 60 | 0 of 20 | 0 in 20 |
+| Notepad 11.2609 (Windows 11's, with tabs) | Windows Server 2025, x64 | 60 of 60 | 0 of 20 | 0 in 20 |
 | Notepad, classic | Windows Server 2025, x64 | 60 of 60 | 0 of 20 | 0 in 20 |
 
 A second run at the same time was refused in 5 of 5 trials on each. The tester's own document, and the clipboard, were never
-touched. The one flow that did not pass stopped because the focus seemed lost right after saving; since then the adapter waits
-for Notepad's menu to close, and the flow passed 60 more times.
+touched. In an earlier round 1 of 60 runs on Windows 11's Notepad stopped because the focus seemed lost right after saving.
+The adapter now waits for Notepad's menu to close, and it has not happened since.
 
 The Windows and macOS trials ran with `--throwaway`, which skips two checks that a real run makes: that the system is Windows
 11, and that Hercules does not run as an administrator. So a standard Windows user, which is what `hercules run` asks for, has
