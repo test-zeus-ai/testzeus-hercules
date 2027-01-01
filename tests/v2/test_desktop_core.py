@@ -114,7 +114,7 @@ def test_the_preview_is_off_unless_turned_on(tmp_path: Path) -> None:
 
 
 def test_every_platform_has_an_editor_and_says_how_far_it_is_proven() -> None:
-    assert {name: profile.qualification for name, profile in PROFILES["native-editor"].items()} == {"windows": "untested", "macos": "untested", "linux": "live"}
+    assert {name: profile.qualification for name, profile in PROFILES["native-editor"].items()} == {"windows": "live", "macos": "live", "linux": "live"}
     assert [current_platform(name) for name in ("win32", "darwin", "linux", "sunos5")] == ["windows", "macos", "linux", None]
     with pytest.raises(ProfileError, match="unknown desktop profile"):
         resolve_profile("calculator")

@@ -1,7 +1,7 @@
 """The three platform adapters against fakes of their platform layer: what they bind to, what they send, and when they refuse.
 
-The Linux adapter also runs on a real GNOME desktop (bench/desktop/trials.py). The Windows and macOS adapters do not yet:
-these tests show that they keep the contract, not that Notepad or TextEdit behave like the fakes."""
+These show that the adapters keep the contract, not that the editors behave like the fakes: bench/desktop/trials.py runs them on
+the real ones."""
 
 from __future__ import annotations
 
@@ -243,6 +243,9 @@ def test_a_lost_answer_on_windows_is_unknown_not_repeated() -> None:
 
 class FakeAx:
     version = "fake Accessibility"
+
+    def app_version(self, bundle: str) -> str:
+        return "1.20"
 
     def __init__(self, path: Path) -> None:
         self.path, self.is_trusted, self.is_locked, self.pressed, self.fail = path, True, False, [], set()

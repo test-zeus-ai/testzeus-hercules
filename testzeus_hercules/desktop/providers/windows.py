@@ -1,7 +1,6 @@
 """Notepad on Windows 11, through Microsoft UI Automation (COM).
 
-NOT YET RUN ON A REAL DESKTOP. It follows the documented interfaces and passes the contract tests with a fake
-:class:`Ui`; the profile says ``untested`` until the scenario has run on a real Windows 11 machine.
+Its trials have passed on Windows 11's tabbed Notepad and on the classic one (see bench/desktop/README.md for where).
 
 Notepad may open the document as a tab in the tester's own window, in a process it shares with their other tabs. The
 run's file name is unique, so its tab is too: the adapter works only while that tab is the selected one, edits the
@@ -102,7 +101,7 @@ class WindowsProvider:
         )
         checks.append(Check("session", False, "the desktop is locked", "unlock it and run again") if ui.locked() else Check("session", True, "the desktop is unlocked"))
         checks.append(window_check())
-        return Probe(f"{edition} {build}", "Notepad", ui.version, tuple(checks))
+        return Probe(f"{edition} {build}", _notepad_version(), ui.version, tuple(checks))
 
     def _connect(self) -> Ui:
         if self._ui is None:
@@ -290,6 +289,24 @@ def _edition() -> str:
     if found.product_type != 1:
         return "Windows Server"
     return "Windows 11" if found.build >= 22000 else "Windows"
+
+
+_PACKAGES = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
+
+
+def _notepad_version() -> str:
+    """The Store Notepad's version for this user, or ``classic`` when only the system's own is there."""
+    try:
+        import winreg
+    except ImportError:  # not Windows: a test
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PACKAGES) as packages:  # type: ignore[attr-defined]
+            names = [winreg.EnumKey(packages, index) for index in range(winreg.QueryInfoKey(packages)[0])]  # type: ignore[attr-defined]
+    except OSError:
+        names = []
+    found = [name.split("_")[1] for name in names if name.startswith("Microsoft.WindowsNotepad_") and "_neutral_" not in name]
+    return max(found, key=lambda version: [int(part) for part in version.split(".") if part.isdigit()]) if found else "classic"
 
 
 def _label(item: Any) -> str:

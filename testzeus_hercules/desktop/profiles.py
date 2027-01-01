@@ -34,8 +34,8 @@ class EditorProfile:
 
 PROFILES: Mapping[str, Mapping[Platform, EditorProfile]] = {
     "native-editor": {
-        "windows": EditorProfile("windows", "notepad", "Notepad", "Windows 11 x64", "Microsoft UI Automation", "untested"),
-        "macos": EditorProfile("macos", "com.apple.TextEdit", "TextEdit", "macOS 26, Apple silicon", "Apple Accessibility", "untested"),
+        "windows": EditorProfile("windows", "notepad", "Notepad", "Windows 11 x64", "Microsoft UI Automation", "live"),
+        "macos": EditorProfile("macos", "com.apple.TextEdit", "TextEdit", "macOS 26, Apple silicon", "Apple Accessibility", "live"),
         "linux": EditorProfile("linux", "org.gnome.TextEditor", "GNOME Text Editor", "Ubuntu 24.04 LTS x64, GNOME on Wayland", "AT-SPI2", "live", hides_final_newline=True),
     }
 }

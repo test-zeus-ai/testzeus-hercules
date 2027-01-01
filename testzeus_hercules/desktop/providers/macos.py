@@ -1,7 +1,7 @@
 """TextEdit on macOS, through the Accessibility interface (AX).
 
-NOT YET RUN ON A REAL DESKTOP. It follows the documented interface and passes the contract tests with a fake
-:class:`Ax`; the profile says ``untested`` until the scenario has run on a real Mac.
+Its trials have passed on macOS 26 (see bench/desktop/README.md for where). TextEdit saves a changed document by itself when it
+loses the focus, so the run's own file may change after a takeover without Hercules having sent anything.
 
 TextEdit is one process with a window per document, shared with the tester's other documents. The run's window is the
 one whose ``AXDocument`` is the run's file. Text goes into that window's text area; Save is the File menu's own
@@ -35,6 +35,7 @@ class Ax(Protocol):
 
     version: str
 
+    def app_version(self, bundle: str) -> str: ...
     def trusted(self) -> bool: ...
     def locked(self) -> bool: ...
     def pid(self, bundle: str) -> int | None: ...
@@ -78,7 +79,7 @@ class MacProvider:
         )
         checks.append(Check("session", False, "the desktop is locked", "unlock it and run again") if ax.locked() else Check("session", True, "the desktop is unlocked"))
         checks.append(window_check())
-        return Probe(system, "TextEdit", ax.version, tuple(checks))
+        return Probe(system, ax.app_version(BUNDLE), ax.version, tuple(checks))
 
     @property
     def _fake(self) -> bool:
@@ -259,6 +260,11 @@ class PyObjCAx:
 
         self._ax, self._appkit, self._quartz = ApplicationServices, AppKit, Quartz
         self.version = f"Apple Accessibility (PyObjC {objc.__version__})"
+
+    def app_version(self, bundle: str) -> str:
+        url = self._appkit.NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(bundle)
+        info = self._appkit.NSBundle.bundleWithURL_(url).infoDictionary() if url is not None else None
+        return str((info or {}).get("CFBundleShortVersionString", ""))
 
     def trusted(self) -> bool:
         return bool(self._ax.AXIsProcessTrusted())
