@@ -15,6 +15,8 @@ It needs no model and takes about a minute. It checks the machine, shows the Sto
 file is caught, and stops a run half way. Leave the editor's window in front meanwhile. It prints one report, with your
 home folder masked. The last run leaves its document open on purpose; close it without saving.
 
+If it fails, `uv run python bench/desktop/outline.py` shows how the editor looks to Hercules on that machine.
+
 On macOS, give your terminal app the Accessibility permission first: System Settings > Privacy & Security > Accessibility.
 
 On Windows, stay signed in at the console or keep the remote session open and in view. Closing a Remote Desktop window locks

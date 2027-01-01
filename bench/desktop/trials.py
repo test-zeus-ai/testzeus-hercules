@@ -35,7 +35,7 @@ from tests.v2.fixtures import fake_desktop as desk  # noqa: E402
 from testzeus_hercules.cases.gherkin import compile_feature  # noqa: E402
 from testzeus_hercules.cases.models import EnvironmentRef  # noqa: E402
 from testzeus_hercules.decide.backends.stub import StubDecider  # noqa: E402
-from testzeus_hercules.desktop.contracts import Observation  # noqa: E402
+from testzeus_hercules.desktop.contracts import Observation, Probe  # noqa: E402
 from testzeus_hercules.desktop.grant import DesktopGrant  # noqa: E402
 from testzeus_hercules.desktop.lock import lock_path  # noqa: E402
 from testzeus_hercules.desktop.profiles import resolve_profile  # noqa: E402
@@ -49,6 +49,8 @@ FLOWS = {"ticket": (desk.TICKET, desk.TICKET_READING), "ticket-handover": (desk.
 NOTES = "SENTINEL-4417 the tester's own notes\n"
 # The trials' own editor opens in under a second on Linux; on a new machine the first start of an app may take a while.
 OPEN_S = 5.0 if sys.platform == "linux" else 20.0
+# --allow-admin: a throwaway test machine may have an administrator account only. Hercules itself always refuses one.
+ALLOW_ADMIN = False
 Hook = Callable[["Hooked"], None]
 
 
@@ -57,6 +59,10 @@ class Interpreter:
 
     def __init__(self, model: object) -> None:
         self.model = model
+
+
+def _without_user_check(probed: Probe) -> Probe:
+    return replace(probed, checks=tuple(check for check in probed.checks if check.name != "user"))
 
 
 class Hooked:
@@ -71,6 +77,8 @@ class Hooked:
 
     def __getattr__(self, name: str) -> Any:
         target = getattr(self.inner, name)
+        if name == "probe" and ALLOW_ADMIN:
+            return lambda: _without_user_check(target())
         if name not in ("launch", "replace", "save", "close_document"):
             return target
 
@@ -327,7 +335,7 @@ def smoke(project: Path) -> tuple[dict[str, Any], bool]:
 
     profile = resolve_profile("native-editor")
     provider = provider_for(profile, dict(os.environ))
-    probed = provider.probe()
+    probed = _without_user_check(provider.probe()) if ALLOW_ADMIN else provider.probe()
     provider.detach()
     report: dict[str, Any] = {"machine": [f"{'ok' if check.ok else 'PROBLEM'}: {check.detail}{f' (fix: {check.fix})' if check.fix else ''}" for check in probed.checks]}
     if probed.problems:
@@ -368,7 +376,10 @@ def main() -> int:
     parser.add_argument("--each", type=int, default=None)
     parser.add_argument("--condition", choices=("fresh", "warm", "scaled"), default=None, help="flows: only this one (each can run in a session of its own)")
     parser.add_argument("--out", type=Path, default=None, help="write the report here as JSON")
+    parser.add_argument("--allow-admin", action="store_true", help="smoke: for a throwaway machine whose only account is an administrator")
     args = parser.parse_args()
+    global ALLOW_ADMIN
+    ALLOW_ADMIN = args.allow_admin
     if args.suite != "smoke" and sys.platform != "linux":
         raise SystemExit("these trials are scripted for GNOME only so far; run `smoke` here")
     folder = Path(tempfile.mkdtemp(prefix="hercules-desktop-trials-")).resolve()

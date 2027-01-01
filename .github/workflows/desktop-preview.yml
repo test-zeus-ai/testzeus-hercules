@@ -1,0 +1,53 @@
+name: Desktop preview
+
+# Temporary: tries the desktop preview's macOS and Windows adapters on GitHub's machines (bench/desktop/README.md).
+# It reports what it finds and never blocks anything. No secrets are used.
+on:
+  push:
+    branches: [claude/desktop-preview]
+    paths:
+      - bench/desktop/**
+      - testzeus_hercules/desktop/**
+      - .github/workflows/desktop-preview.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      HERCULES_TELEMETRY: "0"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          python-version: "3.13"
+          enable-cache: false
+      - name: Install
+        run: uv sync --locked --no-dev --extra desktop
+      - name: How the editor looks
+        continue-on-error: true
+        timeout-minutes: 3
+        run: uv run --no-sync python bench/desktop/outline.py
+      - name: Smoke test
+        continue-on-error: true
+        timeout-minutes: 6
+        run: uv run --no-sync python bench/desktop/trials.py smoke --allow-admin
