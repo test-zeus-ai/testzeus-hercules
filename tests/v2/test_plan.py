@@ -292,6 +292,33 @@ def test_unread_page_step_stays_a_warning_and_not_an_unsupported_step_error() ->
     assert [(finding.code, finding.step, finding.severity) for finding in plan.lint] == [("other", 1, "warning")]
 
 
+def test_redundant_unknown_action_dropped_by_executor_is_not_linted_as_unsupported() -> None:
+    case = TestCase.model_validate(
+        {
+            "id": "redundant-unknown",
+            "title": "Redundant unknown before select",
+            "environment": {"base_url": "https://app.test"},
+            "steps": [
+                {"action": 'Select "Acme" in "Parent Account"'},
+                {"action": 'Click "Save"'},
+            ],
+        }
+    )
+    leading_redundant = intent("unknown", target="Parent Account").model_copy(
+        update={"source": "case", "then": (intent("select", target="Parent Account", value="Acme").model_copy(update={"source": "case"}),)}
+    )
+    trailing_redundant = clicks("Save").model_copy(update={"source": "case", "then": (intent("unknown").model_copy(update={"source": "case"}),)})
+    reading = CaseReading(
+        intents={
+            (1, "action"): (case.steps[0].action, leading_redundant),
+            (2, "action"): (case.steps[1].action, trailing_redundant),
+        },
+        source="model",
+    )
+    plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
+    assert not plan.lint_errors
+
+
 # --------------------------------------------------------------------------- making a plan: coverage audit, repair, store
 
 
