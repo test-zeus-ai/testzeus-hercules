@@ -25,8 +25,8 @@ BUTTON, EDIT, MENU_ITEM, TAB_ITEM, DOCUMENT, WINDOW = 50000, 50004, 50011, 50019
 _ROLES = {BUTTON: "button", EDIT: "edit", MENU_ITEM: "menu item", TAB_ITEM: "tab", DOCUMENT: "document", WINDOW: "window"}
 _NOTEPAD_CLASS = "Notepad"
 _MENU_S = 2.0
-# Window classes of Notepad's text control, and how many characters a line break takes in their positions.
-_NATIVE_EDITS = {"RichEditD2DPT": 1, "Edit": 2}
+# Window classes of Notepad's text control that take edit messages: Windows 11's own, and the classic one.
+_NATIVE_EDITS = frozenset({"RichEditD2DPT", "Edit"})
 
 
 class UiGone(Exception):
@@ -198,22 +198,22 @@ class WindowsProvider:
     def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
         _, editor = self._owned(seen)
         with _nothing_sent():
-            now = _lines(editor.text())
-        if now is None or now != seen.text:
+            raw = editor.text()
+        now = _lines(raw)
+        if raw is None or now is None or now != seen.text:
             raise StaleObservation("the text changed since it was read")
-        width = _NATIVE_EDITS.get(editor.class_name)
-        if width is not None and editor.handle:
-            self._connect().replace(editor.handle, _position(now, start, width), _position(now, end, width), text.replace("\n", "\r\n" if width == 2 else "\r"))
+        if editor.class_name in _NATIVE_EDITS and editor.handle:
+            self._connect().replace(editor.handle, _position(raw, start), _position(raw, end), text.replace("\n", _line_break(raw)))
             return
         with _nothing_sent():
-            taken = editor.set_text((now[:start] + text + now[end:]).replace("\n", "\r\n"))
+            taken = editor.set_text((now[:start] + text + now[end:]).replace("\n", _line_break(raw)))
         if not taken:
             raise UnsupportedControl("this Notepad's text control cannot be edited through UI Automation")
 
     def save(self, seen: Observation) -> None:
         window, _ = self._owned(seen)
         with _nothing_sent():
-            menus = [item for item in window.find([MENU_ITEM]) if item.name == "File"]
+            menus = [item for item in window.find([MENU_ITEM]) if _label(item) == "File"]
             if len(menus) != 1 or not menus[0].expand():
                 raise UnsupportedControl("Notepad's File menu was not found (this preview needs English labels)")
         deadline = time.monotonic() + _MENU_S
@@ -229,12 +229,12 @@ class WindowsProvider:
 
     def _save_items(self, window: Any) -> list[Any]:
         try:
-            items = [item for item in window.find([MENU_ITEM]) if item.name == "Save"]
+            items = [item for item in window.find([MENU_ITEM]) if _label(item) == "Save"]
             if items:
                 return items
-            # Windows 11 draws the open menu in a window of its own.
+            # The open menu is a window of its own.
             others = [other for other in self._connect().windows() if other.pid == window.pid and other.class_name != _NOTEPAD_CLASS]
-            return [item for other in others for item in other.find([MENU_ITEM]) if item.name == "Save"]
+            return [item for other in others for item in other.find([MENU_ITEM]) if _label(item) == "Save"]
         except UiGone:
             return []
 
@@ -281,10 +281,22 @@ def _lines(text: str | None) -> str | None:
     return None if text is None else text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _position(text: str, index: int, line_break: int) -> int:
-    """A character position in ``text`` as Windows counts it: UTF-16 units, and a line break of ``line_break`` of them."""
-    before = text[:index]
-    return len(before.encode("utf-16-le")) // 2 + before.count("\n") * (line_break - 1)
+def _label(item: Any) -> str:
+    """A menu item's name without its shortcut (``Save\\tCtrl+S`` in the classic Notepad)."""
+    return str(item.name).split("\t")[0]
+
+
+def _line_break(raw: str) -> str:
+    """The line break the control uses for this document: Notepad keeps a file's own."""
+    return next((mark for mark in ("\r\n", "\r", "\n") if mark in raw), "\r\n")
+
+
+def _position(raw: str, index: int) -> int:
+    """Where character ``index`` of :func:`_lines` is in the control's own text, in UTF-16 units as Windows counts."""
+    at = 0
+    for _ in range(index):
+        at += 2 if raw.startswith("\r\n", at) else 1
+    return len(raw[:at].encode("utf-16-le")) // 2
 
 
 # ---------------------------------------------------------------------- the real Windows

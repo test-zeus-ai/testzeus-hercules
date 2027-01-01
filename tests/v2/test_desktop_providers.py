@@ -90,13 +90,13 @@ class FakeElement:
 class FakeUi:
     version = "fake UI Automation"
 
-    def __init__(self, path: Path, *, tabs: Sequence[str] = ("notes.txt",), native: str = "RichEditD2DPT", separate_menu: bool = True) -> None:
+    def __init__(self, path: Path, *, tabs: Sequence[str] = ("notes.txt",), native: str = "RichEditD2DPT", line_break: str = "\r", shortcut: str = "", separate_menu: bool = True) -> None:
         self.path, self.front, self.is_locked, self.admin, self.sent = path, 1, False, False, []
-        self.editor = FakeElement("Text editor", DOCUMENT, native, handle=11 if native else 0, value=TEXT.replace("\n", "\r"))
+        self.editor = FakeElement("Text editor", DOCUMENT, native, handle=11 if native else 0, value=TEXT.replace("\n", line_break))
         self.close_button = FakeElement("Close Tab", BUTTON, on_invoke=self._close)
         self.tab = FakeElement(f"{path.name}. Unmodified.", TAB_ITEM, children=[self.close_button], is_selected=True)
         self.others = [FakeElement(f"{name}. Unmodified.", TAB_ITEM, children=[FakeElement("Close Tab", BUTTON)], is_selected=False) for name in tabs]
-        self.save = FakeElement("Save", MENU_ITEM)
+        self.save = FakeElement(f"Save{shortcut}", MENU_ITEM)
         self.menu = FakeElement("File", MENU_ITEM, children=[] if separate_menu else [self.save])
         self.window = FakeElement(f"{path.name} - Notepad", WINDOW, "Notepad", handle=1, children=[*self.others, self.tab, self.menu, self.editor])
         self.popup = FakeElement("", 50033, "PopupHost", handle=2, children=[FakeElement("Save as", MENU_ITEM), self.save])
@@ -164,9 +164,12 @@ def test_windows_sees_every_takeover(notepad: tuple[WindowsProvider, FakeUi], ch
     assert said in (takeover(provider.observe(), str(ui.path)) or "")
 
 
-@pytest.mark.parametrize(("native", "position", "text"), [("RichEditD2DPT", (16, 28), "a\rb"), ("Edit", (17, 29), "a\r\nb")])
-def test_windows_edits_by_handle_in_the_controls_own_positions(tmp_path: Path, native: str, position: tuple[int, int], text: str) -> None:
-    ui = FakeUi(tmp_path / "t.txt", native=native)
+@pytest.mark.parametrize(
+    ("native", "line_break", "position", "text"),
+    [("RichEditD2DPT", "\r", (16, 28), "a\rb"), ("Edit", "\r\n", (17, 29), "a\r\nb"), ("Edit", "\n", (16, 28), "a\nb")],  # the classic Notepad keeps a file's own line breaks
+)
+def test_windows_edits_by_handle_in_the_controls_own_positions(tmp_path: Path, native: str, line_break: str, position: tuple[int, int], text: str) -> None:
+    ui = FakeUi(tmp_path / "t.txt", native=native, line_break=line_break)
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
     start = TEXT.index("Status: Open")
@@ -185,15 +188,15 @@ def test_windows_without_a_native_control_sets_the_value_or_refuses(tmp_path: Pa
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
     provider.replace(provider.observe(), 0, 6, "Case")
-    assert ui.editor.value == TEXT.replace("Ticket", "Case", 1).replace("\n", "\r\n") and ui.sent == []
+    assert ui.editor.value == TEXT.replace("Ticket", "Case", 1).replace("\n", "\r") and ui.sent == []
     ui.editor.read_only = True
     with pytest.raises(UnsupportedControl):
         provider.replace(provider.observe(), 0, 4, "x")
 
 
-@pytest.mark.parametrize("separate", [True, False])
-def test_windows_saves_through_its_own_menu_only(tmp_path: Path, separate: bool) -> None:
-    ui = FakeUi(tmp_path / "t.txt", separate_menu=separate)
+@pytest.mark.parametrize(("separate", "shortcut"), [(True, ""), (False, ""), (True, "\tCtrl+S")])
+def test_windows_saves_through_its_own_menu_only(tmp_path: Path, separate: bool, shortcut: str) -> None:
+    ui = FakeUi(tmp_path / "t.txt", separate_menu=separate, shortcut=shortcut)
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
     provider.save(provider.observe())

@@ -23,7 +23,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, windows-2025, windows-11-arm]
+        include:
+          - { os: macos-26, python: "3.13" }
+          - { os: windows-2025, python: "3.13" }
+          # Not every dependency has an ARM build: Python runs as an x64 program here, as it does on many ARM machines.
+          - { os: windows-11-arm, python: cpython-3.13-windows-x86_64-none }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -39,7 +43,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.8"
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           enable-cache: false
       - name: Install
         run: uv sync --locked --no-dev --extra desktop

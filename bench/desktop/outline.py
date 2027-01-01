@@ -3,8 +3,8 @@
     python bench/desktop/outline.py
 
 Use it when the smoke test fails on a new machine or editor version. It opens a new document in the text editor, prints what the
-platform's accessibility interface says about that window and its menus, and leaves the window open. It types and clicks
-nothing. Other windows are not read.
+platform's accessibility interface says about that window and its menus, and leaves the window open. On
+Windows it opens the File menu and closes it again. Nothing is typed or chosen, and other windows are not read.
 """
 
 from __future__ import annotations
@@ -79,6 +79,14 @@ def _windows(provider: Any, name: str) -> None:
                     f"  {_ROLES.get(kind, kind)} {item.class_name!r} {item.name!r} handle={item.handle} offscreen={item.offscreen} selected={item.selected()}"
                     + (f" text={text!r}" if text is not None else "")
                 )
+        menus = [item for item in window.find([50011]) if item.name == "File"]
+        if menus:
+            print("File menu: expanded", menus[0].expand())
+            time.sleep(1)
+            for other in ui.windows():
+                if other.pid == window.pid or other.class_name in ("#32768", "PopupHost"):
+                    print("  ", other.class_name, repr(other.name), "same process" if other.pid == window.pid else "another process", [item.name for item in other.find([50011])])
+            menus[0].collapse()
 
 
 def main() -> int:
