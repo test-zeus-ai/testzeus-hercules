@@ -18,20 +18,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-trials-mac-${{ github.ref }}
+  group: desktop-trials-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   trials:
-    name: ${{ matrix.editor }} on ${{ matrix.os }} ${{ matrix.shard }}
+    name: ${{ matrix.editor }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: macos-26, editor: TextEdit }
-          - { os: macos-26, editor: TextEdit, shard: 2 } # temporary, as is the next one
-          - { os: macos-26, editor: TextEdit, shard: 3 }
-          - { os: macos-26, editor: TextEdit, shard: 4 }
+          - { os: windows-2025, editor: classic Notepad }
+          - { os: windows-2025, editor: Windows 11 Notepad }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -67,18 +66,14 @@ jobs:
           PYTHONUTF8: "0" # as on a tester's machine
         run: uv run --no-sync python bench/desktop/command.py --throwaway
       - name: Flows
-        if: (inputs.full || github.event_name == 'push') && !matrix.shard
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py flows --each 15 --throwaway
-      - name: Fresh starts # temporary
-        if: matrix.shard
-        timeout-minutes: 20
-        run: uv run --no-sync python bench/desktop/trials.py flows --each 50 --condition fresh --throwaway
       - name: Faults
-        if: (inputs.full || github.event_name == 'push') && !matrix.shard
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py faults --each 5 --throwaway
       - name: Takeovers
-        if: (inputs.full || github.event_name == 'push') && !matrix.shard
+        if: inputs.full || github.event_name == 'push'
         timeout-minutes: 14
         run: uv run --no-sync python bench/desktop/trials.py takeovers --each 5 --throwaway

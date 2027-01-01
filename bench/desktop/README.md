@@ -70,8 +70,9 @@ A headless session has no keyboard, and without one GNOME gives no window the fo
 | Notepad, classic | Windows Server 2025, x64 | 60 of 60 | 0 of 20 | 0 in 20 |
 
 A second run at the same time was refused in 5 of 5 trials on each. The tester's own document, and the clipboard, were never
-touched. In an earlier round 1 of 60 runs on Windows 11's Notepad stopped because the focus seemed lost right after saving.
-The adapter now waits for Notepad's menu to close, and it has not happened since.
+touched. Two kinds of false stop were found on the way, and have not come back. Notepad's own menu, still closing after a save,
+looked like another window with the focus (1 of 60 runs). TextEdit, just started, lost the focus to itself for an instant
+(3 of 300 fresh starts; none in 300 since a run waits for the editor to settle).
 
 The Windows and macOS trials ran with `--throwaway`, which skips two checks that a real run makes: that the system is Windows
 11, and that Hercules does not run as an administrator. So a standard Windows user, which is what `hercules run` asks for, has
