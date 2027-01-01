@@ -28,7 +28,7 @@ jobs:
           - { os: windows-2025, editor: classic Notepad }
           - { os: windows-2025, editor: Windows 11 Notepad }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -61,3 +61,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: uv run --no-sync python bench/desktop/trials.py smoke --throwaway
+      - name: Flows
+        continue-on-error: true
+        timeout-minutes: 7
+        run: uv run --no-sync python bench/desktop/trials.py flows --each 5 --throwaway
+      - name: Faults
+        continue-on-error: true
+        timeout-minutes: 7
+        run: uv run --no-sync python bench/desktop/trials.py faults --each 3 --throwaway
+      - name: Takeovers
+        continue-on-error: true
+        timeout-minutes: 7
+        run: uv run --no-sync python bench/desktop/trials.py takeovers --each 3 --throwaway

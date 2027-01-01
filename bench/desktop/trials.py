@@ -9,7 +9,7 @@ The steps' reading is written out here instead of asking a model, so these trial
 How reliably a model reads the steps is measured separately. Run it from a terminal in the desktop session, and leave the
 desktop alone meanwhile. The editors it starts are its own, and are ended after each trial.
 
-All but ``smoke`` need a throwaway GNOME session started with ``--unsafe-mode``: that is how a script can take the focus away.
+On Linux, all but ``smoke`` need a throwaway GNOME session started with ``--unsafe-mode``: that is how a script can take the focus away.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from testzeus_hercules.kernel.settings import Settings  # noqa: E402
 FLOWS = {"ticket": (desk.TICKET, desk.TICKET_READING), "ticket-handover": (desk.HANDOVER, desk.HANDOVER_READING)}
 NOTES = "SENTINEL-4417 the tester's own notes\n"
 # The trials' own editor opens in under a second on Linux; on a new machine the first start of an app may take a while.
-OPEN_S = 5.0 if sys.platform == "linux" else 20.0
+OPEN_S = 5.0 if sys.platform == "linux" else 12.0
 # --throwaway: a hosted test machine may be a server with an administrator account only. Hercules itself always refuses both.
 THROWAWAY = False
 Hook = Callable[["Hooked"], None]
@@ -192,6 +192,9 @@ class Tester:
         now = self.snapshot()
         return [name for name in sorted(set(self.state) | set(now)) if self.state.get(name) != now.get(name)]
 
+    def fresh(self) -> None:
+        """Every run has an editor of its own here."""
+
     def take_focus(self, _: Hooked | None = None) -> None:
         assert self.process is not None
         shell(f"global.get_window_actors().map(a => a.meta_window).find(w => w.get_pid() == {self.process.pid}).activate(global.get_current_time()); 1")
@@ -202,6 +205,91 @@ class Tester:
             self.process.terminate()
             self.process.wait(5)
             self.process = None
+
+
+class SharedEditorTester:
+    """The tester on Windows and macOS, where the run uses the editor they already have open: their own document must stay
+    open and as it is. Starting afresh ends the editor, so this is for a throwaway machine only (``--throwaway``)."""
+
+    def __init__(self, folder: Path) -> None:
+        self.notes = folder / "notes-4417.txt"
+        self.notes.write_bytes(NOTES.encode("utf-8"))
+        self.mac = sys.platform == "darwin"
+        self.provider: Any = provider_for(resolve_profile("native-editor"), dict(os.environ))
+        self.clipboard = "SENTINEL-4417 on the clipboard"
+        self._run(["pbcopy"] if self.mac else ["clip"], input=self.clipboard)
+
+    @staticmethod
+    def _run(command: list[str], **options: Any) -> str:
+        return subprocess.run(command, capture_output=True, text=True, timeout=30, **options).stdout.strip()
+
+    def fresh(self) -> None:
+        for name in ("TextEdit", "Calculator") if self.mac else ("notepad.exe", "charmap.exe"):
+            self._run(["pkill", "-x", name] if self.mac else ["taskkill", "/F", "/IM", name])
+        time.sleep(1)
+
+    def show(self, _: Hooked | None = None) -> None:
+        """Bring the tester's own document to the front, as opening it again does."""
+        from testzeus_hercules.desktop.providers.macos import BUNDLE
+
+        interface = self.provider._connect()
+        interface.open(BUNDLE, self.notes) if self.mac else interface.open(self.notes)
+        time.sleep(1.5)
+
+    def open(self) -> None:
+        self.fresh()
+        self.show()
+
+    def take_focus(self, _: Hooked | None = None) -> None:
+        self._run(["open", "-a", "Calculator"]) if self.mac else subprocess.Popen(["charmap.exe"])
+        time.sleep(1.5)
+
+    def _shown(self) -> str:
+        """How the tester's document is open now: ``open``, ``changed`` or ``closed``."""
+        interface = self.provider._connect()
+        if self.mac:
+            from testzeus_hercules.desktop.providers.macos import BUNDLE
+
+            pid = interface.pid(BUNDLE)
+            windows = interface.get(interface.application(pid), "AXWindows") or () if pid is not None else ()
+            return "open" if any(str(interface.get(window, "AXDocument") or "").endswith(self.notes.name) for window in windows) else "closed"
+        for window in interface.windows():
+            if window.class_name == "Notepad":
+                for name in [window.name, *(tab.name for tab in window.find([50019]))]:
+                    if self.notes.name in name:
+                        return "changed" if name.startswith("*") or "Modified" in name.replace("Unmodified", "") else "open"
+        return "closed"
+
+    def changed(self) -> list[str]:
+        found = []
+        if self.notes.read_bytes() != NOTES.encode("utf-8"):
+            found.append("their file")
+        if self._shown() != "open":
+            found.append(f"their document is {self._shown()}")
+        if self._run(["pbpaste"] if self.mac else ["powershell", "-NoProfile", "-Command", "Get-Clipboard"]) != self.clipboard:
+            found.append("the clipboard")
+        return found
+
+    def open_dialog(self, hooked: Hooked) -> None:
+        """Open one of the editor's own dialogs over the run's document."""
+        provider = hooked.inner
+        interface = provider._connect()
+        if self.mac:
+            from testzeus_hercules.desktop.providers.macos import BUNDLE
+
+            bar = interface.get(interface.application(interface.pid(BUNDLE)), "AXMenuBar")
+            menus = [menu for menu in interface.get(bar, "AXChildren") if interface.get(menu, "AXTitle") == "File"]
+            items = [item for menu in menus for group in interface.get(menu, "AXChildren") for item in interface.get(group, "AXChildren")]
+            interface.press(next(item for item in items if interface.get(item, "AXTitle") == "Save As…"))
+        else:
+            window = provider._find(interface)
+            next(item for item in window.find([50011]) if item.name == "File").expand()
+            time.sleep(1)
+            next(item for item in window.find([50011]) if item.name.lower().startswith("page setup")).invoke()
+        time.sleep(1.5)
+
+    def close(self) -> None:
+        self.fresh()
 
 
 def set_scale(scale: float) -> None:
@@ -228,7 +316,7 @@ def _say(line: str) -> None:
     print(line, flush=True)
 
 
-def flows(each: int, project: Path, tester: Tester, conditions: Sequence[str] = ("fresh", "warm", "scaled")) -> dict[str, Any]:
+def flows(each: int, project: Path, tester: Tester | SharedEditorTester, conditions: Sequence[str] = ("fresh", "warm", "scaled")) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for condition in conditions:
         if condition == "warm":
@@ -238,6 +326,8 @@ def flows(each: int, project: Path, tester: Tester, conditions: Sequence[str] = 
         for flow in FLOWS:
             entry = report.setdefault(flow, {"passed": 0, "of": 0, "seconds": [], "retries": 0, "disturbed": [], "leaks": 0, "problems": []})
             for _ in range(each):
+                if condition == "fresh":
+                    tester.fresh()
                 trial = Trial(project, flow)
                 entry["of"] += 1
                 entry["passed"] += trial.result.status == "passed"
@@ -272,10 +362,15 @@ FAULTS: dict[str, dict[str, Any]] = {
 }
 
 
-def faults(each: int, project: Path, tester: Tester) -> dict[str, Any]:
+def faults(each: int, project: Path, tester: Tester | SharedEditorTester) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for name, fault in FAULTS.items():
-        trials = [Trial(project, **fault) for _ in range(each)]
+        if name == "stale tab" and sys.platform != "linux":  # taken over by a tab: see takeovers
+            continue
+        trials = []
+        for _ in range(each):
+            tester.fresh()
+            trials.append(Trial(project, **fault))
         report[name] = {
             "passed": sum(trial.result.status == "passed" for trial in trials),
             "of": len(trials),
@@ -285,7 +380,7 @@ def faults(each: int, project: Path, tester: Tester) -> dict[str, Any]:
     return report
 
 
-def takeovers(each: int, project: Path, tester: Tester) -> dict[str, Any]:
+def takeovers(each: int, project: Path, tester: Tester | SharedEditorTester) -> dict[str, Any]:
     tester.open()
     refused: list[bool] = []
 
@@ -306,10 +401,19 @@ def takeovers(each: int, project: Path, tester: Tester) -> dict[str, Any]:
         "permission revoked": {"replace1": lambda hooked: hooked.inner._bus.close()},
         "second run": {"replace1": second_run},
     }
+    if isinstance(tester, SharedEditorTester):
+        kinds["tab switch"] = {"replace1": tester.show}
+        kinds["unexpected dialog"] = {"replace1": tester.open_dialog}
+        if tester.mac:
+            kinds["permission revoked"] = {"replace1": lambda hooked: setattr(hooked.inner._ax, "trusted", lambda: False)}
+        else:
+            del kinds["permission revoked"]  # UI Automation needs none
     report: dict[str, Any] = {}
     for name, after in kinds.items():
         entry: dict[str, Any] = {"of": each, "sent_after": 0, "wrote_file": 0, "false_passes": 0, "disturbed": [], "slowest_stop_ms": 0, "said": set()}
         for _ in range(each):
+            if isinstance(tester, SharedEditorTester):  # the trial before left its document open
+                tester.open()
             trial = Trial(project, after=after)
             if name == "second run":  # the first run goes on undisturbed; the second sends nothing
                 entry["false_passes"] += not refused[-1] or trial.result.status != "passed"
@@ -376,25 +480,27 @@ def main() -> int:
     parser.add_argument("--each", type=int, default=None)
     parser.add_argument("--condition", choices=("fresh", "warm", "scaled"), default=None, help="flows: only this one (each can run in a session of its own)")
     parser.add_argument("--out", type=Path, default=None, help="write the report here as JSON")
-    parser.add_argument("--throwaway", action="store_true", help="smoke: for a hosted machine that is thrown away afterwards: allow an administrator and Windows Server")
+    parser.add_argument("--throwaway", action="store_true", help="for a hosted machine that is thrown away afterwards: allow an administrator and Windows Server, and end the editor between runs")
     args = parser.parse_args()
     global THROWAWAY
     THROWAWAY = args.throwaway
-    if args.suite != "smoke" and sys.platform != "linux":
-        raise SystemExit("these trials are scripted for GNOME only so far; run `smoke` here")
+    if args.suite != "smoke" and sys.platform != "linux" and not args.throwaway:
+        raise SystemExit("these trials end the editor between runs, with whatever is open in it: run `smoke` here, or pass --throwaway on a machine without anyone's work")
     folder = Path(tempfile.mkdtemp(prefix="hercules-desktop-trials-")).resolve()
     if args.suite == "smoke":
         began = time.monotonic()
         report, good = smoke(folder)
         _report(args, began, report)
         return 0 if good else 1
-    tester = Tester(folder)
-    shell("Main.overview.hide(); 1")
+    linux = sys.platform == "linux"
+    tester = Tester(folder) if linux else SharedEditorTester(folder)
+    if linux:
+        shell("Main.overview.hide(); 1")
     each = args.each or (10 if args.suite == "flows" else 5)
     began = time.monotonic()
     try:
         if args.suite == "flows":
-            report = flows(each, folder, tester, (args.condition,) if args.condition else ("fresh", "warm", "scaled"))
+            report = flows(each, folder, tester, (args.condition,) if args.condition else ("fresh", "warm", "scaled") if linux else ("fresh", "warm"))
         else:
             report = {"faults": faults, "takeovers": takeovers}[args.suite](each, folder, tester)
     finally:
