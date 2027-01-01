@@ -9,9 +9,10 @@ Findings come from two places:
 * **facts** (``source: fact``), established in code without judging meaning: a secret whose
   environment variable is not set, a credential written in a URL (it should be a secret
   reference), a ``{{placeholder}}`` in the plan that no test data, built-in or earlier step
-  provides, a database query step with no database connection in the case, a step the plan
-  flags destructive or irreversible while the run does not ask before such actions, a
-  coverage gap the repair did not close, and a step the model could not read before the run.
+  provides, a database query step with no database connection in the case, a step the model
+  planned as ``unknown`` (no supported Hercules action), a step the plan flags destructive
+  or irreversible while the run does not ask before such actions, a coverage gap the repair
+  did not close, and a step the model could not read before the run.
 
 A finding of severity ``error`` blocks the run in strict mode (``plan.strict``, ``--strict``);
 otherwise every finding is a warning shown with the plan and the run.
@@ -165,6 +166,16 @@ def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[Lin
                     suggestion='add the connection string to test_data as a secret reference (for example "db": {"secret": "APP_DB_URL"}) and name it in the step',
                 )
             )
+    for number in sorted({item.step for item in plan.steps if item.kind == "unknown" and item.read == "case"}):
+        findings.append(
+            LintFinding(
+                severity="error",
+                code="unsupported_step",
+                step=number,
+                message=f"step {number} was not recognised as a supported Hercules action (planned as unknown)",
+                suggestion="rephrase it as a browser, API, SQL or quality step; for generated values use built-in placeholders like {{timestamp}} or {{run_id}}, or add them to test_data",
+            )
+        )
     return findings
 
 
