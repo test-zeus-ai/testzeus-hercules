@@ -18,11 +18,12 @@ import platform
 import re
 import shutil
 import subprocess
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl, not_stopped
 
 EDITOR = "gnome-text-editor"
 _ATSPI = "org.a11y.atspi."
@@ -204,7 +205,7 @@ class LinuxProvider:
             elif "defunct" not in states:
                 windows.append(child)
         if not windows:
-            return _with(seen, modal=modal)
+            return replace(seen, modal=modal)
         window = windows[0]
         title = self._get_name(window)
         controls, boxes = [], []
@@ -219,7 +220,7 @@ class LinuxProvider:
         elif len(boxes) > 1:
             ambiguous = f"{len(boxes)} open documents"
         text = self._text(boxes[0]) if len(boxes) == 1 else None
-        return _with(
+        return replace(
             seen,
             window=window[1],
             document=self._document(title),
@@ -242,20 +243,23 @@ class LinuxProvider:
             shown.add("~" + folder[len(home.rstrip("/")) :])
         return str(self._path) if name in {f"{self._path.name} ({item})" for item in shown} else name
 
-    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
+    def replace(self, seen: Observation, start: int, end: int, text: str, allowed: Callable[[], bool]) -> None:
         box = self._box(seen)
-        now = self._text(box)
+        with _still_there():
+            now = self._text(box)
         if now != seen.text or now is None:
             raise StaleObservation("the text changed since it was read")
+        self._last_look(seen, allowed)
         # One call for the whole change: a deletion and an insertion could be split by the tester taking over.
         self._send(box, _EDITABLE, "SetTextContents", "s", (now[:start] + text + now[end:],))
 
-    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
-        self._do(self._window(seen), _SAVE)
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:
+        self._do(seen, _SAVE, allowed)
+        return True
 
-    def close_document(self, seen: Observation) -> None:
+    def close_document(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         # One action: the window is the run's own and holds its one document, so closing it ends the run's editor.
-        self._do(self._window(seen), _CLOSE_WINDOW)
+        self._do(seen, _CLOSE_WINDOW, allowed)
 
     def closed(self) -> bool:
         return self._process is not None and self._process.poll() is not None
@@ -320,22 +324,32 @@ class LinuxProvider:
         return (self._name, seen.window)
 
     def _box(self, seen: Observation) -> Ref:
-        try:
-            boxes = [ref for ref, _, states in self._walk(self._window(seen)) if "multi_line" in states and "editable" in states]
-        except _Gone:
-            raise StaleObservation("the editor's controls changed") from None
+        window = self._window(seen)
+        with _still_there():
+            boxes = [ref for ref, _, states in self._walk(window) if "multi_line" in states and "editable" in states]
         if len(boxes) != 1:
             raise UnsupportedControl(f"the editor shows {len(boxes)} editable documents; exactly one is needed")
         return boxes[0]
 
-    def _do(self, window: Ref, action: str) -> None:
+    def _last_look(self, seen: Observation, allowed: Callable[[], bool]) -> None:
+        """Right before sending: the window is still in front with the run's document, and the run was not stopped."""
+        window = self._window(seen)
+        with _still_there():
+            title, states = self._get_name(window), self._states(window)
+        if "active" not in states:
+            raise NotInFront("another window has the focus")
+        if self._document(title) != seen.document:
+            raise NotInFront("the run's document is not in front any more")
+        not_stopped(allowed)
+
+    def _do(self, seen: Observation, action: str, allowed: Callable[[], bool]) -> None:
         """Run one of the window's own named actions."""
-        try:
+        window = self._window(seen)
+        with _still_there():
             names = self._actions(window)
-        except _Gone:
-            raise StaleObservation("the run's window changed") from None
         if names.count(action) != 1:
             raise UnsupportedControl(f"this version of GNOME Text Editor does not offer {action!r}")
+        self._last_look(seen, allowed)
         self._send(window, _ACTION, "DoAction", "i", (names.index(action),))
 
     def _send(self, ref: Ref, interface: str, method: str, signature: str, body: tuple[Any, ...]) -> None:
@@ -352,10 +366,15 @@ class LinuxProvider:
             raise UncertainDispatch(f"the editor did not confirm {method}")
 
 
-def _with(seen: Observation, **changes: Any) -> Observation:
-    from dataclasses import replace
-
-    return replace(seen, **changes)
+@contextmanager
+def _still_there() -> Iterator[None]:
+    """Reading before an action: controls that are gone or do not answer are a stale look, and a lost bus is lost access."""
+    try:
+        yield
+    except (_Gone, TimeoutError):
+        raise StaleObservation("the editor's controls changed") from None
+    except OSError:
+        raise AccessLost("the accessibility bus no longer answers") from None
 
 
 def _jeepney_version() -> str | None:

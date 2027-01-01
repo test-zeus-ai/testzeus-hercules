@@ -63,7 +63,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Literal, Mapping, Protocol, TypedDict, TypeVar
+from typing import TYPE_CHECKING, Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Literal, Mapping, Protocol, TypedDict, TypeVar
 
 from langgraph.constants import END, START
 from langgraph.graph.state import StateGraph
@@ -108,6 +108,10 @@ from testzeus_hercules.engine.verify import LedgerEntry
 from testzeus_hercules.kernel.run_context import CancelToken, RunCancelledError, RunContext
 from testzeus_hercules.mobile.session import MobileSession, MobileSetupError
 from testzeus_hercules.perceive.screen_guard import guard_secrets, mask_recording, recording_exposed
+
+if TYPE_CHECKING:  # the desktop package is loaded only for a desktop case
+    from testzeus_hercules.desktop.grant import DesktopGrant
+    from testzeus_hercules.desktop.session import DesktopSession
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
@@ -308,7 +312,7 @@ class RunDeps:
     mobile_client_factory: Any = None
     # Desktop runs: the tester's permission to use their desktop (desktop.grant.DesktopGrant), which only an interactive
     # `hercules run` gives; None refuses a desktop case.
-    desktop: Any = None
+    desktop: DesktopGrant | None = None
 
     def resolve_launcher(self) -> PageLauncher:
         return self.launcher or PlaywrightLauncher(self.env.get(CHROMIUM_ENV) or None, env=self.env, cdp_endpoint=cdp_endpoint(self.env))
@@ -426,7 +430,7 @@ class _Run:
         self.page: Any = None
         self.mask_failed = False  # the recording's cover layer could not be added
         self.mobile: MobileSession | None = None
-        self.desktop: Any = None  # desktop.session.DesktopSession
+        self.desktop: DesktopSession | None = None
         self.result: RunResult | None = None
         self.started = time.monotonic()
         # Making the plan does not count against the case's timeout (a local model may take minutes the first time).

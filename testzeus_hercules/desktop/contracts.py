@@ -95,8 +95,20 @@ class Probe:
         return tuple(check for check in self.checks if not check.ok)
 
 
+def not_stopped(allowed: Callable[[], bool]) -> None:
+    """Raise when the run was stopped while the adapter was getting ready to act. The next try finds the gate shut."""
+    if not allowed():
+        raise StaleObservation("the run was stopped")
+
+
 class DesktopProvider(Protocol):
-    """A platform adapter."""
+    """A platform adapter.
+
+    The gate lets an action through before the adapter reads the editor again and sends it, and both the window in
+    front and the tester's mind may change in between. So ``replace``, ``save`` and ``close_document`` keep one
+    promise, as the last thing before anything is sent: the run's document is still in front
+    (else :class:`NotInFront`), and ``allowed`` still says yes (see :func:`not_stopped`).
+    """
 
     def probe(self) -> Probe: ...
 
@@ -105,14 +117,13 @@ class DesktopProvider(Protocol):
 
     def observe(self) -> Observation: ...
 
-    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
+    def replace(self, seen: Observation, start: int, end: int, text: str, allowed: Callable[[], bool]) -> None:
         """Replace characters ``start`` to ``end`` of ``seen.text`` with ``text``, through the editor's text control."""
 
-    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
-        """Save the run's document. Getting to the editor's own Save may take a moment: just before it is used, the document
-        must still be in front and ``allowed`` (the run was not stopped meanwhile)."""
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:
+        """Save the run's document with the editor's own Save; False when there was nothing to save, so nothing was sent."""
 
-    def close_document(self, seen: Observation) -> None:
+    def close_document(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         """Close the run's document and nothing else."""
 
     def closed(self) -> bool:

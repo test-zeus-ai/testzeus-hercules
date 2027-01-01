@@ -183,7 +183,7 @@ class DesktopSession:
     # ------------------------------------------------------------------ a step
 
     async def run(self, index: int, step: Step) -> DesktopOutcome:
-        assert self.reading is not None and self.file is not None
+        assert self.reading is not None
         work, reading = _Work(index), self.reading.step(index)
         end: _StepEnd | None = None
         try:
@@ -250,10 +250,9 @@ class DesktopSession:
         return DesktopAction(kind=operation.kind, old=old, text=text, status=status)
 
     async def _open_document(self, work: _Work, kind: str) -> str:
-        assert self.file is not None
         if kind == "reopen":
             self._check_unchanged(self._file_or_none())
-        path, private = self.file.path, self.file.folder / "editor"
+        path, private = self._run_file.path, self._run_file.folder / "editor"
         private.mkdir(mode=0o700, exist_ok=True)
 
         def launch() -> None:
@@ -296,31 +295,36 @@ class DesktopSession:
 
     async def _edit(self, work: _Work, operation: Operation) -> str:
         new = self._resolve(operation.text or "")
-        before: list[str] = []
-        planned: list[str] = []
+        # The reading refuses these too, but it sees only the template: a value may hold anything.
+        if operation.kind == "append" and "\n" in new:
+            raise _StepEnd("error", f"{operation.text!r} has more than one line; append one line at a time", "ManyLines")
+        if operation.kind == "replace" and new == self._resolve(operation.old or ""):
+            raise _StepEnd("error", f"{operation.old!r} and {operation.text!r} are the same text, so nothing would change", "NothingToChange")
+        before = planned = ""
 
         def plan(seen: Observation) -> Callable[[], None]:
+            nonlocal before, planned
             if seen.text is None:
                 raise _StepEnd("unverified", "the document's text could not be read, so nothing was changed", "MissingObservation")
             start, end, text = self._span(seen.text, operation, new)
-            before[:], planned[:] = [seen.text], [seen.text[:start] + text + seen.text[end:]]
-            return lambda: self.provider.replace(seen, start, end, text)
+            before, planned = seen.text, seen.text[:start] + text + seen.text[end:]
+            return lambda: self.provider.replace(seen, start, end, text, self._allowed)
 
         await self._send(work, operation.kind, plan)
-        seen = await self._wait(lambda look: look.text == planned[0] or takeover(look, self._document) is not None, self.limits.action_s)
+        seen = await self._wait(lambda look: look.text == planned or takeover(look, self._document) is not None, self.limits.action_s)
         problem = takeover(seen, self._document)
-        if seen.text == planned[0]:
-            self._known = (*self._known, f"{planned[0]}\n" if self.profile.hides_final_newline else planned[0])
+        if seen.text == planned:
+            self._known = (*self._known, f"{planned}\n" if self.profile.hides_final_newline else planned)
             self._note(work, "edit", "the document changed only where the step says", "it did", "passed", "the editor's text, read again")
         if problem is not None:  # also when the edit arrived: a takeover ends the run, even if the window comes back
             raise self._taken_over(f"after the edit, {problem}")
-        if seen.text == planned[0]:
+        if seen.text == planned:
             return f"{'replaced' if operation.kind == 'replace' else 'added'} the text"
         if seen.text is None:
             raise _StepEnd("unverified", "the text was sent, but the document could not be read again", "MissingObservation")
-        if seen.text == before[0]:
+        if seen.text == before:
             raise _StepEnd("failed", "the editor did not take the edit (it was sent once)", "NoEffect")
-        raise _StepEnd("failed", f"the document changed in another way: {self._difference(planned[0], seen.text)}", "WrongEdit")
+        raise _StepEnd("failed", f"the document changed in another way: {self._difference(planned, seen.text)}", "WrongEdit")
 
     def _span(self, text: str, operation: Operation, new: str) -> tuple[int, int, str]:
         if operation.kind == "append":
@@ -336,15 +340,16 @@ class DesktopSession:
         return start, start + len(old), new
 
     async def _save_document(self, work: _Work) -> str:
-        shown: list[str] = []
+        shown = ""
 
-        def plan(seen: Observation) -> Callable[[], None]:
+        def plan(seen: Observation) -> Callable[[], bool]:
+            nonlocal shown
             if seen.text is None:
                 raise _StepEnd("unverified", "the document's text could not be read before saving", "MissingObservation")
-            shown[:] = [seen.text]
-            return lambda: self.provider.save(seen, lambda: not self.gate.is_shut)
+            shown = seen.text
+            return lambda: self.provider.save(seen, self._allowed)
 
-        await self._send(work, "save", plan)
+        pressed = await self._send(work, "save", plan)
         deadline = time.monotonic() + self.limits.action_s
         last: FileState | None = None
         since = time.monotonic()
@@ -352,7 +357,7 @@ class DesktopSession:
             state = self._file_or_none()
             if state != last:
                 last, since = state, time.monotonic()
-            if state is not None and self._same(shown[0], state.text) and time.monotonic() - since >= self.limits.stable_s:
+            if state is not None and self._same(shown, state.text) and time.monotonic() - since >= self.limits.stable_s:
                 break
             if time.monotonic() >= deadline:
                 problem = takeover(await self._look(), self._document)
@@ -362,17 +367,15 @@ class DesktopSession:
             await self._sleep(self.limits.settle_s)
         self._known = (state.text,)
         self._note(work, "save", "the file holds what the editor showed", "it does, and it stopped changing", "passed", "the file, read separately")
-        return "saved the document"
+        return "saved the document" if pressed else "the document was saved already"
 
     async def _close_document(self, work: _Work) -> str:
-        assert self.file is not None
-
         def plan(seen: Observation) -> Callable[[], None]:
             state = self._file_or_none()
             if seen.text is None or state is None or not self._same(seen.text, state.text):
                 raise _StepEnd("failed", "the document has changes that are not saved, so it was left open", "UnsavedChanges")
             self._known = (state.text,)
-            return lambda: self.provider.close_document(seen)
+            return lambda: self.provider.close_document(seen, self._allowed)
 
         await self._send(work, "close", plan)
         deadline = time.monotonic() + self.limits.action_s
@@ -388,26 +391,27 @@ class DesktopSession:
 
     # ------------------------------------------------------------------ dispatching
 
-    async def _send(self, work: _Work, operation: str, plan: Callable[[Observation], Callable[[], None]], *, guarded: bool = True) -> None:
+    async def _send(self, work: _Work, operation: str, plan: Callable[[Observation], Callable[[], bool | None]], *, guarded: bool = True) -> bool:
         """Look, guard and act in one go on the desktop thread; take a stale look again, never an action.
 
-        ``plan`` turns the look into the action to send; whatever it refuses, it refuses before the gate."""
+        ``plan`` turns the look into the action to send; whatever it refuses, it refuses before the gate. False: there was
+        nothing to send."""
         deadline = time.monotonic() + self.limits.action_s
 
-        def once() -> None:
+        def once() -> bool:
             if self.gate.is_shut:
                 raise GateShut(self.gate.reason)
             seen = self.provider.observe() if guarded else Observation(snapshot=0, alive=False)
             problem = takeover(seen, self._document) if guarded else None
             if problem is not None:
                 raise self._taken_over(f"nothing was sent for {operation!r}: {problem}")
-            self.gate.dispatch(work.index, operation, plan(seen))
+            return self.gate.dispatch(work.index, operation, plan(seen)).outcome != "not_needed"
 
         for attempt in range(self.limits.stale_retries + 1):
             try:
-                await self._call(once)
-                work.actions += 1
-                return
+                sent = await self._call(once)
+                work.actions += sent
+                return sent
             except NotInFront as exc:
                 raise self._taken_over(f"nothing was sent for {operation!r}: {exc}") from None
             except StaleObservation as exc:
@@ -418,7 +422,7 @@ class DesktopSession:
                 # Sent, outcome unknown: the operation's own check looks at what happened. It is not sent again.
                 work.actions += 1
                 logger.info("desktop %s: %s", operation, exc)
-                return
+                return True
             except GateShut as exc:
                 self.gate.acknowledge()
                 raise _StepEnd("blocked", f"stopped before {operation!r}: {exc}", "Stopped") from None
@@ -428,6 +432,11 @@ class DesktopSession:
                 raise _StepEnd("error", str(exc), "UnsupportedControl") from None
             except DesktopError as exc:
                 raise _StepEnd("error", str(exc), type(exc).__name__) from None
+        raise AssertionError("unreachable")
+
+    def _allowed(self) -> bool:
+        """Whether an action that is being prepared may still be sent."""
+        return not self.gate.is_shut
 
     def _taken_over(self, message: str) -> _StepEnd:
         self.gate.shut(message)
@@ -494,10 +503,8 @@ class DesktopSession:
         return takeover(replace(seen, foreground=True), self._document)
 
     async def _file_check(self, check: CheckSpec, expected: str) -> tuple[str, str]:
-        assert self.file is not None
         try:
-            state = self.file.read()
-            text = state.text
+            text = self._run_file.read().text
         except FileUnreadable as exc:
             return "unverified", str(exc)
         except (FileTampered, NotPlainText) as exc:
@@ -557,15 +564,24 @@ class DesktopSession:
     # ------------------------------------------------------------------ small things
 
     @property
+    def _run_file(self) -> RunFile:
+        if self.file is None:
+            raise DesktopError("the run's document was not prepared")
+        return self.file
+
+    @property
     def _document(self) -> str:
-        assert self.file is not None
-        return str(self.file.path)
+        return str(self._run_file.path)
 
     def _resolve(self, text: str) -> str:
+        """The text a step types or looks for, with its values. An empty one would be found in every document."""
         try:
-            return self.data.resolve(text)
+            value = self.data.resolve(text)
         except MissingSecretError as exc:
             raise _StepEnd("error", str(exc), "MissingSecret") from None
+        if not value:
+            raise _StepEnd("error", f"{text!r} has no value, so it can be neither typed nor looked for", "EmptyValue")
+        return value
 
     def _difference(self, expected: str, actual: str) -> str:
         """Where two texts differ, with secrets masked first: quoting or cutting a line changes a secret so that it is
@@ -581,9 +597,8 @@ class DesktopSession:
         return shown == self._shown(saved)
 
     def _file_or_none(self) -> FileState | None:
-        assert self.file is not None
         try:
-            return self.file.read()
+            return self._run_file.read()
         except FileUnreadable:  # being replaced by the editor: read again
             return None
         except (FileTampered, NotPlainText) as exc:

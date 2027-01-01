@@ -25,7 +25,7 @@ from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Awaitable, Callable, ContextManager, Mapping, TextIO
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, ContextManager, Mapping, TextIO
 
 from pydantic import ValidationError
 
@@ -45,6 +45,9 @@ from testzeus_hercules.kernel.secrets_store import with_saved_secrets
 from testzeus_hercules.kernel.run_context import CancelToken, EventSink, RunContext
 from testzeus_hercules.kernel.settings import EgressPolicy, Settings, SettingsError
 from testzeus_hercules.kernel.telemetry import TelemetryClient, run_origin_from_env
+
+if TYPE_CHECKING:  # the desktop package is loaded only for a desktop case
+    from testzeus_hercules.desktop.grant import DesktopGrant
 
 EXIT_PASSED = 0
 EXIT_FAILED = 1
@@ -79,8 +82,8 @@ class RunCommandDeps:
     control: Any = None
     on_page: Callable[[Any], Awaitable[None]] | None = None
     checkpoints: bool = False
-    # Desktop cases: the tester's permission (a desktop.grant.DesktopGrant; tests). None: ask the tester in the terminal.
-    desktop: Any = None
+    # Desktop cases: the tester's permission (tests). None: ask the tester in the terminal.
+    desktop: DesktopGrant | None = None
 
 
 @dataclass(frozen=True)
@@ -219,7 +222,7 @@ def run_command(options: RunOptions, *, env: Mapping[str, str] | None = None, de
     return exit_code(result)
 
 
-def desktop_grant(profile: str, settings: Settings, env: Mapping[str, str], deps: RunCommandDeps, screen: TextIO) -> Any:
+def desktop_grant(profile: str, settings: Settings, env: Mapping[str, str], deps: RunCommandDeps, screen: TextIO) -> DesktopGrant:
     """The tester's permission for a desktop case; ValueError when nobody is there to give it, or the preview is off."""
     from testzeus_hercules.desktop.grant import NOT_ENABLED, NOT_INTERACTIVE
 
@@ -235,7 +238,7 @@ def desktop_grant(profile: str, settings: Settings, env: Mapping[str, str], deps
     return interactive_grant(profile, env=env, stdin=sys.stdin, screen=screen)
 
 
-def desktop_stop(grant: Any, errors: TextIO) -> ContextManager[None]:
+def desktop_stop(grant: DesktopGrant | None, errors: TextIO) -> ContextManager[None]:
     """Ctrl+C for a desktop run: stop sending at once, then end the run. Other runs keep Python's own Ctrl+C."""
     if grant is None:
         return nullcontext()

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Protocol
 from urllib.parse import unquote, urlsplit
 
-from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import AccessLost, Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl, not_stopped
 from testzeus_hercules.desktop.stop import window_check
 
 BUNDLE = "com.apple.TextEdit"
@@ -162,8 +162,8 @@ class MacProvider:
             yield item, str(ax.get(item, "AXRole") or "")
             queue.extend(ax.get(item, "AXChildren") or ())
 
-    def _owned(self) -> tuple[Ax, Any, Any, Any]:
-        """TextEdit, the run's window and its text area, read again just before acting; the window must be in front."""
+    def _in_front(self) -> tuple[Ax, Any, Any]:
+        """TextEdit and the run's window, which must be in front."""
         ax = self._connect()
         try:
             pid = ax.pid(BUNDLE)
@@ -172,15 +172,28 @@ class MacProvider:
             focused = ax.get(app, "AXFocusedWindow") if app is not None else None
             if len(ours) != 1 or focused is None or not ax.same(focused, ours[0]) or not ax.get(app, "AXFrontmost"):
                 raise NotInFront("the run's window is not in front any more")
-            areas = [item for item, role in self._walk(ax, ours[0]) if role == "AXTextArea"]
+        except AxGone:
+            raise StaleObservation("TextEdit's controls changed") from None
+        return ax, app, ours[0]
+
+    def _last_look(self, allowed: Callable[[], bool]) -> None:
+        """Right before sending: the run's window is still in front, and the run was not stopped."""
+        self._in_front()
+        not_stopped(allowed)
+
+    def _area(self) -> tuple[Ax, Any]:
+        """The text area of the run's window, which must be in front."""
+        ax, _, window = self._in_front()
+        try:
+            areas = [item for item, role in self._walk(ax, window) if role == "AXTextArea"]
         except AxGone:
             raise StaleObservation("TextEdit's controls changed") from None
         if len(areas) != 1:
             raise UnsupportedControl(f"TextEdit shows {len(areas)} text areas; exactly one is needed")
-        return ax, app, ours[0], areas[0]
+        return ax, areas[0]
 
-    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
-        ax, _, _, area = self._owned()
+    def replace(self, seen: Observation, start: int, end: int, text: str, allowed: Callable[[], bool]) -> None:
+        ax, area = self._area()
         try:
             now = ax.get(area, "AXValue")
         except AxGone:
@@ -188,14 +201,16 @@ class MacProvider:
         if now is None or str(now).replace("\r\n", "\n") != seen.text:
             raise StaleObservation("the text changed since it was read")
         first, last = _units(seen.text[:start]), _units(seen.text[:end])
+        self._last_look(allowed)
         try:
             ax.set_range(area, first, last - first)
         except AxGone:
             raise UnsupportedControl("TextEdit's text area does not take a selection") from None  # nothing was changed
+        not_stopped(allowed)
         _sent(lambda: ax.set_text(area, "AXSelectedText", text))
 
-    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
-        ax, app, _, _ = self._owned()
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:
+        ax, app, _ = self._in_front()
         try:
             menus = [item for item in ax.get(ax.get(app, "AXMenuBar"), "AXChildren") or () if ax.get(item, "AXTitle") == "File"]
             items = [item for menu in menus for group in ax.get(menu, "AXChildren") or () for item in ax.get(group, "AXChildren") or () if ax.get(item, "AXTitle") == "Save"]
@@ -205,20 +220,21 @@ class MacProvider:
             raise StaleObservation("TextEdit's menu changed") from None
         if len(items) != 1:
             raise UnsupportedControl("TextEdit's File menu has no single Save item (this preview needs English labels)")
-        if usable:
-            self._owned()  # Save acts on the window in front, and finding it in the menus took a moment
-            if not allowed():
-                raise StaleObservation("the run was stopped while the menu was read")
-            _sent(lambda: ax.press(usable[0]))
+        if not usable:
+            return False
+        self._last_look(allowed)  # Save acts on the window in front, and finding it in the menus took a moment
+        _sent(lambda: ax.press(usable[0]))
+        return True
 
-    def close_document(self, seen: Observation) -> None:
-        ax, _, window, _ = self._owned()
+    def close_document(self, seen: Observation, allowed: Callable[[], bool]) -> None:
+        ax, _, window = self._in_front()
         try:
             button = ax.get(window, "AXCloseButton")
         except AxGone:
             raise StaleObservation("the run's window changed") from None
         if button is None:
             raise UnsupportedControl("the run's window has no close button")
+        self._last_look(allowed)
         _sent(lambda: ax.press(button))
 
     def closed(self) -> bool:

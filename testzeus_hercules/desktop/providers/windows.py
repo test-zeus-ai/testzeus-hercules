@@ -18,7 +18,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable, Iterator, Protocol, Sequence
 
-from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, NotInFront, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl, not_stopped
 from testzeus_hercules.desktop.stop import window_check
 
 BUTTON, EDIT, MENU_ITEM, TAB_ITEM, DOCUMENT, WINDOW = 50000, 50004, 50011, 50019, 50030, 50032
@@ -183,9 +183,8 @@ class WindowsProvider:
     def _editors(window: Any) -> list[Any]:
         return [item for item in window.find([DOCUMENT, EDIT]) if not item.offscreen]
 
-    def _owned(self, seen: Observation, *, menu: bool = False) -> tuple[Any, Any]:
-        """The run's window and text control, read again just before acting; the window must have the focus (or, with
-        ``menu``, its open menu)."""
+    def _in_front(self, seen: Observation, *, menu: bool = False) -> Any:
+        """The run's window, with the run's tab in front. It must have the focus (or, with ``menu``, its open menu)."""
         try:
             window = self._find(self._connect())
             if window is None or str(window.handle) != seen.window:
@@ -197,12 +196,14 @@ class WindowsProvider:
                 raise NotInFront("the run's tab is not in front any more")
             if not self._focused(window, menu=menu):
                 raise NotInFront("another window has the focus")
-            editors = self._editors(window)
         except UiGone:
             raise StaleObservation("Notepad's controls changed") from None
-        if len(editors) != 1:
-            raise UnsupportedControl(f"Notepad shows {len(editors)} text areas; exactly one is needed")
-        return window, editors[0]
+        return window
+
+    def _last_look(self, seen: Observation, allowed: Callable[[], bool], *, menu: bool = False) -> None:
+        """Right before sending: the run's tab is still in front in a window with the focus, and the run was not stopped."""
+        self._in_front(seen, menu=menu)
+        not_stopped(allowed)
 
     def _focused(self, window: Any, *, menu: bool) -> bool:
         """Whether ``window`` has the focus. With ``menu``, its open menu may have it, which is a window of its own; no window
@@ -216,13 +217,18 @@ class WindowsProvider:
             return True
         return menu and bool(front) and any(other.handle == front and other.pid == window.pid and other.class_name != _NOTEPAD_CLASS for other in ui.windows())
 
-    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
-        _, editor = self._owned(seen)
+    def replace(self, seen: Observation, start: int, end: int, text: str, allowed: Callable[[], bool]) -> None:
+        window = self._in_front(seen)
         with _nothing_sent():
+            editors = self._editors(window)
+            if len(editors) != 1:
+                raise UnsupportedControl(f"Notepad shows {len(editors)} text areas; exactly one is needed")
+            editor = editors[0]
             raw = editor.text()
         now = _lines(raw)
         if raw is None or now is None or now != seen.text:
             raise StaleObservation("the text changed since it was read")
+        self._last_look(seen, allowed)
         if editor.class_name in _NATIVE_EDITS and editor.handle:
             self._connect().replace(editor.handle, _position(raw, start), _position(raw, end), text.replace("\n", _line_break(raw)))
             return
@@ -231,10 +237,11 @@ class WindowsProvider:
         if not taken:
             raise UnsupportedControl("this Notepad's text control cannot be edited through UI Automation")
 
-    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
-        window, _ = self._owned(seen)
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:
+        window = self._in_front(seen)
         with _nothing_sent():
             menus = [item for item in window.find([MENU_ITEM]) if _label(item) == "File"]
+            self._last_look(seen, allowed)
             if len(menus) != 1 or not menus[0].expand():
                 raise UnsupportedControl("Notepad's File menu was not found (this preview needs English labels)")
         deadline = time.monotonic() + _MENU_S
@@ -247,10 +254,8 @@ class WindowsProvider:
             raise UnsupportedControl("the File menu has no single Save item")
         # Save acts on whichever tab is in front, and the tester may have changed it, or left, while the menu opened.
         try:
-            self._owned(seen, menu=True)
-            if not allowed():
-                raise StaleObservation("the run was stopped while the menu opened")
-        except (StaleObservation, UnsupportedControl):
+            self._last_look(seen, allowed, menu=True)
+        except StaleObservation:
             menus[0].collapse()
             raise
         if not items[0].invoke():
@@ -260,6 +265,7 @@ class WindowsProvider:
         deadline = time.monotonic() + _MENU_S
         while (self._save_items(window) or self._connect().foreground() != window.handle) and time.monotonic() < deadline:
             time.sleep(0.05)
+        return True
 
     def _save_items(self, window: Any) -> list[Any]:
         try:
@@ -272,13 +278,14 @@ class WindowsProvider:
         except UiGone:
             return []
 
-    def close_document(self, seen: Observation) -> None:
-        window, _ = self._owned(seen)
+    def close_document(self, seen: Observation, allowed: Callable[[], bool]) -> None:
+        window = self._in_front(seen)
         with _nothing_sent():
             tabs = window.find([TAB_ITEM])
             chosen = [tab for tab in tabs if tab.selected()]
             buttons = chosen[0].find([BUTTON]) if len(chosen) == 1 and self._is_ours(chosen[0].name) else None
         if not tabs and not self._tabbed:  # a Notepad without tabs: the window holds the run's document only
+            self._last_look(seen, allowed)
             if not window.close():
                 raise UnsupportedControl("Notepad's window cannot be closed through UI Automation")
             return
@@ -286,6 +293,7 @@ class WindowsProvider:
             raise StaleObservation("Notepad's tabs changed")
         if len(buttons) != 1:
             raise UnsupportedControl("the run's tab has no single close button")
+        self._last_look(seen, allowed)
         if not buttons[0].invoke():
             raise UncertainDispatch("the tab's close button did not confirm")
 
@@ -508,15 +516,15 @@ class ComUi:
         self._uia = None
 
 
-class _com_errors:  # noqa: N801 (reads as a statement)
+@contextmanager
+def _com_errors() -> Iterator[None]:
     """Turn a COM error while reading into :class:`UiGone`."""
-
-    def __enter__(self) -> None:
-        return None
-
-    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: object) -> None:
-        if error is not None and type(error).__name__ == "COMError":
+    try:
+        yield
+    except Exception as error:
+        if type(error).__name__ == "COMError":  # comtypes is only there on Windows, so its class cannot be named here
             raise UiGone(str(error)) from None
+        raise
 
 
 def _sent(call: Any) -> bool:

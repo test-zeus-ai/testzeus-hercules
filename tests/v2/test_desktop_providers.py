@@ -179,13 +179,13 @@ def test_windows_edits_by_handle_in_the_controls_own_positions(tmp_path: Path, n
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
     start = TEXT.index("Status: Open")
-    provider.replace(provider.observe(), start, start + 12, "a\nb")
+    provider.replace(provider.observe(), start, start + 12, "a\nb", lambda: True)
     assert ui.sent == [(11, *position, text)]
 
 
 def test_windows_counts_positions_in_utf16(notepad: tuple[WindowsProvider, FakeUi]) -> None:
     provider, ui = notepad
-    provider.replace(provider.observe(), len(TEXT), len(TEXT), "x")
+    provider.replace(provider.observe(), len(TEXT), len(TEXT), "x", lambda: True)
     assert ui.sent[0][1] == len(TEXT) + 1  # the wave takes two
 
 
@@ -193,11 +193,11 @@ def test_windows_without_a_native_control_sets_the_value_or_refuses(tmp_path: Pa
     ui = FakeUi(tmp_path / "t.txt", native="")
     provider = WindowsProvider(ui)
     provider.launch(ui.path, tmp_path)
-    provider.replace(provider.observe(), 0, 6, "Case")
+    provider.replace(provider.observe(), 0, 6, "Case", lambda: True)
     assert ui.editor.value == TEXT.replace("Ticket", "Case", 1).replace("\n", "\r") and ui.sent == []
     ui.editor.read_only = True
     with pytest.raises(UnsupportedControl):
-        provider.replace(provider.observe(), 0, 4, "x")
+        provider.replace(provider.observe(), 0, 4, "x", lambda: True)
 
 
 @pytest.mark.parametrize(("separate", "shortcut"), [(True, ""), (False, ""), (True, "\tCtrl+S")])
@@ -216,7 +216,7 @@ def test_windows_saves_through_its_own_menu_only(tmp_path: Path, separate: bool,
 def test_windows_closes_the_runs_tab_and_leaves_the_testers(notepad: tuple[WindowsProvider, FakeUi]) -> None:
     provider, ui = notepad
     assert not provider.closed()
-    provider.close_document(provider.observe())
+    provider.close_document(provider.observe(), lambda: True)
     assert provider.closed() and ui.close_button.invoked == 1 and ui.others[0].children[0].invoked == 0 and ui.window.invoked == 0
 
 
@@ -224,7 +224,7 @@ def test_windows_refuses_to_act_once_the_tab_is_not_in_front(notepad: tuple[Wind
     provider, ui = notepad
     seen = provider.observe()
     ui.tab.is_selected, ui.others[0].is_selected = False, True
-    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen)):
+    for act in (lambda: provider.replace(seen, 0, 1, "x", lambda: True), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen, lambda: True)):
         with pytest.raises(StaleObservation):
             act()
     assert ui.sent == [] and ui.save.invoked == 0 and ui.close_button.invoked == 0
@@ -345,10 +345,10 @@ def test_macos_sees_every_takeover(textedit: tuple[MacProvider, FakeAx], change:
 def test_macos_edits_saves_and_closes_only_the_runs_document(textedit: tuple[MacProvider, FakeAx]) -> None:
     provider, ax = textedit
     seen = provider.observe()
-    provider.replace(seen, len(TEXT), len(TEXT), "new → line\n")
+    provider.replace(seen, len(TEXT), len(TEXT), "new → line\n", lambda: True)
     assert ax.area["AXValue"] == TEXT + "new → line\n"
     provider.save(provider.observe(), lambda: True)
-    provider.close_document(provider.observe())
+    provider.close_document(provider.observe(), lambda: True)
     assert ax.pressed == ["Save", "close ours"] and provider.closed() and ax.app["AXWindows"] == [ax.notes]
 
 
@@ -366,7 +366,7 @@ def test_macos_never_saves_while_another_window_is_in_front(textedit: tuple[MacP
     provider, ax = textedit
     seen = provider.observe()
     ax.app["AXFocusedWindow"] = ax.notes
-    for act in (lambda: provider.replace(seen, 0, 1, "x"), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen)):
+    for act in (lambda: provider.replace(seen, 0, 1, "x", lambda: True), lambda: provider.save(seen, lambda: True), lambda: provider.close_document(seen, lambda: True)):
         with pytest.raises(StaleObservation):
             act()
     assert ax.pressed == [] and ax.area["AXValue"] == TEXT
@@ -484,9 +484,9 @@ def test_linux_sees_every_takeover(gnome: tuple[LinuxProvider, FakeBus], change:
 
 def test_linux_changes_the_text_in_one_call_and_acts_by_name(gnome: tuple[LinuxProvider, FakeBus]) -> None:
     provider, bus = gnome
-    provider.replace(provider.observe(), 16, 28, "Status: Resolved")
+    provider.replace(provider.observe(), 16, 28, "Status: Resolved", lambda: True)
     provider.save(provider.observe(), lambda: True)
-    provider.close_document(provider.observe())
+    provider.close_document(provider.observe(), lambda: True)
 
     assert [(ref[1], method) for ref, method, _ in bus.sent] == [("/t", "SetTextContents"), ("/w", "DoAction"), ("/w", "DoAction")]
     assert bus.sent[0][2] == (TEXT.removesuffix("\n").replace("Open", "Resolved"),)
@@ -551,7 +551,7 @@ def test_an_editor_that_ends_before_it_answers_the_close_is_looked_at(gnome: tup
     provider, bus = gnome
     bus.lost_answer = error
     with pytest.raises(UncertainDispatch):
-        provider.close_document(provider.observe())
+        provider.close_document(provider.observe(), lambda: True)
     assert provider.closed() and len(bus.sent) == 1
 
 
@@ -563,18 +563,18 @@ def test_controls_that_vanish_before_anything_was_sent_are_a_stale_look(notepad:
     seen = provider.observe()
     monkeypatch.setattr(ui.editor, "text", gone)
     with pytest.raises(StaleObservation):
-        provider.replace(seen, 0, 1, "x")
+        provider.replace(seen, 0, 1, "x", lambda: True)
     monkeypatch.setattr(ui.menu, "expand", gone)
     with pytest.raises(StaleObservation):
         provider.save(seen, lambda: True)
     monkeypatch.setattr(ui.tab, "find", gone)
     with pytest.raises(StaleObservation):
-        provider.close_document(seen)
+        provider.close_document(seen, lambda: True)
     mac, ax = textedit
     seen = mac.observe()
     ax.fail.add("AXValue")
     with pytest.raises(StaleObservation):
-        mac.replace(seen, 0, 1, "x")
+        mac.replace(seen, 0, 1, "x", lambda: True)
     assert ui.sent == [] and ax.pressed == []
 
 
@@ -620,22 +620,25 @@ def test_a_document_never_seen_is_not_called_closed(tmp_path: Path) -> None:
 
 def test_windows_saves_nothing_once_the_tester_changed_tabs_or_pressed_stop_in_the_menu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Notepad's Save acts on the tab in front, which the tester may change while the menu opens."""
-    for change, allowed in ((True, True), (False, False)):
+    for change in (True, False):
         ui = FakeUi(tmp_path / "t.txt")
         provider = WindowsProvider(ui)
         provider.launch(ui.path, tmp_path)
         seen = provider.observe()
 
-        def expand(ui: FakeUi = ui, change: bool = change) -> bool:
+        opened: list[int] = []
+        closed: list[int] = []
+
+        def expand(ui: FakeUi = ui, change: bool = change, opened: list[int] = opened) -> bool:
+            opened.append(1)
             if change:
                 ui.tab.is_selected, ui.others[0].is_selected = False, True
             return True
 
-        closed: list[int] = []
         monkeypatch.setattr(ui.menu, "expand", expand)
         monkeypatch.setattr(ui.menu, "collapse", lambda closed=closed: closed.append(1))
         with pytest.raises(StaleObservation):
-            provider.save(seen, lambda allowed=allowed: allowed)
+            provider.save(seen, lambda change=change, opened=opened: change or not opened)
         assert ui.save.invoked == 0 and closed == [1]
 
 
@@ -686,9 +689,9 @@ def test_windows_edits_and_closes_nothing_once_the_focus_is_gone(notepad: tuple[
     for front in (0, 3, 555):
         ui.front = front
         with pytest.raises(NotInFront):
-            provider.replace(seen, 0, 1, "x")
+            provider.replace(seen, 0, 1, "x", lambda: True)
         with pytest.raises(NotInFront):
-            provider.close_document(seen)
+            provider.close_document(seen, lambda: True)
     assert ui.sent == [] and ui.close_button.invoked == 0 and ui.window.invoked == 0
 
 
@@ -709,7 +712,7 @@ def test_windows_never_closes_a_window_that_has_tabs(notepad: tuple[WindowsProvi
 
     monkeypatch.setattr(ui.window, "find", find)
     with pytest.raises(StaleObservation):
-        provider.close_document(seen)
+        provider.close_document(seen, lambda: True)
     assert ui.window.invoked == 0 and ui.close_button.invoked == 0
 
 
@@ -729,3 +732,104 @@ def test_macos_saves_nothing_once_another_window_is_in_front_or_the_run_was_stop
     with pytest.raises(StaleObservation):
         provider.save(seen, lambda: False)
     assert ax.pressed == []
+
+
+def test_linux_sends_nothing_when_the_bus_is_lost_or_slow_before_an_action(gnome: tuple[LinuxProvider, FakeBus]) -> None:
+    provider, bus = gnome
+    seen = provider.observe()
+    for error, expected in ((TimeoutError(), StaleObservation), (ConnectionResetError(), AccessLost)):
+        bus.error = error
+        for act in ACTIONS.values():
+            with pytest.raises(expected):
+                act(provider, seen, lambda: True)
+    assert bus.sent == []
+
+
+# ------------------------------------------------------------------ the promise every adapter keeps
+
+ACTIONS: dict[str, Callable[[Any, Any, Callable[[], bool]], Any]] = {
+    "edit": lambda provider, seen, allowed: provider.replace(seen, 0, 1, "x", allowed),
+    "save": lambda provider, seen, allowed: provider.save(seen, allowed),
+    "close": lambda provider, seen, allowed: provider.close_document(seen, allowed),
+}
+
+
+@dataclass
+class Adapter:
+    """One adapter on its fake, and how to read it, take its window away and see what was sent."""
+
+    provider: Any
+    fake: Any
+    reads: tuple[type, str]
+    lose_focus: Callable[[], Any]
+    change_document: Callable[[], Any]
+    sent: Callable[[], bool]
+
+
+@pytest.fixture(params=["linux", "macos", "windows"])
+def adapter(request: pytest.FixtureRequest) -> Adapter:
+    if request.param == "linux":
+        provider, bus = request.getfixturevalue("gnome")
+        window = bus.nodes["/w"]
+        return Adapter(provider, bus, (FakeBus, "call"), lambda: window.update(states={"showing"}), lambda: window.update(name="notes.txt (~/work) - Text Editor"), lambda: bool(bus.sent))
+    if request.param == "macos":
+        provider, ax = request.getfixturevalue("textedit")
+        return Adapter(provider, ax, (FakeAx, "get"), lambda: ax.app.update(AXFrontmost=False), lambda: ax.app.update(AXFocusedWindow=ax.notes), lambda: bool(ax.pressed) or ax.area["AXValue"] != TEXT)
+    provider, ui = request.getfixturevalue("notepad")
+
+    def other_tab() -> None:
+        ui.tab.is_selected, ui.others[0].is_selected = False, True
+
+    return Adapter(
+        provider,
+        ui,
+        (FakeElement, "find"),
+        lambda: setattr(ui, "front", 3),
+        other_tab,
+        lambda: bool(ui.sent or ui.save.invoked or ui.close_button.invoked or ui.window.invoked or ui.others[0].invoked),
+    )
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_every_adapter_acts_while_the_document_is_in_front(adapter: Adapter, action: str) -> None:
+    ACTIONS[action](adapter.provider, adapter.provider.observe(), lambda: True)
+    assert adapter.sent()
+
+
+@pytest.mark.parametrize("change", ["lose_focus", "change_document"])
+@pytest.mark.parametrize("action", ACTIONS)
+def test_no_adapter_acts_once_something_else_is_in_front(adapter: Adapter, monkeypatch: pytest.MonkeyPatch, action: str, change: str) -> None:
+    """The change comes after everything else was read, right before the last look."""
+    provider, last_look = adapter.provider, adapter.provider._last_look
+
+    def too_late(*args: Any, **kwargs: Any) -> None:
+        getattr(adapter, change)()
+        last_look(*args, **kwargs)
+
+    monkeypatch.setattr(provider, "_last_look", too_late)
+    with pytest.raises(NotInFront):
+        ACTIONS[action](provider, provider.observe(), lambda: True)
+    assert not adapter.sent()
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_no_adapter_acts_once_stop_was_pressed_while_it_was_reading(adapter: Adapter, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    """Stop at the first read after the look, at the second, and so on: whichever it is, nothing is sent."""
+    provider, (kind, name) = adapter.provider, adapter.reads
+    real, reads = getattr(kind, name), [0]
+
+    def read(self: Any, *args: Any) -> Any:
+        reads[0] += 1
+        return real(self, *args)
+
+    monkeypatch.setattr(kind, name, read)
+    for stop_at in range(1, 200):
+        seen = provider.observe()
+        reads[0] = 0
+        try:
+            ACTIONS[action](provider, seen, lambda: reads[0] < stop_at)
+        except StaleObservation:
+            assert not adapter.sent(), f"sent although Stop came at read {stop_at}"
+        else:
+            break
+    assert adapter.sent() and stop_at > 2  # only a Stop after the last read comes too late

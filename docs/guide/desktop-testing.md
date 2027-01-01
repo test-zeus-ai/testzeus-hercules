@@ -150,6 +150,7 @@ To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
 | `did not come to the front` | Click the editor's window when it opens, and leave it in front |
 | `another window has the focus` | Something else took the focus. Run it again |
 | `the case does not prove that the edit survived` | Add the steps the message names |
+| `has no value` | The step's test data or secret is empty, so the check would hold for any document. Set it |
 | `the file no longer holds what was saved` | Something changed the file after it was saved: a sync tool, another program, or the editor itself |
 | `does not offer 'page.save'` | This version of GNOME Text Editor is not supported |
 | `the Stop notification could not be shown` | Turn on notifications for the session. Without a Stop, Hercules does not start |

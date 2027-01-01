@@ -86,22 +86,23 @@ class FakeEditor:
             controls=(Control("window", "Fake Editor", ("save", "close")), Control("text box", "")),
         )
 
-    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
+    def replace(self, seen: Observation, start: int, end: int, text: str, allowed: Callable[[], bool]) -> None:
         def work() -> None:
             assert self.text is not None
             self.text = self.text[:start] + text + self.text[end:]
 
         self._call("replace", work)
 
-    def save(self, seen: Observation, allowed: Callable[[], bool]) -> None:
+    def save(self, seen: Observation, allowed: Callable[[], bool]) -> bool:
         def work() -> None:
             assert self.path is not None and self.text is not None
             self.saved = self.text + ("\n" if self.hides_final_newline else "")
             self.path.write_text(self.saved, encoding="utf-8")
 
         self._call("save", work)
+        return True
 
-    def close_document(self, seen: Observation) -> None:
+    def close_document(self, seen: Observation, allowed: Callable[[], bool]) -> None:
         def work() -> None:
             self.alive, self.document, self.text = False, None, None
 

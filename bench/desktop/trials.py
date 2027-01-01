@@ -93,12 +93,13 @@ class Hooked:
         if name not in ("launch", "replace", "save", "close_document"):
             return target
 
-        def call(*args: Any) -> None:
-            target(*args)
+        def call(*args: Any) -> Any:
+            answer = target(*args)
             self.counts[name] = self.counts.get(name, 0) + 1
             hook = self.after.get(f"{name}{self.counts[name]}")
             if hook is not None:
                 hook(self)
+            return answer
 
         return call
 
@@ -135,7 +136,7 @@ class Trial:
 
     @property
     def sent(self) -> list[str]:
-        return [entry["operation"] for entry in self.record["dispatches"] if entry["outcome"] != "not_sent"]
+        return [entry["operation"] for entry in self.record["dispatches"] if entry["outcome"] not in ("not_sent", "not_needed")]
 
     @property
     def failing(self) -> Any:

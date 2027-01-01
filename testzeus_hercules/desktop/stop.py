@@ -25,7 +25,8 @@ class WindowStop:
     """A small window with one Stop button, in its own process: a busy run cannot freeze it."""
 
     def __init__(self, command: tuple[str, ...] | None = None) -> None:
-        self._command = command or (sys.executable, "-m", "testzeus_hercules.desktop.stop_window")
+        # -P keeps the folder the run was started in off the import path: a file there must not run in place of a module.
+        self._command = command or (sys.executable, "-P", "-m", "testzeus_hercules.desktop.stop_window")
         self._process: subprocess.Popen[str] | None = None
         self._hidden = False
         self._shown = False  # the window said so itself: a process that ended without a word showed nothing

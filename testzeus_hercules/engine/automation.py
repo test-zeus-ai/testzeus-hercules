@@ -99,6 +99,9 @@ def _step_texts(step: AutomationStep) -> list[str]:
     for payload in (step.api, step.sql, step.quality, step.security):
         if payload:
             texts.extend(_strings({key: value for key, value in payload.items() if key != "save"}))
+    if step.desktop is not None:
+        texts.extend(text for action in step.desktop.operations for text in (action.old, action.text) if text)
+        texts.extend(check.text for check in step.desktop.checks if check.text)
     if step.sql and isinstance(step.sql.get("db"), str):
         texts.append("{{" + step.sql["db"] + "}}")  # the test_data entry holding the connection string
     return texts

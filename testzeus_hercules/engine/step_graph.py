@@ -85,7 +85,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator, Literal, Mapping, Sequence, TypedDict
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Iterator, Literal, Mapping, Sequence, TypedDict
 
 from langgraph.constants import END, START
 from langgraph.errors import GraphRecursionError
@@ -116,6 +116,9 @@ from testzeus_hercules.engine.service import ServiceReading, ServiceSession
 from testzeus_hercules.engine.step_automation import AutomationRecorder
 from testzeus_hercules.engine.verify import FILE_CHECK_KINDS, Check, LedgerEntry, check_from_intent, field_check, run_check, run_file_check, semantic_check, verify_visible
 from testzeus_hercules.kernel.run_context import EventSink, NullEventSink, RunCancelledError
+
+if TYPE_CHECKING:  # the desktop package is loaded only for a desktop case
+    from testzeus_hercules.desktop.session import DesktopSession
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +228,7 @@ class StepDeps:
     # Runs the steps of a native app case on the device; None in browser runs.
     mobile: Any = None
     # Runs the steps of a desktop case in the computer's own editor; None in every other run.
-    desktop: Any = None
+    desktop: DesktopSession | None = None
     # The case's step texts in order (a check-only step by its expected outcome): a step's continuation is told which
     # earlier steps are finished, so it never plans their actions again.
     steps: tuple[str, ...] = ()
@@ -1924,6 +1927,7 @@ class StepRunner(AutomationRecorder):
 
     async def _desktop(self, state: StepState) -> dict[str, Any]:
         """Run a desktop step in the computer's own editor: the operations and checks read before the run."""
+        assert self.deps.desktop is not None  # only then is a step read as a desktop step
         outcome = await self.deps.desktop.run(state["index"], state["step"])
         update: dict[str, Any] = {
             "ledger": state["ledger"] + outcome.ledger,

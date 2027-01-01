@@ -27,7 +27,7 @@ class Dispatch:
     step: int
     operation: str
     at_s: float
-    outcome: Literal["in_flight", "done", "not_sent", "failed", "unknown"] = "in_flight"
+    outcome: Literal["in_flight", "done", "not_needed", "not_sent", "failed", "unknown"] = "in_flight"
     took_ms: int | None = None
 
     def record(self) -> dict[str, Any]:
@@ -82,8 +82,8 @@ class DispatchGate:
         if self.shut_at_s is not None and self.acknowledged_ms is None:
             self.acknowledged_ms = int((self._clock() - self._started - self.shut_at_s) * 1000)
 
-    def dispatch(self, step: int, operation: str, action: Callable[[], None]) -> Dispatch:
-        """Let ``action`` through and run it, or raise :class:`GateShut`."""
+    def dispatch(self, step: int, operation: str, action: Callable[[], bool | None]) -> Dispatch:
+        """Let ``action`` through and run it, or raise :class:`GateShut`. An action that returns False had nothing to send."""
         with self._lock:
             if self.reason is not None:
                 raise GateShut(self.reason)
@@ -91,7 +91,7 @@ class DispatchGate:
             self.dispatches.append(entry)
         began = self._clock()
         try:
-            action()
+            sent = action()
         except UncertainDispatch:
             entry.outcome = "unknown"
             raise
@@ -102,7 +102,7 @@ class DispatchGate:
             entry.outcome = "failed"
             raise
         else:
-            entry.outcome = "done"
+            entry.outcome = "not_needed" if sent is False else "done"
         finally:
             entry.took_ms = int((self._clock() - began) * 1000)
         return entry

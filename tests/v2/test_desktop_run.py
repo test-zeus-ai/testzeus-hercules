@@ -613,6 +613,53 @@ def test_an_adapter_that_finds_another_window_in_front_ends_the_run_and_is_not_a
     assert "nothing was sent for 'save': another window has the focus" in (run.step(3).actual or "") and "save" not in run.editor.calls
 
 
+def _run_with(tmp_path: Path, text: str, answer: Any, *, test_data: dict[str, Any], env: dict[str, str] | None = None) -> Any:
+    case = compile_feature(text, test_data=test_data)
+    case = case.model_copy(update={"environment": EnvironmentRef.model_validate({"desktop": {"profile": "native-editor"}})})
+    settings = Settings.load(tmp_path / "p", env={"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_DESKTOP": "1", "HERCULES_TELEMETRY": "0"})
+    deps = RunDeps(decider=StubDecider(), interpreter=Interpreter(ScriptedReader(answer)), env=env or {}, desktop=grant_for(FakeEditor(), tmp_path / "lock"))  # type: ignore[arg-type]
+    return asyncio.run(run_case(case, RunContext.create(settings), deps))
+
+
+@pytest.mark.parametrize(("value", "env"), [("", {}), (SecretRef(secret="DESK_REF"), {"DESK_REF": ""})], ids=["test data", "a secret that is not set up"])
+@pytest.mark.parametrize("where", ["editor", "file"])
+def test_a_check_for_a_value_that_is_empty_never_passes(tmp_path: Path, value: Any, env: dict[str, str], where: str) -> None:
+    number, old = (5, "the editor shows the complete approved ticket") if where == "editor" else (6, "the saved file matches the complete approved ticket")
+    text = TICKET.replace(old, f'the {where} has "{{{{ref}}}}"')
+    result = _run_with(tmp_path, text, TICKET_READING.but(number, StepAnswer(checks=[check(where, "contains", "{{ref}}")])), test_data={"ref": value}, env=env)
+    assert result.status == "error" and "'{{ref}}' has no value" in (result.steps[number - 1].actual or ""), result.summary_text()
+
+
+def test_rules_for_a_steps_texts_hold_for_their_values_too(tmp_path: Path) -> None:
+    same = TICKET.replace('"Status: Resolved"', '"{{now}}"')
+    result = _run_with(tmp_path / "same", same, TICKET_READING.but(2, StepAnswer(operations=[op("replace", "Status: Open", "{{now}}")])), test_data={"now": "Status: Open"})
+    assert result.status == "error" and "nothing would change" in (result.steps[1].actual or "")
+
+    lines = TICKET.replace('I replace "Status: Open" with "Status: Resolved"', 'I add the line "{{note}}"')
+    assert lines != TICKET
+    result = _run_with(tmp_path / "lines", lines, TICKET_READING.but(2, StepAnswer(operations=[op("append", None, "{{note}}")])), test_data={"note": "one\ntwo"})
+    assert result.status == "error" and "append one line at a time" in (result.steps[1].actual or "")
+
+
+def test_the_spec_names_the_test_data_a_desktop_step_uses(tmp_path: Path) -> None:
+    text = TICKET.replace('"Status: Resolved"', '"Status: {{state}}"').replace("the saved file matches the complete approved ticket", 'the saved file has "{{pin}}"')
+    answer = TICKET_READING.but(2, StepAnswer(operations=[op("replace", "Status: Open", "Status: {{state}}")])).but(6, StepAnswer(checks=[check("file", "contains", "{{pin}}")]))
+    result = _run_with(tmp_path, text, answer, test_data={"state": "Resolved", "pin": SecretRef(secret="DESK_PIN"), "unused": "x"}, env={"DESK_PIN": "Owner"})
+    assert result.status == "passed", result.summary_text()
+    assert {name: (entry.kind, entry.env) for name, entry in result.automation.data.items()} == {"state": ("value", None), "pin": ("secret", "DESK_PIN")}
+
+
+def test_a_save_that_was_not_needed_is_not_recorded_as_sent(tmp_path: Path) -> None:
+    class SavedAlready(FakeEditor):
+        def save(self, seen: Any, allowed: Any) -> bool:
+            super().save(seen, allowed)  # as TextEdit does by itself
+            return False
+
+    run = Run(tmp_path, SavedAlready())
+    (save,) = [entry for entry in run.record["dispatches"] if entry["operation"] == "save"]
+    assert run.result.status == "passed" and save["outcome"] == "not_needed" and "saved already" in (run.step(3).actual or "")
+
+
 def test_a_document_left_open_keeps_its_secret_and_is_never_served(tmp_path: Path) -> None:
     from testzeus_hercules.daemon.evidence import resolve_evidence
 

@@ -409,6 +409,13 @@ def test_the_first_ctrl_c_stops_the_run_and_the_second_ends_hercules() -> None:
     assert signal.getsignal(signal.SIGINT) is before
 
 
+def test_the_stop_window_runs_no_file_from_the_folder_the_run_was_started_in(tmp_path: Path) -> None:
+    (tmp_path / "tkinter.py").write_text("import pathlib\npathlib.Path('ran').touch()\n", encoding="utf-8")
+    env = {name: value for name, value in os.environ.items() if name not in ("DISPLAY", "WAYLAND_DISPLAY", "PYTHONSAFEPATH")}
+    subprocess.run(WindowStop()._command, cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    assert not (tmp_path / "ran").exists()
+
+
 def _window(script: str) -> WindowStop:
     return WindowStop((sys.executable, "-c", f"import sys, time\nprint('ready', flush=True)\n{script}"))
 
