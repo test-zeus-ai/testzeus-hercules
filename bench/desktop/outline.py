@@ -81,7 +81,10 @@ def _windows(provider: Any, name: str) -> None:
                 )
         menus = [item for item in window.find([50011]) if item.name == "File"]
         if menus:
-            print("File menu: expanded", menus[0].expand())
+            try:
+                print("File menu: expanded", menus[0].expand())
+            except UiGone as exc:
+                print("File menu: not expanded", exc)
             time.sleep(1)
             for other in ui.windows():
                 if other.pid == window.pid or other.class_name in ("#32768", "PopupHost"):

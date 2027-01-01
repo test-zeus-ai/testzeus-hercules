@@ -19,15 +19,14 @@ concurrency:
 
 jobs:
   smoke:
-    name: smoke (${{ matrix.os }})
+    name: smoke (${{ matrix.editor }} on ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26, python: "3.13" }
-          - { os: windows-2025, python: "3.13" }
-          # Not every dependency has an ARM build: Python runs as an x64 program here, as it does on many ARM machines.
-          - { os: windows-11-arm, python: cpython-3.13-windows-x86_64-none }
+          - { os: macos-26, editor: TextEdit }
+          - { os: windows-2025, editor: classic Notepad }
+          - { os: windows-2025, editor: Windows 11 Notepad }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -43,10 +42,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.8"
-          python-version: ${{ matrix.python }}
+          python-version: "3.13"
           enable-cache: false
       - name: Install
         run: uv sync --locked --no-dev --extra desktop
+      - name: Install Windows 11's Notepad
+        if: matrix.editor == 'Windows 11 Notepad'
+        shell: pwsh
+        run: |
+          winget install --id 9MSMLRH6LZF3 --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity
+          Get-AppxPackage Microsoft.WindowsNotepad | Format-List Name, Version, Status
+          Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WindowsApps" -Filter notepad* | Format-List Name
       - name: How the editor looks
         continue-on-error: true
         timeout-minutes: 3
@@ -54,4 +60,4 @@ jobs:
       - name: Smoke test
         continue-on-error: true
         timeout-minutes: 6
-        run: uv run --no-sync python bench/desktop/trials.py smoke --allow-admin
+        run: uv run --no-sync python bench/desktop/trials.py smoke --throwaway

@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import platform
 import subprocess
+import sys
 import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -79,12 +80,11 @@ class WindowsProvider:
 
     def probe(self) -> Probe:
         checks: list[Check] = []
-        build = platform.version()
-        release = int(build.rsplit(".", 1)[-1]) if build.rsplit(".", 1)[-1].isdigit() else 0
+        build, edition = platform.version(), _edition()
         checks.append(
-            Check("system", True, f"Windows 11 build {build}")
-            if release >= 22000 or self._ui is not None
-            else Check("system", False, f"this preview supports Windows 11 only (here: {build or 'unknown'})")
+            Check("system", True, f"{edition} build {build}")
+            if edition == "Windows 11" or self._ui is not None
+            else Check("system", False, f"this preview supports Windows 11 only (here: {edition or 'no Windows'}, build {build or 'unknown'})")
         )
         try:
             ui = self._connect()
@@ -92,17 +92,17 @@ class WindowsProvider:
             from testzeus_hercules.desktop.providers import INSTALL_HINT
 
             checks.append(Check("driver", False, "the desktop extra is not installed", INSTALL_HINT))
-            return Probe(f"Windows {build}", "", "Microsoft UI Automation", tuple(checks))
+            return Probe(f"{edition} {build}", "", "Microsoft UI Automation", tuple(checks))
         except Exception as exc:
             checks.append(Check("driver", False, f"UI Automation does not answer ({type(exc).__name__})"))
-            return Probe(f"Windows {build}", "", "Microsoft UI Automation", tuple(checks))
+            return Probe(f"{edition} {build}", "", "Microsoft UI Automation", tuple(checks))
         checks.append(Check("driver", True, ui.version))
         checks.append(
             Check("user", False, "Hercules runs as administrator; a desktop test needs a standard user", "start it from a normal terminal") if ui.elevated() else Check("user", True, "a standard user")
         )
         checks.append(Check("session", False, "the desktop is locked", "unlock it and run again") if ui.locked() else Check("session", True, "the desktop is unlocked"))
         checks.append(window_check())
-        return Probe(f"Windows {build}", "Notepad", ui.version, tuple(checks))
+        return Probe(f"{edition} {build}", "Notepad", ui.version, tuple(checks))
 
     def _connect(self) -> Ui:
         if self._ui is None:
@@ -281,6 +281,17 @@ def _lines(text: str | None) -> str | None:
     return None if text is None else text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _edition() -> str:
+    """``Windows 11``, ``Windows Server`` or an older ``Windows``, from the running system (Windows calls 11 version 10)."""
+    version = getattr(sys, "getwindowsversion", None)
+    if version is None:
+        return ""
+    found = version()
+    if found.product_type != 1:
+        return "Windows Server"
+    return "Windows 11" if found.build >= 22000 else "Windows"
+
+
 def _label(item: Any) -> str:
     """A menu item's name without its shortcut (``Save\\tCtrl+S`` in the classic Notepad)."""
     return str(item.name).split("\t")[0]
@@ -431,7 +442,10 @@ class ComUi:
             raise UncertainDispatch("the text was sent, and Notepad did not answer")
 
     def open(self, path: Path) -> None:
-        notepad = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "notepad.exe"
+        # Windows 11's Notepad is a Store app, started through this link; the system folder may hold the classic one.
+        notepad = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps" / "notepad.exe"
+        if not os.path.lexists(notepad):
+            notepad = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "notepad.exe"
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # Ctrl+C in the terminal must not reach Notepad
         subprocess.Popen([str(notepad), str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
 
