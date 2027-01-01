@@ -534,6 +534,7 @@ def test_linux_asks_about_the_screen_lock_and_gives_up_when_there_is_none(gnome:
     assert [provider.observe().locked for _ in range(3)] == [False] * 3 and nobody.asked == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the adapter looks at the POSIX user")
 @pytest.mark.parametrize(
     ("env", "problem"),
     [

@@ -735,9 +735,9 @@ class Missing:
             raise ModuleNotFoundError(f"No module named {name!r}", name=name)
 sys.meta_path.insert(0, Missing())
 for name in ("SIGKILL", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2"):
-    delattr(signal, name)
+    hasattr(signal, name) and delattr(signal, name)
 for name in ("killpg", "getpgid", "setsid", "getuid", "geteuid", "O_NOFOLLOW", "fork"):
-    delattr(os, name)
+    hasattr(os, name) and delattr(os, name)
 """
 
 
