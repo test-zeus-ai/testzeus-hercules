@@ -22,9 +22,10 @@ import json
 import os
 import sys
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping, TextIO
+from typing import Any, Awaitable, Callable, ContextManager, Mapping, TextIO
 
 from pydantic import ValidationError
 
@@ -78,6 +79,8 @@ class RunCommandDeps:
     control: Any = None
     on_page: Callable[[Any], Awaitable[None]] | None = None
     checkpoints: bool = False
+    # Desktop cases: the tester's permission (a desktop.grant.DesktopGrant; tests). None: ask the tester in the terminal.
+    desktop: Any = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,8 @@ class RunOptions:
 
 def with_base_url(case: TestCase, base_url: str) -> TestCase:
     """``case`` with its environment's base URL replaced (validated like a case file's)."""
+    if case.environment.desktop is not None:
+        raise CaseLoadError("a desktop case works in the computer's own editor: leave out --base-url")
     try:
         environment = EnvironmentRef.model_validate({**case.environment.model_dump(exclude_none=True), "base_url": base_url})
     except ValidationError:
@@ -166,6 +171,13 @@ def run_command(options: RunOptions, *, env: Mapping[str, str] | None = None, de
         out.write("error: the perception package is not installed in this build; cannot take page snapshots\n")
         return EXIT_ERROR
 
+    grant = None
+    if case.environment.desktop is not None and options.explore_path is None:
+        try:
+            grant = desktop_grant(case.environment.desktop.profile, settings, environ, deps, errors)
+        except ValueError as exc:
+            out.write(f"error: {exc}\n")
+            return EXIT_ERROR
     decider_setup = prepare(settings, environ, key_env=options.jev_key_env)
     paths = HerculesPaths.from_settings(settings)
     telemetry = deps.make_telemetry(settings, paths)
@@ -180,7 +192,8 @@ def run_command(options: RunOptions, *, env: Mapping[str, str] | None = None, de
     notices = errors if options.json_output else out
     checkpoint = checkpoint_file(paths, ctx.run_id) if deps.checkpoints else None
     try:
-        result, engines = asyncio.run(_execute(case, ctx, settings, options, environ, deps, notices, checkpoint, decider_setup, given))
+        with desktop_stop(grant, errors):
+            result, engines = asyncio.run(_execute(case, ctx, settings, options, environ, deps, notices, checkpoint, decider_setup, given, grant))
     except (EngineFactoryError, ResumeError) as exc:
         out.write(f"error: {exc}\n")
         return EXIT_ERROR
@@ -204,6 +217,31 @@ def run_command(options: RunOptions, *, env: Mapping[str, str] | None = None, de
     if case.status == "known_bug" and options.explore_path is None:
         return known_bug_exit(result, out)
     return exit_code(result)
+
+
+def desktop_grant(profile: str, settings: Settings, env: Mapping[str, str], deps: RunCommandDeps, screen: TextIO) -> Any:
+    """The tester's permission for a desktop case; ValueError when nobody is there to give it, or the preview is off."""
+    from testzeus_hercules.desktop.grant import NOT_ENABLED, NOT_INTERACTIVE
+
+    if not settings.desktop.enabled:
+        raise ValueError(NOT_ENABLED)
+    if deps.desktop is not None:
+        return deps.desktop
+    from testzeus_hercules.desktop.start import interactive_grant, is_interactive
+
+    # A worker watches the run through deps.events: nobody is at its terminal.
+    if deps.events is not None or not is_interactive(sys.stdin):
+        raise ValueError(NOT_INTERACTIVE)
+    return interactive_grant(profile, env=env, stdin=sys.stdin, screen=screen)
+
+
+def desktop_stop(grant: Any, errors: TextIO) -> ContextManager[None]:
+    """Ctrl+C for a desktop run: stop sending at once, then end the run. Other runs keep Python's own Ctrl+C."""
+    if grant is None:
+        return nullcontext()
+    from testzeus_hercules.desktop.start import ctrl_c_stops
+
+    return ctrl_c_stops(grant.gate, lambda line: print(f"\n{line}", file=errors, flush=True))
 
 
 def known_bug_exit(result: RunResult, out: TextIO) -> int:
@@ -248,6 +286,7 @@ async def _execute(
     checkpoint: Path | None = None,
     decider_setup: DeciderSetup | None = None,
     given: Plan | None = None,
+    grant: Any = None,
 ) -> tuple[RunResult, RunEngines]:
     """Build the engines and run the case. The JEV key from the key file reaches the engines only, never the case's environment."""
     setup = decider_setup or prepare(settings, env, key_env=options.jev_key_env)
@@ -285,7 +324,10 @@ async def _execute(
             control=deps.control,
             on_page=deps.on_page,
             plan=plan_options(settings, options, given, deps.control),
+            desktop=grant,
         )
+        if grant is not None:
+            grant.model = engines.describe().removeprefix("Mode: ")
         if deps.actions is not None:
             run_deps.actions = deps.actions
         if options.explore_path is not None:

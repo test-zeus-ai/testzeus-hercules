@@ -13,7 +13,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from testzeus_hercules.cases.automation import AutomationData, AutomationSpec, AutomationStep
+from testzeus_hercules.cases.automation import AUTOMATION_VERSION, DESKTOP_AUTOMATION_VERSION, AutomationData, AutomationSpec, AutomationStep
 from testzeus_hercules.cases.models import BUILTIN_PLACEHOLDERS, SecretRef, TestCase
 from testzeus_hercules.engine.data import URL_CREDENTIAL_PREFIX, CaseData
 
@@ -141,6 +141,7 @@ def build_spec(case: TestCase, steps: Sequence[AutomationStep], *, browser: bool
             data[name] = AutomationData(kind="secret", env=name.upper())
     environment = case.environment
     return AutomationSpec(
+        version=DESKTOP_AUTOMATION_VERSION if environment.desktop is not None else AUTOMATION_VERSION,
         case_id=case.id,
         title=case.title,
         base_url=environment.base_url,
@@ -150,6 +151,7 @@ def build_spec(case: TestCase, steps: Sequence[AutomationStep], *, browser: bool
         browser_options=environment.browser_options if environment.mobile is None else None,
         app=environment.mobile.model_dump(mode="json", exclude_defaults=True) if environment.mobile is not None else None,
         appium=appium if environment.mobile is not None else None,
+        desktop=environment.desktop.model_dump(mode="json") if environment.desktop is not None else None,
         browser=browser,
         data=dict(sorted(data.items())),
         steps=list(steps),

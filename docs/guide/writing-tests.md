@@ -66,6 +66,7 @@ clear error instead of being ignored.
 | `browser_options` | Playwright launch and context options: locale, time zone, signed-in state, headers, proxy, ... See [Browsers and browser options](browsers.md). |
 | `device` | A phone or tablet to emulate in the browser, for example `iPhone 15` (a Playwright device profile). See [Mobile testing](mobile-testing.md). |
 | `mobile` | A native Android or iOS app on a device, through Appium, instead of a web page. See [Mobile testing](mobile-testing.md). |
+| `desktop` | A document in the computer's own text editor (limited preview), from a terminal only. See [Desktop testing](desktop-testing.md). |
 
 `hercules run --env NAME` runs the case against a saved environment, and
 `hercules run --base-url URL` replaces the case's base URL for one run. The daemon, the

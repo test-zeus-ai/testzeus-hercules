@@ -544,6 +544,7 @@ Keys are never shown, logged or written into exported files. See
   - [Importing](docs/guide/importing.md)
   - [Visual and accessibility checks](docs/guide/quality-checks.md)
   - [Mobile testing](docs/guide/mobile-testing.md)
+  - [Desktop testing (limited preview)](docs/guide/desktop-testing.md)
   - [Security scans](docs/guide/security-scan.md)
   - [Running in Docker](docs/guide/docker.md)
   - [Exporting runs as code](docs/guide/exporting-code.md)

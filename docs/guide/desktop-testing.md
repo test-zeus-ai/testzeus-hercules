@@ -1,0 +1,148 @@
+# Desktop testing (limited preview)
+
+Hercules can test a document in the computer's own text editor. It opens the document, edits it, saves it, closes it and
+reopens it, then checks two things separately: what the editor shows, and what is on disk. An editor can show the right
+text while the file still holds the old one. This test catches that.
+
+This is a limited preview, and it is off unless you turn it on.
+
+| Platform | Editor | Status |
+|---|---|---|
+| Ubuntu 24.04 LTS, GNOME on Wayland | GNOME Text Editor | Run on a real GNOME session, in trials |
+| Windows 11 | Notepad | **Untested.** Written and contract-tested, never run on a real desktop |
+| macOS 26, Apple silicon | TextEdit | **Untested.** Written and contract-tested, never run on a real desktop |
+
+Other editors, Linux desktops, X11, languages other than English and several displays are not supported yet.
+
+## Set up
+
+```bash
+pip install 'testzeus-hercules[desktop]'
+```
+
+Turn the preview on with `HERCULES_DESKTOP=1`, or in `.hercules/config.yaml`:
+
+```yaml
+desktop:
+  enabled: true
+```
+
+Then check the machine:
+
+```bash
+hercules doctor
+```
+
+- **Linux** needs `gnome-text-editor` and `at-spi2-core`. Ubuntu's desktop has both.
+- **macOS** asks for the Accessibility permission. Give it to your terminal app in System Settings > Privacy & Security >
+  Accessibility, then open the terminal again. The screen recording permission is not needed.
+- **Windows** needs nothing else. Use a normal terminal, not one run as administrator.
+
+## Write a case
+
+Save an environment as `.hercules/envs/desktop-editor.json`:
+
+```json
+{"name": "desktop-editor", "desktop": {"profile": "native-editor"}}
+```
+
+And a case as `ticket.feature`. The same file runs on every platform:
+
+```gherkin
+@env:desktop-editor
+Feature: Support handover
+  Scenario: A closed ticket stays closed
+    Given I open the prepared ticket in the native text editor
+    When I replace "Status: Open" with "Status: Resolved"
+    And I save the document
+    And I close the document and reopen the same file
+    Then the editor shows the complete approved ticket
+    And the saved file matches the complete approved ticket
+```
+
+Write steps in your own words, and put the texts to type or find in quotes. A step can open, replace, append a line,
+save, close and reopen. A check can compare the editor or the file with the approved text, or look for a text in it
+("exactly once").
+
+A case that edits must also prove that the edit survived: it saves, closes, reopens, and then checks both the editor and the
+file. Hercules refuses it otherwise, before it opens anything.
+
+### The document
+
+The `fixture` names the prepared document and its approved text. `ticket` is the default, and `ticket-handover` adds a line.
+To use your own, save `.hercules/desktop/fixtures/<name>.json` and set `"fixture": "<name>"` beside `profile`:
+
+```json
+{"before": "Status: Open\n", "approved": "Status: Resolved\n"}
+```
+
+A case cannot name an application, a command or a file path.
+
+### How steps are read
+
+Before the editor opens, the model turns each step into operations and checks, one short question at a time. Hercules then
+makes sure every text it will type or look for is in your step, word for word, and that the steps can run in that order. A
+step it cannot carry out ends the run there, with nothing opened. A small model may refuse a step a larger one
+understands. Plain wording and texts in quotes help both.
+
+## Run it
+
+```bash
+hercules run ticket.feature
+```
+
+Hercules shows the app, the folder, where the steps are sent and how to stop. It starts when you press Enter.
+
+**Leave the editor's window in front.** The run stops for good when another window takes the focus, a dialog opens, another
+document comes to the front, the screen locks or a permission is taken back. Start it again when you are ready.
+
+**To stop it yourself**, press Stop in the Hercules notification (Linux) or window (Windows, macOS), or Ctrl+C in the
+terminal. Nothing more is sent after that, even while the model is thinking. An action already sent may still finish.
+
+A desktop case runs only from a terminal with you there. The tester UI, the daemon, coding agents and CI refuse it, one
+desktop run at a time is allowed, and a stopped run cannot be resumed.
+
+### Results
+
+| Result | Exit code |
+|---|---|
+| Every step passed | 0 |
+| A check failed, could not be confirmed, or the run was taken over or stopped | 1 |
+| The run could not start or could not go on (permission, editor, case, model) | 2 |
+
+Each step's `assertions.json` holds what was expected, what was found and how it was checked. The run's `desktop.json`
+holds the machine, the editor, the hashes of the case's data, and every action sent. Only the `spec` format exports a
+desktop run; no code format can drive it.
+
+## What it touches, and what it sends
+
+- **Your documents.** Only the run's own new file is edited, in the run's folder. No keys are pressed, the pointer does not
+  move and the clipboard is not used. On Linux the editor runs as a separate copy with its own settings, so your tabs,
+  drafts and recent files stay as they are. On Windows and macOS it may be the editor you already have open; the run works in
+  its own tab or window.
+- **Your model.** It gets the case's steps, and never a screenshot. The document's text goes to it only when a step expects
+  something no exact check can decide ("the ticket reads as finished work"). Your usual
+  [mode and egress settings](modes-and-privacy.md) decide where that is. When a check fails, no model is asked why: the
+  message quotes the document, so it stays on your machine.
+- **What is left behind.** A finished run closes its document. A stopped run leaves it open and says where it is. Hercules never
+  closes a document with unsaved changes.
+
+To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
+
+## When something goes wrong
+
+| Message | What to do |
+|---|---|
+| `supports GNOME on Wayland only` | Log in to the standard Ubuntu session, and run from a terminal there, not over SSH |
+| `did not come to the front` | Click the editor's window when it opens, and leave it in front |
+| `another window has the focus` | Something else took the focus. Run it again |
+| `the case does not prove that the edit survived` | Add the steps the message names |
+| `does not offer 'page.save'` | This version of GNOME Text Editor is not supported |
+| `the Stop notification could not be shown` | Turn on notifications for the session. Without a Stop, Hercules does not start |
+
+## Qualify a platform
+
+`bench/desktop/trials.py` runs the release trials on the real editor: both flows, five injected faults and six ways to take the
+desktop back. It is scripted for GNOME so far. `bench/desktop/reading.py` measures how reliably your model reads desktop
+steps, without opening anything. See [bench/desktop](../../bench/desktop/README.md). A platform counts as supported once its
+trials pass there, and the preview is released only when all three do.

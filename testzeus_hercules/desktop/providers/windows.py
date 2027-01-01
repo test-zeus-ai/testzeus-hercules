@@ -1,0 +1,412 @@
+"""Notepad on Windows 11, through Microsoft UI Automation (COM).
+
+NOT YET RUN ON A REAL DESKTOP. It follows the documented interfaces and passes the contract tests with a fake
+:class:`Ui`; the profile says ``untested`` until the scenario has run on a real Windows 11 machine.
+
+Notepad may open the document as a tab in the tester's own window, in a process it shares with their other tabs. The
+run's file name is unique, so its tab is too: the adapter works only while that tab is the selected one, edits the
+window's text control by its handle, saves through the File menu's own item, and closes that tab only.
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import subprocess
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, Protocol, Sequence
+
+from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
+from testzeus_hercules.desktop.stop import window_check
+
+BUTTON, EDIT, MENU_ITEM, TAB_ITEM, DOCUMENT, WINDOW = 50000, 50004, 50011, 50019, 50030, 50032
+_ROLES = {BUTTON: "button", EDIT: "edit", MENU_ITEM: "menu item", TAB_ITEM: "tab", DOCUMENT: "document", WINDOW: "window"}
+_NOTEPAD_CLASS = "Notepad"
+# Window classes of Notepad's text control, and how many characters a line break takes in their positions.
+_NATIVE_EDITS = {"RichEditD2DPT": 1, "Edit": 2}
+
+
+class UiGone(Exception):
+    """The element no longer answers."""
+
+
+class Element(Protocol):
+    """One UI Automation element."""
+
+    name: str
+    kind: int
+    class_name: str
+    handle: int
+    pid: int
+    offscreen: bool
+
+    def find(self, kinds: Sequence[int]) -> list[Any]: ...
+    def text(self) -> str | None: ...
+    def set_text(self, text: str) -> bool: ...
+    def invoke(self) -> bool: ...
+    def expand(self) -> bool: ...
+    def collapse(self) -> None: ...
+    def selected(self) -> bool | None: ...
+    def modal(self) -> bool: ...
+    def close(self) -> bool: ...
+
+
+class Ui(Protocol):
+    """The part of Windows the adapter uses."""
+
+    version: str
+
+    def windows(self) -> list[Any]: ...
+    def foreground(self) -> int: ...
+    def locked(self) -> bool: ...
+    def elevated(self) -> bool: ...
+    def replace(self, handle: int, start: int, end: int, text: str) -> None: ...
+    def open(self, path: Path) -> None: ...
+    def release(self) -> None: ...
+
+
+class WindowsProvider:
+    def __init__(self, ui: Ui | None = None) -> None:
+        self._ui = ui
+        self._path: Path | None = None
+        self._window: int | None = None
+        self._snapshots = 0
+
+    # ------------------------------------------------------------------ the machine
+
+    def probe(self) -> Probe:
+        checks: list[Check] = []
+        build = platform.version()
+        release = int(build.rsplit(".", 1)[-1]) if build.rsplit(".", 1)[-1].isdigit() else 0
+        checks.append(
+            Check("system", True, f"Windows 11 build {build}")
+            if release >= 22000 or self._ui is not None
+            else Check("system", False, f"this preview supports Windows 11 only (here: {build or 'unknown'})")
+        )
+        try:
+            ui = self._connect()
+        except ImportError:
+            from testzeus_hercules.desktop.providers import INSTALL_HINT
+
+            checks.append(Check("driver", False, "the desktop extra is not installed", INSTALL_HINT))
+            return Probe(f"Windows {build}", "", "Microsoft UI Automation", tuple(checks))
+        except Exception as exc:
+            checks.append(Check("driver", False, f"UI Automation does not answer ({type(exc).__name__})"))
+            return Probe(f"Windows {build}", "", "Microsoft UI Automation", tuple(checks))
+        checks.append(Check("driver", True, ui.version))
+        checks.append(
+            Check("user", False, "Hercules runs as administrator; a desktop test needs a standard user", "start it from a normal terminal") if ui.elevated() else Check("user", True, "a standard user")
+        )
+        checks.append(Check("session", False, "the desktop is locked", "unlock it and run again") if ui.locked() else Check("session", True, "the desktop is unlocked"))
+        checks.append(window_check())
+        return Probe(f"Windows {build}", "Notepad", ui.version, tuple(checks))
+
+    def _connect(self) -> Ui:
+        if self._ui is None:
+            self._ui = ComUi()
+        return self._ui
+
+    # ------------------------------------------------------------------ the document
+
+    def launch(self, path: Path, private_dir: Path) -> None:
+        self._path, self._window = path, None
+        try:
+            self._connect().open(path)
+        except OSError as exc:
+            raise DesktopSetupError(f"Notepad could not start ({type(exc).__name__})") from None
+
+    def observe(self) -> Observation:
+        self._snapshots += 1
+        ui = self._connect()
+        try:
+            return self._read(ui)
+        except UiGone:
+            raise StaleObservation("Notepad's controls changed while they were read") from None
+
+    def _read(self, ui: Ui) -> Observation:
+        assert self._path is not None
+        window = self._find(ui)
+        if window is None:
+            # Before it is bound, Notepad is still starting; after that, the run's window is gone.
+            return Observation(snapshot=self._snapshots, alive=self._window is None, locked=ui.locked())
+        front, tabs = self._front(window)
+        editors = self._editors(window)
+        dialogs = [item for item in window.find([WINDOW]) if item.modal() and not item.offscreen]
+        ours = self._is_ours(front)
+        if ours:
+            self._window = window.handle
+        same_name = sum(self._is_ours(tab.name) for tab in tabs)
+        ambiguous = f"{same_name} tabs with the document's name" if same_name > 1 else f"{len(editors)} text areas" if len(editors) > 1 else None
+        return Observation(
+            snapshot=self._snapshots,
+            alive=True,
+            pid=window.pid,
+            window=str(window.handle),
+            document=str(self._path) if ours else front or None,
+            foreground=ui.foreground() == window.handle,
+            modal=dialogs[0].name or "untitled" if dialogs else None,
+            locked=ui.locked(),
+            ambiguous=ambiguous,
+            text=_lines(editors[0].text()) if ours and len(editors) == 1 else None,
+            # Other tabs belong to the tester: count them, never name them.
+            controls=(Control("window", "Notepad"), *(Control(_ROLES[item.kind], "the run's document") for item in editors), Control("tabs", str(len(tabs)))),
+        )
+
+    def _find(self, ui: Ui) -> Any | None:
+        """The run's window: the bound one, else the only Notepad window whose document in front is the run's."""
+        windows = [window for window in ui.windows() if window.class_name == _NOTEPAD_CLASS]
+        if self._window is not None:
+            return next((window for window in windows if window.handle == self._window), None)
+        found = [window for window in windows if self._is_ours(self._front(window)[0])]
+        return found[0] if len(found) == 1 else None
+
+    @staticmethod
+    def _front(window: Any) -> tuple[str, list[Any]]:
+        """The document in front in ``window`` (its selected tab, or the title of a Notepad without tabs) and the tabs."""
+        tabs = window.find([TAB_ITEM])
+        if not tabs:
+            return window.name.removesuffix(" - Notepad"), []
+        chosen = [tab for tab in tabs if tab.selected()]
+        return (chosen[0].name if len(chosen) == 1 else ""), tabs
+
+    def _is_ours(self, name: str) -> bool:
+        """Whether a tab or title names the run's file, which Notepad follows with its state (``ticket-1a2b3c.txt. Modified.``)."""
+        assert self._path is not None
+        bare = name.lstrip("*")
+        return bare == self._path.name or bare.startswith(f"{self._path.name}. ") or bare.startswith(f"{self._path.name} ")
+
+    @staticmethod
+    def _editors(window: Any) -> list[Any]:
+        return [item for item in window.find([DOCUMENT, EDIT]) if not item.offscreen]
+
+    def _owned(self, seen: Observation) -> tuple[Any, Any]:
+        """The run's window and text control, read again just before acting."""
+        try:
+            window = self._find(self._connect())
+            if window is None or str(window.handle) != seen.window or not self._is_ours(self._front(window)[0]):
+                raise StaleObservation("the run's tab is not in front any more")
+            editors = self._editors(window)
+        except UiGone:
+            raise StaleObservation("Notepad's controls changed") from None
+        if len(editors) != 1:
+            raise UnsupportedControl(f"Notepad shows {len(editors)} text areas; exactly one is needed")
+        return window, editors[0]
+
+    def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
+        _, editor = self._owned(seen)
+        now = _lines(editor.text())
+        if now is None or now != seen.text:
+            raise StaleObservation("the text changed since it was read")
+        width = _NATIVE_EDITS.get(editor.class_name)
+        if width is not None and editor.handle:
+            self._connect().replace(editor.handle, _position(now, start, width), _position(now, end, width), text.replace("\n", "\r\n" if width == 2 else "\r"))
+        elif not editor.set_text((now[:start] + text + now[end:]).replace("\n", "\r\n")):
+            raise UnsupportedControl("this Notepad's text control cannot be edited through UI Automation")
+
+    def save(self, seen: Observation) -> None:
+        window, _ = self._owned(seen)
+        menus = [item for item in window.find([MENU_ITEM]) if item.name == "File"]
+        if len(menus) != 1 or not menus[0].expand():
+            raise UnsupportedControl("Notepad's File menu was not found (this preview needs English labels)")
+        try:
+            items = [item for item in window.find([MENU_ITEM]) if item.name == "Save"]
+            if not items:  # Windows 11 draws the open menu in a window of its own
+                items = [item for other in self._connect().windows() if other.pid == window.pid and other.class_name != _NOTEPAD_CLASS for item in other.find([MENU_ITEM]) if item.name == "Save"]
+        except UiGone:
+            items = []
+        if len(items) != 1:
+            menus[0].collapse()
+            raise UnsupportedControl("the File menu has no single Save item")
+        if not items[0].invoke():
+            raise UncertainDispatch("Save did not confirm")
+
+    def close_document(self, seen: Observation) -> None:
+        window, _ = self._owned(seen)
+        tabs = [tab for tab in window.find([TAB_ITEM]) if tab.selected()]
+        if not tabs:
+            if not window.close():
+                raise UnsupportedControl("Notepad's window cannot be closed through UI Automation")
+            return
+        buttons = tabs[0].find([BUTTON])
+        if len(tabs) != 1 or len(buttons) != 1:
+            raise UnsupportedControl("the run's tab has no single close button")
+        if not buttons[0].invoke():
+            raise UncertainDispatch("the tab's close button did not confirm")
+
+    def closed(self) -> bool:
+        try:
+            windows = [window for window in self._connect().windows() if window.class_name == _NOTEPAD_CLASS]
+            names = [name for window in windows for name in (self._front(window)[0], *(tab.name for tab in window.find([TAB_ITEM])))]
+        except UiGone:
+            return False
+        return not any(self._is_ours(name) for name in names)
+
+    def detach(self) -> None:
+        if self._ui is not None:
+            self._ui.release()
+        self._window = None
+
+
+def _lines(text: str | None) -> str | None:
+    return None if text is None else text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _position(text: str, index: int, line_break: int) -> int:
+    """A character position in ``text`` as Windows counts it: UTF-16 units, and a line break of ``line_break`` of them."""
+    before = text[:index]
+    return len(before.encode("utf-16-le")) // 2 + before.count("\n") * (line_break - 1)
+
+
+# ---------------------------------------------------------------------- the real Windows
+
+
+class ComElement:
+    """A UI Automation element (``IUIAutomationElement``)."""
+
+    def __init__(self, ui: ComUi, raw: Any) -> None:
+        self._ui, self._raw = ui, raw
+        with _com_errors():
+            self.name = str(raw.CurrentName or "")
+            self.kind = int(raw.CurrentControlType)
+            self.class_name = str(raw.CurrentClassName or "")
+            self.handle = int(raw.CurrentNativeWindowHandle or 0)
+            self.pid = int(raw.CurrentProcessId)
+            self.offscreen = bool(raw.CurrentIsOffscreen)
+
+    def find(self, kinds: Sequence[int]) -> list[ComElement]:
+        return [element for kind in kinds for element in self._ui.find(self._raw, kind)]
+
+    def _pattern(self, number: int, name: str) -> Any | None:
+        with _com_errors():
+            raw = self._raw.GetCurrentPattern(number)
+            return raw.QueryInterface(getattr(self._ui.client, name)) if raw else None
+
+    def text(self) -> str | None:
+        with _com_errors():
+            value = self._pattern(10014, "IUIAutomationTextPattern")
+            if value is not None:
+                return str(value.DocumentRange.GetText(-1) or "")
+            value = self._pattern(10002, "IUIAutomationValuePattern")
+            return None if value is None else str(value.CurrentValue or "")
+
+    def set_text(self, text: str) -> bool:
+        with _com_errors():
+            value = self._pattern(10002, "IUIAutomationValuePattern")
+            if value is None or value.CurrentIsReadOnly:
+                return False
+        return _sent(lambda: value.SetValue(text))
+
+    def invoke(self) -> bool:
+        pattern = self._pattern(10000, "IUIAutomationInvokePattern")
+        if pattern is None:
+            raise UnsupportedControl(f"Notepad's {_ROLES.get(self.kind, 'control')} cannot be invoked")
+        return _sent(pattern.Invoke)
+
+    def expand(self) -> bool:
+        pattern = self._pattern(10005, "IUIAutomationExpandCollapsePattern")
+        return pattern is not None and _sent(pattern.Expand)
+
+    def collapse(self) -> None:
+        with suppress(Exception):
+            self._pattern(10005, "IUIAutomationExpandCollapsePattern").Collapse()  # type: ignore[union-attr]
+
+    def selected(self) -> bool | None:
+        with _com_errors():
+            pattern = self._pattern(10010, "IUIAutomationSelectionItemPattern")
+            return None if pattern is None else bool(pattern.CurrentIsSelected)
+
+    def modal(self) -> bool:
+        with _com_errors():
+            pattern = self._pattern(10009, "IUIAutomationWindowPattern")
+            return pattern is not None and bool(pattern.CurrentIsModal)
+
+    def close(self) -> bool:
+        pattern = self._pattern(10009, "IUIAutomationWindowPattern")
+        return pattern is not None and _sent(pattern.Close)
+
+
+class ComUi:
+    """UI Automation and user32, on the desktop thread that made it."""
+
+    def __init__(self) -> None:
+        import ctypes
+
+        import comtypes
+        import comtypes.client
+
+        comtypes.CoInitialize()
+        comtypes.client.GetModule("UIAutomationCore.dll")
+        from comtypes.gen import UIAutomationClient  # type: ignore[import-not-found]
+
+        self.client = UIAutomationClient
+        self._uia = comtypes.client.CreateObject(UIAutomationClient.CUIAutomation, interface=UIAutomationClient.IUIAutomation)
+        self._user32, self._shell32 = ctypes.windll.user32, ctypes.windll.shell32  # type: ignore[attr-defined]
+        self.version = f"Microsoft UI Automation (comtypes {comtypes.__version__})"
+
+    def find(self, raw: Any, kind: int, scope: int = 4) -> list[ComElement]:
+        with _com_errors():
+            found = raw.FindAll(scope, self._uia.CreatePropertyCondition(30003, kind))
+            return [ComElement(self, found.GetElement(index)) for index in range(found.Length)]
+
+    def windows(self) -> list[ComElement]:
+        with _com_errors():
+            found = self._uia.GetRootElement().FindAll(2, self._uia.CreateTrueCondition())
+            windows = []
+            for index in range(found.Length):
+                with suppress(UiGone):  # a window of another app that closed meanwhile
+                    windows.append(ComElement(self, found.GetElement(index)))
+            return windows
+
+    def foreground(self) -> int:
+        return int(self._user32.GetForegroundWindow() or 0)
+
+    def locked(self) -> bool:
+        desktop = self._user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP: refused on the lock screen
+        if not desktop:
+            return True
+        self._user32.CloseDesktop(desktop)
+        return False
+
+    def elevated(self) -> bool:
+        return bool(self._shell32.IsUserAnAdmin())
+
+    def replace(self, handle: int, start: int, end: int, text: str) -> None:
+        """Select the range and replace it, with messages to that one control (EM_SETSEL, EM_REPLACESEL)."""
+        import ctypes
+
+        answer = ctypes.c_size_t()
+        send = self._user32.SendMessageTimeoutW
+        send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_size_t)]
+        if not send(handle, 0x00B1, start, ctypes.c_void_p(end), 0x0002, 5000, ctypes.byref(answer)):
+            raise UnsupportedControl("Notepad's text control does not answer")  # only the selection was asked for
+        if not send(handle, 0x00C2, 1, ctypes.cast(ctypes.c_wchar_p(text), ctypes.c_void_p), 0x0002, 5000, ctypes.byref(answer)):
+            raise UncertainDispatch("the text was sent, and Notepad did not answer")
+
+    def open(self, path: Path) -> None:
+        notepad = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "notepad.exe"
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # Ctrl+C in the terminal must not reach Notepad
+        subprocess.Popen([str(notepad), str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+    def release(self) -> None:
+        self._uia = None
+
+
+class _com_errors:  # noqa: N801 (reads as a statement)
+    """Turn a COM error while reading into :class:`UiGone`."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: object) -> None:
+        if error is not None and type(error).__name__ == "COMError":
+            raise UiGone(str(error)) from None
+
+
+def _sent(call: Any) -> bool:
+    """Make an acting call; a COM error after it left is an unknown outcome, never a reason to send it again."""
+    try:
+        call()
+    except Exception as exc:
+        raise UncertainDispatch(f"Notepad did not confirm ({type(exc).__name__})") from None
+    return True

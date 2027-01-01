@@ -290,6 +290,7 @@ def test_environments_crud_and_validation(config) -> None:  # type: ignore[no-un
             "browser_options": None,
             "device": None,
             "mobile": None,
+            "desktop": None,
             "secret_names": ["SHOP_PASSWORD"],
             "variables": {},
         }

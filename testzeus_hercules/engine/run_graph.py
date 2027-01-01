@@ -44,7 +44,9 @@ A case whose environment names a phone or tablet (``environment.device``, a Play
 the browser with that device's viewport, user agent, scale and touch. A case whose environment names a
 native app (``environment.mobile``) opens no browser: the run starts a device session (see
 :mod:`testzeus_hercules.mobile`) and its steps run on the device; preconditions are judged on the device's
-screen, and the session ends (a device cloud is told the result) when the run ends.
+screen, and the session ends (a device cloud is told the result) when the run ends. A case whose environment names
+a desktop editor (``environment.desktop``) works on one document in the computer's own text editor (see
+:mod:`testzeus_hercules.desktop`), and only with the tester's permission (``RunDeps.desktop``).
 
 Security steps' scans and findings are reported
 in ``RunResult.security`` (a failing finding fails its own step).
@@ -304,6 +306,9 @@ class RunDeps:
     plan: RunPlanOptions = field(default_factory=lambda: RunPlanOptions())
     # Native app runs: makes the HTTP clients that talk to the Appium server or device cloud (tests); None: real ones.
     mobile_client_factory: Any = None
+    # Desktop runs: the tester's permission to use their desktop (desktop.grant.DesktopGrant), which only an interactive
+    # `hercules run` gives; None refuses a desktop case.
+    desktop: Any = None
 
     def resolve_launcher(self) -> PageLauncher:
         return self.launcher or PlaywrightLauncher(self.env.get(CHROMIUM_ENV) or None, env=self.env, cdp_endpoint=cdp_endpoint(self.env))
@@ -404,7 +409,8 @@ class _Run:
             run_dir=self.evidence.run_dir,
             plans_dir=ctx.paths.project_hercules_dir / "plans",
             # A native app's steps are read on the device, step by step: no plan of browser actions is made for them.
-            interpreter=deps.interpreter if case.environment.mobile is None else None,
+            # A desktop case is read as typed operations and checks (see desktop.reading).
+            interpreter=deps.interpreter if case.environment.mobile is None and case.environment.desktop is None else None,
             decider=self.decider,
             env=deps.env,
             names=sorted(set(case.test_data) | set(self.data.hidden)),
@@ -420,6 +426,7 @@ class _Run:
         self.page: Any = None
         self.mask_failed = False  # the recording's cover layer could not be added
         self.mobile: MobileSession | None = None
+        self.desktop: Any = None  # desktop.session.DesktopSession
         self.result: RunResult | None = None
         self.started = time.monotonic()
         # Making the plan does not count against the case's timeout (a local model may take minutes the first time).
@@ -457,6 +464,9 @@ class _Run:
         ctx.telemetry.emit("run_started", step_count=len(case.steps))
         ctx.events.emit("run_started", run_id=ctx.run_id, case_id=case.id, steps=len(case.steps))
         self._build_runner()
+        if case.environment.desktop is not None:
+            stopped = await self._open_desktop()
+            return stopped if stopped is not None else self._unchecked_preconditions()
         if case.environment.mobile is not None:
             problem = await self._read_case(state)
             if problem:
@@ -615,7 +625,72 @@ class _Run:
 
     def _needs_browser(self) -> bool:
         """True unless the case tests a native app or every step is an API or SQL step (by its payload, or by the case's kind tag)."""
-        return self.case.environment.mobile is None and not all(self.service.handles(step) for step in self.case.steps)
+        environment = self.case.environment
+        return environment.mobile is None and environment.desktop is None and not all(self.service.handles(step) for step in self.case.steps)
+
+    async def _open_desktop(self) -> dict[str, Any] | None:
+        """Get a desktop case ready without touching the editor: the tester's permission, the machine, the login session's
+        lock, the Stop control, the model's reading and the prepared document. Returns an update that ends the run, or None."""
+        from testzeus_hercules.desktop.contracts import DesktopSetupError
+        from testzeus_hercules.desktop.fixtures import FixtureError, load_fixture
+        from testzeus_hercules.desktop.grant import NOT_ENABLED, NOT_INTERACTIVE, StartScreen
+        from testzeus_hercules.desktop.lock import DesktopBusy
+        from testzeus_hercules.desktop.reading import ReadingError
+        from testzeus_hercules.desktop.session import DesktopSession
+
+        app, grant, cancel = self.case.environment.desktop, self.deps.desktop, self.ctx.cancel
+        assert app is not None
+        if not self.ctx.settings.desktop.enabled:
+            return {"setup_error": NOT_ENABLED}
+        if grant is None:
+            return {"setup_error": NOT_INTERACTIVE}
+        self.stack.callback(grant.lock.release)  # last of all: nothing else may use the desktop before this run let go
+        grant.gate.on_stop(cancel.cancel)
+        try:
+            fixture = load_fixture(app.fixture, self.ctx.paths.project_hercules_dir)
+            session = DesktopSession(
+                provider=grant.provider,
+                profile=grant.profile,
+                fixture=fixture,
+                fixture_name=app.fixture,
+                gate=grant.gate,
+                data=self.data,
+                evidence=self.evidence,
+                decider=self.decider,
+                llm=self.deps.interpreter.model if self.deps.interpreter is not None else None,
+                events=self.ctx.events,
+                limits=grant.limits,
+            )
+            self.desktop = session
+            self.stack.push_async_callback(session.finish)
+            probed = await session.probe()
+            grant.lock.acquire(self.ctx.run_id)
+            screen = StartScreen(
+                app=grant.profile.app_name,
+                version=probed.editor_version,
+                untested=grant.profile.qualification != "live",
+                folder=str(self.evidence.run_dir / "desktop"),
+                fixture=app.fixture,
+                model=grant.model,
+                checks=tuple(check.detail for check in probed.checks),
+            )
+            if not grant.confirm(screen):
+                return {"cancelled": True, "notes": ("the desktop run was not started",)}
+            self.started = time.monotonic()  # the tester's reading time is not the case's
+            self.stack.callback(grant.stop.hide)
+            where = grant.stop.show(grant.gate.stop)
+            self.ctx.events.emit("desktop_ready", stop=where)
+            planning = time.monotonic()
+            reading = await _cancellable(_finished(session.read(self.case.steps)), cancel)
+            self.planning_s += time.monotonic() - planning
+            if reading is None:
+                return {"cancelled": True}
+            session.seed()
+        except (DesktopSetupError, DesktopBusy, FixtureError, ReadingError) as exc:
+            return {"setup_error": self.data.redact(str(exc))}
+        assert self.runner is not None
+        self.runner.deps.desktop = session
+        return None
 
     async def _open_mobile(self) -> str | None:
         """Start the device session of a native app case and give it to the step runner; returns a setup problem, or None."""
@@ -776,6 +851,8 @@ class _Run:
         assert self.runner is not None
         self.data.captured.update(state.get("captured") or {})
         self.runner.deps.downloads.extend(Path(path) for path in state.get("downloads") or () if Path(path).is_file())
+        if self.case.environment.desktop is not None:  # the tester may have used the document since
+            return "a desktop run cannot be resumed: the desktop may have changed since it stopped. Run the case again"
         self.resumed_plan = True  # the plan the run started with (plan.json); never asked about again
         stopped = await self._read_case()
         if stopped and stopped.get("setup_error"):
@@ -834,7 +911,7 @@ class _Run:
                 return {**update, **self._record(state, position, index, self._step_at(index, state), StepOutcome(status="skipped", actual="skipped by the tester"), stop=False)}
         step = self._step_at(index, state)
         number = index + 1
-        if self.page is None and self.case.environment.mobile is None and not self.service.handles(step):
+        if self.page is None and self.case.environment.mobile is None and self.case.environment.desktop is None and not self.service.handles(step):
             problem = await self._open()  # a step a person edited into a browser step
             if problem:
                 return {**update, "setup_error": problem, "stopped": True}
@@ -842,6 +919,8 @@ class _Run:
         ctx.events.emit("step_started", step=number, action=step.action, **sequence)
         self._prepare_step(state, position)
         outcome, step = await self._run_step(number, step)
+        if outcome is not None and outcome.status != "passed" and self.desktop is not None and ctx.cancel.is_cancelled:
+            outcome = None  # the tester pressed Stop: the run is cancelled, not failed
         cancelled = outcome is None
         if outcome is None:
             outcome = StepOutcome(status="skipped", actual="run cancelled")
@@ -1024,6 +1103,8 @@ class _Run:
         results = sorted(ran, key=lambda step: step.index)
         ledger = tuple(state.get("ledger") or ())
         setup_error = state.get("setup_error")
+        # Before the result is written: it says whether the test document was closed, or where it was left.
+        left = await self.desktop.finish() if self.desktop is not None else []
         status = _run_status(results, cancelled=bool(state.get("cancelled")), setup_error=setup_error)
         quality = self.quality.section(tuple(state.get("quality") or ()))
         gate = quality.gate_failures() if quality is not None else []
@@ -1033,7 +1114,7 @@ class _Run:
         if gate:
             assert quality is not None
             hints.append(f"quality: {len(gate)} finding(s) on the audited pages at or above {quality.fail_on} (fail_on); see the quality section for fixes")
-        hints += list(state.get("notes") or ())
+        hints += left + list(state.get("notes") or ())
         if self.resumed:
             hints.append("resumed from a checkpoint after the worker stopped")
         if not state.get("stopped") and not state.get("cancelled") and len(state.get("results") or ()) < len(case.steps) and self._step_cap_reached(state):
@@ -1128,6 +1209,11 @@ class _Run:
         if status not in ("failed", "error"):
             return None
         problem = next((step for step in results if step.status in ("failed", "error", "blocked", "unverified")), None)
+        if self.case.environment.desktop is not None:
+            # A failed check quotes the document, which the tester was told stays here: no model is asked.
+            ours = problem is None or problem.status in ("error", "blocked")
+            signals = [f"step {problem.index}: {problem.status}" if problem is not None else "the run could not start", "a desktop run's results are not sent to a model"]
+            return FailureInfo(category="environment" if ours else "unclassified", confidence=1.0 if ours else 0.0, signals=signals, summary=self.data.redact(failure_summary(results, hints)))
         if problem is not None and problem.index in unreadable:
             signals = [f"step {problem.index}: the page could not be read (perception failed), so neither the test nor the product was judged"]
             return FailureInfo(category="environment", confidence=1.0, signals=signals, summary=self.data.redact(failure_summary(results, hints)))
@@ -1205,6 +1291,12 @@ def _engine_name(decider: DecisionEngine) -> str:
 def _first_line(exc: BaseException) -> str:
     lines = str(exc).strip().splitlines()
     return lines[0][:300] if lines else ""
+
+
+async def _finished(work: Awaitable[None]) -> bool:
+    """True once ``work`` is done, so :func:`_cancellable` can tell it from a cancelled one."""
+    await work
+    return True
 
 
 async def _stop_reading(reading: asyncio.Future[Any]) -> None:

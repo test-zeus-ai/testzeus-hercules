@@ -291,7 +291,7 @@ def _case_from_request(daemon: Daemon, body: RunCreate) -> tuple[TestCase, dict[
             source["path"] = path.relative_to(daemon.config.settings.project_dir.resolve()).as_posix()
         else:
             raise ApiError(422, "give one of test_case, gherkin, description or case_path")
-        case = case_files.apply_environment(case, paths.envs_dir, environment=body.environment, base_url=body.base_url)
+        case = case_files.refuse_desktop(case_files.apply_environment(case, paths.envs_dir, environment=body.environment, base_url=body.base_url))
     except case_files.CaseError as exc:
         raise ApiError(422, str(exc)) from None
     return case, source
@@ -373,7 +373,7 @@ def _plan_batch(daemon: Daemon, body: RunBatchCreate) -> tuple[str, int, list[tu
             continue
         try:
             case = case_files.load_case_file(project / entry["path"])
-            case = case_files.apply_environment(case, paths.envs_dir, environment=body.environment, base_url=body.base_url)
+            case = case_files.refuse_desktop(case_files.apply_environment(case, paths.envs_dir, environment=body.environment, base_url=body.base_url))
         except case_files.CaseError as exc:
             skipped.append(BatchSkip(name=entry["name"], reason=str(exc)))
             continue
@@ -668,6 +668,7 @@ async def rerun(request: Request, daemon: Daemon) -> Response:
             case = TestCase.model_validate(record["case"])
             if moved and (settings.environment or settings.base_url):
                 case = case_files.apply_environment(case, daemon.config.paths.envs_dir, environment=settings.environment, base_url=settings.base_url)
+        case_files.refuse_desktop(case)
     except case_files.CaseError as exc:
         raise ApiError(422, str(exc)) from None
     except ValidationError as exc:
@@ -807,7 +808,7 @@ def _plan_case(daemon: Daemon, body: PlanCreate) -> TestCase:
             case = case_files.load_case_file(case_files.confine(daemon.config.settings.project_dir, body.case_path))
         else:
             raise ApiError(422, "give one of test_case, gherkin or case_path")
-        return case_files.apply_environment(case, daemon.config.paths.envs_dir, environment=body.environment, base_url=body.base_url)
+        return case_files.refuse_desktop(case_files.apply_environment(case, daemon.config.paths.envs_dir, environment=body.environment, base_url=body.base_url))
     except case_files.CaseError as exc:
         raise ApiError(422, str(exc)) from None
 

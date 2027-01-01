@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from testzeus_hercules.act.file_contents import file_type
-from testzeus_hercules.cases.automation import AutomationAction, AutomationCheck, AutomationStep, LocatorSpec, TargetSpec
+from testzeus_hercules.cases.automation import AutomationAction, AutomationCheck, AutomationStep, DesktopSteps, LocatorSpec, TargetSpec
 from testzeus_hercules.cases.models import ApiCall, SecurityScan, Step, StepStatus
 from testzeus_hercules.engine.automation import navigated_from, navigated_path, relative_url, value_template
 from testzeus_hercules.engine.intent import StepIntent
@@ -47,6 +47,10 @@ class AutomationRecorder:
             query = getattr(self.deps.service, "query", None)
             dialect = getattr(getattr(query, "result", None), "dialect", None) or None
             return AutomationStep(index=index, action=step.action, status=status, kind="sql", sql=payload, sql_dialect=dialect, payload_source=reading.source, notes=notes)
+        if final.get("desktop"):
+            steps = DesktopSteps(operations=list(final.get("auto_operations", ())), checks=list(final.get("auto_desktop_checks", ())))
+            notes.append("a desktop step: no exporter writes it as code")
+            return AutomationStep(index=index, action=step.action, status=status, kind="desktop", desktop=steps, faithful=False, notes=notes)
         if final.get("mobile"):
             device, checks = list(final.get("auto_device", ())), list(final.get("auto_checks", ()))
             faithful = all(item.faithful for item in device) and all(item.faithful for item in checks)

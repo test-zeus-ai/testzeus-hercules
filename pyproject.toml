@@ -93,6 +93,15 @@ cloud = ["pytest>=9.2.0,<10", "pytest-playwright>=0.10.0,<0.11", "Appium-Python-
 # Run exported web tests in a WebRouter browser: a local Chromium (no key) or a cloud backend (hercules cloud run --cloud webrouter).
 webrouter = ["pytest>=9.2.0,<10", "pytest-playwright>=0.10.0,<0.11", "webrouter>=0.17,<0.20"]
 
+# Native desktop tests (limited preview): each platform's accessibility interface, without a separate driver server.
+desktop = [
+    "jeepney>=0.9,<1; sys_platform == 'linux'",
+    "comtypes>=1.4.8,<2; sys_platform == 'win32'",
+    "pyobjc-framework-ApplicationServices>=11,<13; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=11,<13; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=11,<13; sys_platform == 'darwin'",
+]
+
 [tool.setuptools.packages.find]
 include = ["testzeus_hercules*"]
 
