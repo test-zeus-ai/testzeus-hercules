@@ -380,3 +380,15 @@ def test_aclose_closes_the_local_connection_when_jev_close_fails(tmp_path: Path)
     with pytest.raises(RuntimeError, match="close failed"):
         asyncio.run(run())
     assert tracked.clients and all(client.is_closed for client in tracked.clients)
+
+
+def test_ollama_cloud_model_is_blocked_under_local_egress_and_has_no_vision_in_hybrid_text(tmp_path: Path) -> None:
+    server = FakeServer(models=["glm-5.2:cloud"])
+    cloud_env = {"HERCULES_LLM_PROVIDER": "ollama", "HERCULES_LLM_MODEL": "glm-5.2:cloud"}
+
+    with pytest.raises(EngineFactoryError, match="egress"):
+        _build(_settings(tmp_path, **cloud_env, HERCULES_EGRESS="local"), server, mode="pure")
+
+    engines = _build(_settings(tmp_path, **cloud_env, HERCULES_EGRESS="hybrid-text"), server, mode="pure")
+    assert engines.llm is not None and engines.llm.endpoint.is_local is False
+    assert engines.images is False, "hybrid-text must not send screenshots to an Ollama cloud model"
