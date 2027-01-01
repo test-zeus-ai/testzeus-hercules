@@ -152,6 +152,8 @@ class DesktopSession:
         self._finished = False
         # What the run knows the file to hold: the text last confirmed in it, and an edit the editor may save by itself.
         self._known: tuple[str, ...] = ()
+        # What the editor should show: the text the run opened, with its own edits.
+        self._expected = ""
         # One thread for the whole run: Windows' and macOS' interfaces belong to the thread that made them, and a look
         # and the action it allows are never split by another call.
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop")
@@ -178,7 +180,7 @@ class DesktopSession:
     def seed(self) -> RunFile:
         """Write the document the run starts from, in the run's own folder. From here on only the editor writes to it."""
         self.file = RunFile.create(self.evidence.run_dir, self.fixture_name, self.fixture.before)
-        self._known = (self.fixture.before,)
+        self._known, self._expected = (self.fixture.before,), self._shown(self.fixture.before)
         return self.file
 
     # ------------------------------------------------------------------ a step
@@ -322,6 +324,7 @@ class DesktopSession:
             nonlocal before, planned
             if seen.text is None:
                 raise _StepEnd("unverified", "the document's text could not be read, so nothing was changed", "MissingObservation")
+            self._check_intact(seen.text)
             start, end, text = self._span(seen.text, operation, new)
             before, planned = seen.text, seen.text[:start] + text + seen.text[end:]
             return lambda: self.provider.replace(seen, start, end, text, self._allowed)
@@ -330,6 +333,7 @@ class DesktopSession:
         seen = await self._wait(lambda look: look.text == planned or takeover(look, self._document) is not None, self.limits.action_s)
         problem = takeover(seen, self._document)
         if seen.text == planned:
+            self._expected = planned
             self._known = (*self._known, f"{planned}\n" if self.profile.hides_final_newline else planned)
             self._note(work, "edit", "the document changed only where the step says", "it did", "passed", "the editor's text, read again")
         if problem is not None:  # also when the edit arrived: a takeover ends the run, even if the window comes back
@@ -362,6 +366,7 @@ class DesktopSession:
             nonlocal shown
             if seen.text is None:
                 raise _StepEnd("unverified", "the document's text could not be read before saving", "MissingObservation")
+            self._check_intact(seen.text)
             shown = seen.text
             return lambda: self.provider.save(seen, self._allowed)
 
@@ -390,6 +395,8 @@ class DesktopSession:
             state = self._file_or_none()
             if seen.text is None or state is None or not self._same(seen.text, state.text):
                 raise _StepEnd("failed", "the document has changes that are not saved, so it was left open", "UnsavedChanges")
+            self._check_intact(seen.text)
+            self._check_unchanged(state)
             self._known = (state.text,)
             return lambda: self.provider.close_document(seen, self._allowed)
 
@@ -620,6 +627,11 @@ class DesktopSession:
         except (FileTampered, NotPlainText) as exc:
             raise _StepEnd("failed", str(exc), type(exc).__name__) from None
 
+    def _check_intact(self, shown: str) -> None:
+        """Refuse to act on a document that is not as the run left it: an edit that was undone must not be saved as done."""
+        if shown != self._expected:
+            raise _StepEnd("failed", f"the document changed since the run's last action: {self._difference(self._expected, shown)}", "DocumentChanged")
+
     def _check_unchanged(self, state: FileState | None) -> None:
         """Refuse to go on with a file that no longer holds what was confirmed in it: whatever it holds now, the edit did not survive."""
         if state is not None and state.text not in self._known:
@@ -632,12 +644,16 @@ class DesktopSession:
         problem = None
         if not self._open or self.gate.is_shut:
             return None
-        with suppress(DesktopError):  # evidence only; the step's result stands without it
+        try:
             seen = await self._call(self.provider.observe)
             problem = self._owned(seen)
             lines = [f"# {self.profile.app_name} · look {seen.snapshot} · {'in front' if seen.foreground else 'not in front'} · {len(seen.controls)} controls"]
             lines += [f'{control.role} "{control.name}"' + (f" | {', '.join(control.actions)}" if control.actions else "") for control in seen.controls]
             (self.evidence.step_dir(work.index) / "observation.txt").write_text(self.data.redact("\n".join(lines)) + "\n", encoding="utf-8")
+        except AccessLost as exc:
+            problem = str(exc)
+        except DesktopError as exc:  # evidence only; the step's result stands without it
+            logger.info("no observation for step %s (%s)", work.index, type(exc).__name__)
         return problem
 
     def _evidence_uris(self, index: int) -> tuple[str, ...]:

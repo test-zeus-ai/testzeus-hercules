@@ -603,6 +603,46 @@ def test_a_dialog_seen_while_evidence_is_written_stops_the_run_too(tmp_path: Pat
     assert run.sent == ["open"]
 
 
+@pytest.mark.parametrize("after", ["replace", "save"])
+def test_an_edit_undone_in_the_editor_and_on_disk_is_not_saved_or_closed(tmp_path: Path, after: str) -> None:
+    """The editor and the file agree, and every remaining check holds for the old text too."""
+    text = TICKET.replace("the editor shows the complete approved ticket", 'the editor shows "Ticket: TZ-1042"').replace(
+        "the saved file matches the complete approved ticket", 'the saved file has "Owner: Support"'
+    )
+    answer = TICKET_READING.but(5, StepAnswer(checks=[check("editor", "contains", "Ticket: TZ-1042")])).but(6, StepAnswer(checks=[check("file", "contains", "Owner: Support")]))
+
+    def undo(editor: FakeEditor) -> None:
+        at = editor.looks + (2 if after == "replace" else 1)  # the edit's own look, the step's evidence, and then this
+
+        def undone(editor: FakeEditor) -> None:
+            if editor.looks == at:
+                _restore(editor)
+                editor.text = TICKET_BEFORE.removesuffix("\n")
+                editor.before.clear()
+
+        editor.before["observe"] = undone
+
+    run = Run(tmp_path, FakeEditor(after={after: undo}), text=text, answer=answer)
+    step = run.step(3 if after == "replace" else 4)
+    assert run.result.status == "failed" and step.status == "failed", run.result.summary_text()
+    assert "line 2 is 'Status: Open', not 'Status: Resolved'" in (step.actual or "")
+
+
+def test_access_lost_after_the_last_step_fails_the_run(tmp_path: Path) -> None:
+    whole = FakeEditor()
+    assert Run(tmp_path / "whole", whole).result.status == "passed"
+
+    def lost(editor: FakeEditor) -> None:
+        if editor.looks + 1 == last:
+            raise AccessLost("the permission was taken back")
+
+    for last in range(whole.looks, 0, -1):
+        run = Run(tmp_path / str(last), FakeEditor(before={"observe": lost}))
+        if run.step(6).status != "passed":
+            break
+    assert run.result.status == "failed" and run.step(6).status == "blocked" and "after the step, the permission was taken back" in (run.step(6).actual or "")
+
+
 def test_a_dialog_seen_after_the_last_step_fails_the_run(tmp_path: Path) -> None:
     looks = FakeEditor()
     assert Run(tmp_path / "one", looks).result.status == "passed"
