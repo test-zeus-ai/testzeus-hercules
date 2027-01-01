@@ -109,9 +109,12 @@ def is_ollama_cloud_model(model: str | None) -> bool:
     Ollama serves these through its local daemon while forwarding prompts and screenshots to
     Ollama's remote cloud, so they are remote for egress policy purposes.
     """
-    if not model or ":" not in model:
+    if not model:
         return False
-    tag = model.rsplit(":", 1)[1].strip().lower()
+    leaf = model.strip().rsplit("/", 1)[-1]
+    if ":" not in leaf:
+        return False
+    tag = leaf.rsplit(":", 1)[1].strip().lower()
     return tag == "cloud" or tag.endswith("-cloud")
 
 
