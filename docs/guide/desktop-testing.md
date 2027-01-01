@@ -101,9 +101,9 @@ hercules run ticket.feature
 
 Hercules shows the app, the folder, where the steps are sent and how to stop. It starts when you press Enter.
 
-**Leave the editor's window in front.** Hercules looks right before and after everything it does in the editor. When another
-window has the focus then, a dialog is open, another document is in front, the screen is locked or a permission was taken
-back, the run stops for good. Start it again when you are ready. Reading the document for a check does not need the focus.
+**Leave the editor's window in front.** Hercules looks right before everything it does in the editor, and again after it
+opens or edits the document. When another window has the focus then, a dialog is open, another document is in front, the
+screen is locked or a permission was taken back, the run stops for good. Start it again when you are ready. Reading the document for a check does not need the focus.
 
 **To stop it yourself**, press Stop in the Hercules notification (Linux) or window (Windows, macOS), or Ctrl+C in the
 terminal. Nothing more is sent after that, even while the model is thinking. An action already sent may still finish.

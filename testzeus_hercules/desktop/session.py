@@ -312,9 +312,10 @@ class DesktopSession:
         if seen.text == planned[0]:
             self._known = (*self._known, f"{planned[0]}\n" if self.profile.hides_final_newline else planned[0])
             self._note(work, "edit", "the document changed only where the step says", "it did", "passed", "the editor's text, read again")
-            return f"{'replaced' if operation.kind == 'replace' else 'added'} the text"
-        if problem is not None:
+        if problem is not None:  # also when the edit arrived: a takeover ends the run, even if the window comes back
             raise self._taken_over(f"after the edit, {problem}")
+        if seen.text == planned[0]:
+            return f"{'replaced' if operation.kind == 'replace' else 'added'} the text"
         if seen.text is None:
             raise _StepEnd("unverified", "the text was sent, but the document could not be read again", "MissingObservation")
         if seen.text == before[0]:
@@ -622,13 +623,11 @@ class DesktopSession:
                 await asyncio.wait_for(asyncio.shield(self._tidy()), self.limits.in_flight_s + self.limits.action_s)
             except Exception as exc:  # cleaning up never changes the result
                 logger.info("the desktop document was left open (%s)", type(exc).__name__)
-            if not self._open:
-                self.file.mask(self.data.redact)
-            elif await self._ended():
-                self.file.mask(self.data.redact)
-            else:
+            if self._open and not await self._ended():
                 self.left_open = str(self.file.path)
                 notes.append(f"the test document was left open in {self.profile.app_name}: {self.left_open}")
+        if self.file is not None and not self._open:  # closed just now, or by the case's own last step
+            self.file.mask(self.data.redact)
         self.gate.shut("the run ended")
         self._write_record()
         self._let_go()

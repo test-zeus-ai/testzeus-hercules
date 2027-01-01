@@ -324,7 +324,7 @@ def test_a_takeover_stops_everything_even_when_the_window_comes_back(tmp_path: P
     editor.after["replace"] = take_over
     run = Run(tmp_path, editor)
 
-    assert run.result.status == "failed" and run.step(3).status == "blocked" and said in (run.step(3).actual or "")
+    assert run.result.status == "failed" and run.step(2).status == "blocked" and said in (run.step(2).actual or "")
     assert run.sent == ["open", "replace"] and "save" not in editor.calls and "close" not in editor.calls
     assert run.record["left_open"] is None if said == "the editor ended" else any("left open" in hint for hint in run.result.hints)
     assert next((run.dir / "desktop").glob("*.txt")).read_text() == TICKET_BEFORE  # nothing reached the file
@@ -534,6 +534,45 @@ def test_a_secret_is_masked_before_a_line_is_quoted_or_cut(tmp_path: Path, secre
 
     (failed,) = [step for step in result.steps if step.status == "failed"]
     assert "line 2 is 'Status: ******'" in (failed.actual or "") and "fake" not in result.model_dump_json()
+
+
+def test_a_secret_is_masked_when_the_case_itself_closes_the_document(tmp_path: Path) -> None:
+    text = TICKET.replace('"Status: Resolved"', '"Status: {{pin}}"')
+    text = text.replace("the editor shows the complete approved ticket", 'the editor shows "Ticket: TZ-1042"')
+    text = text.replace("the saved file matches the complete approved ticket", 'the saved file has "Owner: Support"').rstrip() + "\n    When I close the document\n"
+    case = compile_feature(text, test_data={"pin": SecretRef(secret="DESK_PIN")})
+    case = case.model_copy(update={"environment": EnvironmentRef.model_validate({"desktop": {"profile": "native-editor"}})})
+    answers = (
+        TICKET_READING.but(2, StepAnswer(operations=[op("replace", "Status: Open", "Status: {{pin}}")]))
+        .but(5, StepAnswer(checks=[check("editor", "contains", "Ticket: TZ-1042")]))
+        .but(6, StepAnswer(checks=[check("file", "contains", "Owner: Support")]))
+        .and_then(StepAnswer(operations=[op("close")]))
+    )
+    editor = FakeEditor()
+    settings = Settings.load(tmp_path / "p", env={"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_DESKTOP": "1", "HERCULES_TELEMETRY": "0"})
+    ctx = RunContext.create(settings)
+    deps = RunDeps(decider=StubDecider(), interpreter=Interpreter(ScriptedReader(answers)), env={"DESK_PIN": "fake-pin-889133"}, desktop=grant_for(editor, tmp_path / "lock"))  # type: ignore[arg-type]
+    result = asyncio.run(run_case(case, ctx, deps))
+
+    document = next((ctx.paths.run_dir(ctx.run_id) / "desktop").glob("*.txt")).read_text()
+    assert result.status == "passed" and editor.calls.count("close") == 2 and "fake-pin-889133" in editor.saved, result.summary_text()
+    assert "Status: ******" in document and "fake-pin-889133" not in document
+
+
+def test_losing_the_focus_right_after_an_edit_stops_the_run_even_when_it_comes_back(tmp_path: Path) -> None:
+    def leave(editor: FakeEditor) -> None:
+        editor.front, away = False, editor.looks + 1
+
+        def back(editor: FakeEditor) -> None:
+            if editor.looks >= away:  # one look sees the edited text without the focus, the next one has it again
+                editor.front = True
+
+        editor.before["observe"] = back
+
+    run = Run(tmp_path, FakeEditor(after={"replace": leave}))
+    assert run.result.status == "failed" and run.step(2).status == "blocked"
+    assert "after the edit, another window has the focus" in (run.step(2).actual or "")
+    assert "save" not in run.editor.calls and "close" not in run.editor.calls
 
 
 def test_a_document_left_open_keeps_its_secret_and_is_never_served(tmp_path: Path) -> None:
