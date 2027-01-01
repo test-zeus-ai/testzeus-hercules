@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import signal
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Callable, Iterator, Mapping, TextIO
 
 from testzeus_hercules.desktop.gate import DispatchGate
@@ -35,6 +35,7 @@ def interactive_grant(profile_name: str, *, env: Mapping[str, str], stdin: TextI
         lock=DesktopLock(lock_path(env)),
         stop=stop_control(profile.platform),
         confirm=lambda shown: ask(shown, stdin, screen),
+        tell=lambda line: print(line, file=screen, flush=True),
     )
 
 
@@ -55,6 +56,7 @@ def start_lines(shown: StartScreen) -> list[str]:
 
 def ask(shown: StartScreen, stdin: TextIO, screen: TextIO) -> bool:
     """Show the start screen and wait for Enter. Ctrl+C, end of input or any other answer is a no."""
+    _forget_typed(stdin)
     screen.write("\n".join(start_lines(shown)) + "\nPress Enter to start, or Ctrl+C to cancel: ")
     screen.flush()
     previous = signal.getsignal(signal.SIGINT) if threading.current_thread() is threading.main_thread() else None
@@ -73,6 +75,20 @@ def ask(shown: StartScreen, stdin: TextIO, screen: TextIO) -> bool:
     return False
 
 
+def _forget_typed(stdin: TextIO) -> None:
+    """Drop keys pressed before the question was shown: an early Enter is not a yes to something nobody has read."""
+    with suppress(Exception):  # not a terminal
+        try:
+            import termios
+        except ImportError:
+            import msvcrt
+
+            while msvcrt.kbhit():  # type: ignore[attr-defined]
+                msvcrt.getwch()  # type: ignore[attr-defined]
+            return
+        termios.tcflush(stdin.fileno(), termios.TCIFLUSH)
+
+
 @contextmanager
 def ctrl_c_stops(gate: DispatchGate, say: Callable[[str], None]) -> Iterator[None]:
     """Make the first Ctrl+C stop the desktop run, and the second end Hercules."""
@@ -83,7 +99,7 @@ def ctrl_c_stops(gate: DispatchGate, say: Callable[[str], None]) -> Iterator[Non
     def stop(signum: int, frame: object) -> None:
         signal.signal(signal.SIGINT, signal.default_int_handler)
         gate.stop("stopped by the tester (Ctrl+C)")
-        say("Stopping: nothing more is sent to the editor.")
+        say("Stopping: nothing more is sent to the editor. Press Ctrl+C again to end at once.")
 
     previous = signal.signal(signal.SIGINT, stop)
     try:

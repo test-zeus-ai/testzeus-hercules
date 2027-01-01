@@ -644,6 +644,8 @@ class _Run:
             return {"setup_error": NOT_ENABLED}
         if grant is None:
             return {"setup_error": NOT_INTERACTIVE}
+        if grant.gate.is_shut:  # Ctrl+C while the run was getting ready
+            return {"cancelled": True}
         self.stack.callback(grant.lock.release)  # last of all: nothing else may use the desktop before this run let go
         grant.gate.on_stop(cancel.cancel)
         try:
@@ -674,12 +676,14 @@ class _Run:
                 model=grant.model,
                 checks=tuple(check.detail for check in probed.checks),
             )
+            if grant.gate.is_shut:
+                return {"cancelled": True}
             if not grant.confirm(screen):
                 return {"cancelled": True, "notes": ("the desktop run was not started",)}
             self.started = time.monotonic()  # the tester's reading time is not the case's
             self.stack.callback(grant.stop.hide)
             where = grant.stop.show(grant.gate.stop)
-            self.ctx.events.emit("desktop_ready", stop=where)
+            grant.tell(f"To stop: {where}, or Ctrl+C here.")
             planning = time.monotonic()
             reading = await _cancellable(_finished(session.read(self.case.steps)), cancel)
             self.planning_s += time.monotonic() - planning
@@ -1211,8 +1215,9 @@ class _Run:
         problem = next((step for step in results if step.status in ("failed", "error", "blocked", "unverified")), None)
         if self.case.environment.desktop is not None:
             # A failed check quotes the document, which the tester was told stays here: no model is asked.
-            ours = problem is None or problem.status in ("error", "blocked")
-            signals = [f"step {problem.index}: {problem.status}" if problem is not None else "the run could not start", "a desktop run's results are not sent to a model"]
+            ours = problem.status in ("error", "blocked") if problem is not None else status == "error"
+            what = f"step {problem.index}: {problem.status}" if problem is not None else "the run could not start" if ours else "not every step ran"
+            signals = [what, "a desktop run's results are not sent to a model"]
             return FailureInfo(category="environment" if ours else "unclassified", confidence=1.0 if ours else 0.0, signals=signals, summary=self.data.redact(failure_summary(results, hints)))
         if problem is not None and problem.index in unreadable:
             signals = [f"step {problem.index}: the page could not be read (perception failed), so neither the test nor the product was judged"]

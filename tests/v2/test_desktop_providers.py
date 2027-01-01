@@ -394,7 +394,7 @@ class FakeBus:
     """The editor's accessibility tree, as GNOME Text Editor 46 shows it."""
 
     def __init__(self, process: FakeProcess, title: str) -> None:
-        self.process, self.sent, self.error = process, [], None
+        self.process, self.sent, self.error, self.lost_answer = process, [], None, None
         self.nodes: dict[str, dict[str, Any]] = {
             "/root": {"children": ["/w"]},
             "/w": {"name": title, "role": "application", "states": {"active", "showing"}, "children": ["/b", "/t"], "actions": ["page.save-as", "page.save", "win.close-current-page", "window.close"]},
@@ -425,10 +425,10 @@ class FakeBus:
         if method == "GetActions":
             return ([(name, "", "") for name in node.get("actions", [])],)
         self.sent.append((ref, method, body))
-        if method == "DoAction" and node["actions"][body[0]] == "win.close-current-page":
-            self.nodes["/w"].update(name="Text Editor", children=["/b"])
         if method == "DoAction" and node["actions"][body[0]] == "window.close":
             self.process.ended = True
+            if self.lost_answer is not None:
+                raise self.lost_answer
         return (True,)
 
     def close(self) -> None:
@@ -475,9 +475,9 @@ def test_linux_changes_the_text_in_one_call_and_acts_by_name(gnome: tuple[LinuxP
     provider.save(provider.observe())
     provider.close_document(provider.observe())
 
-    assert [(ref[1], method) for ref, method, _ in bus.sent] == [("/t", "SetTextContents"), ("/w", "DoAction"), ("/w", "DoAction"), ("/w", "DoAction")]
+    assert [(ref[1], method) for ref, method, _ in bus.sent] == [("/t", "SetTextContents"), ("/w", "DoAction"), ("/w", "DoAction")]
     assert bus.sent[0][2] == (TEXT.removesuffix("\n").replace("Open", "Resolved"),)
-    assert [bus.nodes["/w"]["actions"][body[0]] for _, _, body in bus.sent[1:]] == ["page.save", "win.close-current-page", "window.close"] and provider.closed()
+    assert [bus.nodes["/w"]["actions"][body[0]] for _, _, body in bus.sent[1:]] == ["page.save", "window.close"] and provider.closed()
 
 
 def test_linux_refuses_an_editor_without_the_named_action(gnome: tuple[LinuxProvider, FakeBus]) -> None:
@@ -531,3 +531,56 @@ def test_linux_supports_the_named_desktop_only(env: dict[str, str], problem: str
 
 def test_every_adapter_can_be_imported_on_every_platform() -> None:
     assert EDIT and windows.ComUi and macos.PyObjCAx and linux.Bus
+
+
+@pytest.mark.parametrize("error", [linux._Gone("no reply", delivered=True), TimeoutError(), BrokenPipeError()])
+def test_an_editor_that_ends_before_it_answers_the_close_is_looked_at(gnome: tuple[LinuxProvider, FakeBus], error: Exception) -> None:
+    provider, bus = gnome
+    bus.lost_answer = error
+    with pytest.raises(UncertainDispatch):
+        provider.close_document(provider.observe())
+    assert provider.closed() and len(bus.sent) == 1
+
+
+def test_controls_that_vanish_before_anything_was_sent_are_a_stale_look(notepad: tuple[WindowsProvider, FakeUi], textedit: tuple[MacProvider, FakeAx], monkeypatch: pytest.MonkeyPatch) -> None:
+    def gone(*_: Any) -> Any:
+        raise UiGone("gone")
+
+    provider, ui = notepad
+    seen = provider.observe()
+    monkeypatch.setattr(ui.editor, "text", gone)
+    with pytest.raises(StaleObservation):
+        provider.replace(seen, 0, 1, "x")
+    monkeypatch.setattr(ui.menu, "expand", gone)
+    with pytest.raises(StaleObservation):
+        provider.save(seen)
+    monkeypatch.setattr(ui.tab, "find", gone)
+    with pytest.raises(StaleObservation):
+        provider.close_document(seen)
+    mac, ax = textedit
+    seen = mac.observe()
+    ax.fail.add("AXValue")
+    with pytest.raises(StaleObservation):
+        mac.replace(seen, 0, 1, "x")
+    assert ui.sent == [] and ax.pressed == []
+
+
+def test_windows_waits_for_its_menu_to_open(notepad: tuple[WindowsProvider, FakeUi], monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, ui = notepad
+    seen = provider.observe()
+    ui.all.remove(ui.popup)
+    looks: list[int] = []
+
+    def sleep(_: float) -> None:
+        looks.append(1)
+        if len(looks) == 3:
+            ui.all.append(ui.popup)
+
+    monkeypatch.setattr(windows.time, "sleep", sleep)
+    provider.save(seen)
+    assert ui.save.invoked == 1 and len(looks) == 3
+
+
+def test_a_document_never_seen_is_not_called_closed(tmp_path: Path) -> None:
+    for provider in (WindowsProvider(FakeUi(tmp_path / "a.txt")), MacProvider(FakeAx(tmp_path / "b.txt"))):
+        assert provider.closed() is False

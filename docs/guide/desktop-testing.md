@@ -12,7 +12,8 @@ This is a limited preview, and it is off unless you turn it on.
 | Windows 11 | Notepad | **Untested.** Written and contract-tested, never run on a real desktop |
 | macOS 26, Apple silicon | TextEdit | **Untested.** Written and contract-tested, never run on a real desktop |
 
-Other editors, Linux desktops, X11, languages other than English and several displays are not supported yet.
+Other editors, Linux desktops, X11 and several displays are not supported yet. Notepad and TextEdit need English menus. On
+Linux the run's own copy of the editor always opens in English, whatever language your desktop uses.
 
 ## Set up
 
@@ -65,7 +66,11 @@ save, close and reopen. A check can compare the editor or the file with the appr
 ("exactly once").
 
 A case that edits must also prove that the edit survived: it saves, closes, reopens, and then checks both the editor and the
-file. Hercules refuses it otherwise, before it opens anything.
+file for a text that must be there. "The old text is gone" alone proves nothing: an empty file has no old text either.
+Hercules refuses the case otherwise, before it opens anything.
+
+Give each check a step of its own (`Then ...`), and use quotes only for texts to type or to look for. Hercules refuses a
+step when a quoted text would go unused.
 
 ### The document
 

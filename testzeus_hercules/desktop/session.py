@@ -54,6 +54,7 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 RECORD_FILE = "desktop.json"
 _EXCERPT = 160
+SAME_TEXT = "the texts are the same"
 
 
 @dataclass(frozen=True)
@@ -248,12 +249,26 @@ class DesktopSession:
         assert self.file is not None
         path, private = self.file.path, self.file.folder / "editor"
         private.mkdir(mode=0o700, exist_ok=True)
-        await self._send(work, kind, lambda _: lambda: self.provider.launch(path, private), guarded=False)
-        self._open = True
-        wanted = self._shown(self.fixture.before) if kind == "open" else None
+
+        def launch() -> None:
+            self._open = True  # from here on it may be open, also when the run is stopped before the editor answers
+            try:
+                self.provider.launch(path, private)
+            except DesktopSetupError:
+                self._open = False
+                raise
+
+        await self._send(work, kind, lambda _: launch, guarded=False)
 
         def ready(seen: Observation) -> bool:
-            return takeover(seen, self._document) is None and seen.text is not None and (wanted is None or seen.text == wanted)
+            # An editor may show an empty page while it loads. The document has loaded once the editor shows what is on
+            # disk: a check that a text is absent would pass on an empty page.
+            if takeover(seen, self._document) is not None or seen.text is None:
+                return False
+            if kind == "open":
+                return seen.text == self._shown(self.fixture.before)
+            state = self._file_or_none()
+            return state is not None and self._same(seen.text, state.text)
 
         seen = await self._wait(lambda look: ready(look) or not look.alive, self.limits.open_s)
         if not seen.alive:
@@ -265,7 +280,11 @@ class DesktopSession:
             raise self._taken_over(f"{self.profile.app_name} did not come to the front with the run's document: {problem}")
         if seen.text is None:
             raise _StepEnd("unverified", "the document opened, but its text could not be read", "MissingObservation")
-        raise _StepEnd("error", "the editor does not show the prepared document's text", "WrongInitialText")
+        if kind == "reopen":
+            state = self._file_or_none()
+            problem = self._difference(self._shown(state.text), seen.text) if state is not None else "the file could not be read"
+            raise _StepEnd("failed", f"the reopened editor does not show what is on disk: {problem}", "NotLoaded")
+        raise _StepEnd("error", "the editor does not show the prepared document's text (was something typed into it?)", "WrongInitialText")
 
     async def _edit(self, work: _Work, operation: Operation) -> str:
         new = self._resolve(operation.text or "")
@@ -291,16 +310,16 @@ class DesktopSession:
             raise _StepEnd("unverified", "the text was sent, but the document could not be read again", "MissingObservation")
         if seen.text == before[0]:
             raise _StepEnd("failed", "the editor did not take the edit (it was sent once)", "NoEffect")
-        raise _StepEnd("failed", f"the document changed in another way: {difference(planned[0], seen.text)}", "WrongEdit")
+        raise _StepEnd("failed", f"the document changed in another way: {self._difference(planned[0], seen.text)}", "WrongEdit")
 
     def _span(self, text: str, operation: Operation, new: str) -> tuple[int, int, str]:
         if operation.kind == "append":
             at = len(text)
-            if text.endswith("\n"):
-                return at, at, new + "\n"
-            return at, at, f"\n{new}" if self.profile.hides_final_newline else f"\n{new}\n"
+            if self.profile.hides_final_newline:  # the text always ends one newline early, also after a blank line
+                return at, at, f"\n{new}"
+            return at, at, f"{new}\n" if text.endswith("\n") else f"\n{new}\n"
         old = self._resolve(operation.old or "")
-        found = text.count(old)
+        found = occurrences(old, text)
         if found != 1:
             raise _StepEnd("failed", f"{self.data.redact(old)!r} is in the document {found} times; it must be there exactly once", "AmbiguousText" if found else "TextNotFound")
         start = text.index(old)
@@ -472,8 +491,8 @@ class DesktopSession:
 
     def _mismatch(self, check: CheckSpec, expected: str, text: str) -> str:
         if check.match == "approved":
-            return difference(expected, text)
-        found = text.count(expected)
+            return self._difference(expected, text)
+        found = occurrences(expected, text)
         return f"the text is there {found} times" if found else "the text is not there"
 
     async def _judged(self, work: _Work, step: Step) -> None:
@@ -526,6 +545,12 @@ class DesktopSession:
             return self.data.resolve(text)
         except MissingSecretError as exc:
             raise _StepEnd("error", str(exc), "MissingSecret") from None
+
+    def _difference(self, expected: str, actual: str) -> str:
+        """Where two texts differ, with secrets masked first: quoting or cutting a line changes a secret so that it is
+        not found any more."""
+        masked = difference(self.data.redact(expected), self.data.redact(actual))
+        return masked if masked != SAME_TEXT or expected == actual else "the texts differ only in a hidden value"
 
     def _shown(self, text: str) -> str:
         """``text`` of a file as this editor shows it."""
@@ -633,8 +658,16 @@ def _holds(check: CheckSpec, expected: str, text: str) -> bool:
         return text == expected
     if check.match == "absent":
         return expected not in text
-    found = text.count(expected)
+    found = occurrences(expected, text)
     return found == check.count if check.count is not None else found > 0
+
+
+def occurrences(wanted: str, text: str) -> int:
+    """How many times ``wanted`` is in ``text``, overlapping ones included ("aa" is in "aaa" twice)."""
+    found, at = 0, text.find(wanted)
+    while at != -1:
+        found, at = found + 1, text.find(wanted, at + 1)
+    return found
 
 
 def difference(expected: str, actual: str) -> str:
@@ -644,7 +677,7 @@ def difference(expected: str, actual: str) -> str:
         if left != right:
             return f"line {number} is {_excerpt(right)}, not {_excerpt(left)}"
     if len(wanted) == len(got):
-        return "the texts are the same"
+        return SAME_TEXT
     shorter = "ends early" if len(got) < len(wanted) else "goes on"
     line = (wanted if len(got) < len(wanted) else got)[min(len(wanted), len(got))]
     return f"the text {shorter} after line {min(len(wanted), len(got))}" + (f" ({_excerpt(line)})" if line else " (the final newline differs)")

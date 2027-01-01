@@ -13,9 +13,10 @@ from __future__ import annotations
 import os
 import platform
 import subprocess
-from contextlib import suppress
+import time
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Iterator, Protocol, Sequence
 
 from testzeus_hercules.desktop.contracts import Check, Control, DesktopSetupError, Observation, Probe, StaleObservation, UncertainDispatch, UnsupportedControl
 from testzeus_hercules.desktop.stop import window_check
@@ -23,6 +24,7 @@ from testzeus_hercules.desktop.stop import window_check
 BUTTON, EDIT, MENU_ITEM, TAB_ITEM, DOCUMENT, WINDOW = 50000, 50004, 50011, 50019, 50030, 50032
 _ROLES = {BUTTON: "button", EDIT: "edit", MENU_ITEM: "menu item", TAB_ITEM: "tab", DOCUMENT: "document", WINDOW: "window"}
 _NOTEPAD_CLASS = "Notepad"
+_MENU_S = 2.0
 # Window classes of Notepad's text control, and how many characters a line break takes in their positions.
 _NATIVE_EDITS = {"RichEditD2DPT": 1, "Edit": 2}
 
@@ -195,46 +197,64 @@ class WindowsProvider:
 
     def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
         _, editor = self._owned(seen)
-        now = _lines(editor.text())
+        with _nothing_sent():
+            now = _lines(editor.text())
         if now is None or now != seen.text:
             raise StaleObservation("the text changed since it was read")
         width = _NATIVE_EDITS.get(editor.class_name)
         if width is not None and editor.handle:
             self._connect().replace(editor.handle, _position(now, start, width), _position(now, end, width), text.replace("\n", "\r\n" if width == 2 else "\r"))
-        elif not editor.set_text((now[:start] + text + now[end:]).replace("\n", "\r\n")):
+            return
+        with _nothing_sent():
+            taken = editor.set_text((now[:start] + text + now[end:]).replace("\n", "\r\n"))
+        if not taken:
             raise UnsupportedControl("this Notepad's text control cannot be edited through UI Automation")
 
     def save(self, seen: Observation) -> None:
         window, _ = self._owned(seen)
-        menus = [item for item in window.find([MENU_ITEM]) if item.name == "File"]
-        if len(menus) != 1 or not menus[0].expand():
-            raise UnsupportedControl("Notepad's File menu was not found (this preview needs English labels)")
-        try:
-            items = [item for item in window.find([MENU_ITEM]) if item.name == "Save"]
-            if not items:  # Windows 11 draws the open menu in a window of its own
-                items = [item for other in self._connect().windows() if other.pid == window.pid and other.class_name != _NOTEPAD_CLASS for item in other.find([MENU_ITEM]) if item.name == "Save"]
-        except UiGone:
-            items = []
+        with _nothing_sent():
+            menus = [item for item in window.find([MENU_ITEM]) if item.name == "File"]
+            if len(menus) != 1 or not menus[0].expand():
+                raise UnsupportedControl("Notepad's File menu was not found (this preview needs English labels)")
+        deadline = time.monotonic() + _MENU_S
+        items = self._save_items(window)
+        while len(items) != 1 and time.monotonic() < deadline:  # the menu takes a moment to open
+            time.sleep(0.05)
+            items = self._save_items(window)
         if len(items) != 1:
             menus[0].collapse()
             raise UnsupportedControl("the File menu has no single Save item")
         if not items[0].invoke():
             raise UncertainDispatch("Save did not confirm")
 
+    def _save_items(self, window: Any) -> list[Any]:
+        try:
+            items = [item for item in window.find([MENU_ITEM]) if item.name == "Save"]
+            if items:
+                return items
+            # Windows 11 draws the open menu in a window of its own.
+            others = [other for other in self._connect().windows() if other.pid == window.pid and other.class_name != _NOTEPAD_CLASS]
+            return [item for other in others for item in other.find([MENU_ITEM]) if item.name == "Save"]
+        except UiGone:
+            return []
+
     def close_document(self, seen: Observation) -> None:
         window, _ = self._owned(seen)
-        tabs = [tab for tab in window.find([TAB_ITEM]) if tab.selected()]
+        with _nothing_sent():
+            tabs = [tab for tab in window.find([TAB_ITEM]) if tab.selected()]
+            buttons = tabs[0].find([BUTTON]) if len(tabs) == 1 else []
         if not tabs:
             if not window.close():
                 raise UnsupportedControl("Notepad's window cannot be closed through UI Automation")
             return
-        buttons = tabs[0].find([BUTTON])
-        if len(tabs) != 1 or len(buttons) != 1:
+        if len(buttons) != 1:
             raise UnsupportedControl("the run's tab has no single close button")
         if not buttons[0].invoke():
             raise UncertainDispatch("the tab's close button did not confirm")
 
     def closed(self) -> bool:
+        if self._window is None:  # never seen: Notepad may still be opening it
+            return False
         try:
             windows = [window for window in self._connect().windows() if window.class_name == _NOTEPAD_CLASS]
             names = [name for window in windows for name in (self._front(window)[0], *(tab.name for tab in window.find([TAB_ITEM])))]
@@ -246,6 +266,15 @@ class WindowsProvider:
         if self._ui is not None:
             self._ui.release()
         self._window = None
+
+
+@contextmanager
+def _nothing_sent() -> Iterator[None]:
+    """A control that disappears before the action was sent is a stale look, which is taken again."""
+    try:
+        yield
+    except UiGone:
+        raise StaleObservation("Notepad's controls changed") from None
 
 
 def _lines(text: str | None) -> str | None:
@@ -298,14 +327,19 @@ class ComElement:
         return _sent(lambda: value.SetValue(text))
 
     def invoke(self) -> bool:
-        pattern = self._pattern(10000, "IUIAutomationInvokePattern")
+        with _nothing_sent():
+            pattern = self._pattern(10000, "IUIAutomationInvokePattern")
         if pattern is None:
             raise UnsupportedControl(f"Notepad's {_ROLES.get(self.kind, 'control')} cannot be invoked")
         return _sent(pattern.Invoke)
 
     def expand(self) -> bool:
         pattern = self._pattern(10005, "IUIAutomationExpandCollapsePattern")
-        return pattern is not None and _sent(pattern.Expand)
+        if pattern is None:
+            return False
+        with _com_errors():  # opening a menu changes nothing, so a failure is not an unknown outcome
+            pattern.Expand()
+        return True
 
     def collapse(self) -> None:
         with suppress(Exception):
@@ -322,7 +356,8 @@ class ComElement:
             return pattern is not None and bool(pattern.CurrentIsModal)
 
     def close(self) -> bool:
-        pattern = self._pattern(10009, "IUIAutomationWindowPattern")
+        with _nothing_sent():
+            pattern = self._pattern(10009, "IUIAutomationWindowPattern")
         return pattern is not None and _sent(pattern.Close)
 
 

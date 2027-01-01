@@ -8,6 +8,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
@@ -138,7 +139,7 @@ def _second_tab(editor: FakeEditor) -> None:
     [
         ({"after": {"close": _restore}}, 5, "failed", "line 2 is 'Status: Open', not 'Status: Resolved'"),
         ({"after": {"save": _other_document}}, 4, "blocked", "another document is in front"),
-        ({"after": {"launch": _truncate}}, 5, "failed", "ends early after line 1"),
+        ({"after": {"launch": _truncate}}, 4, "failed", "does not show what is on disk: the text ends early after line 1"),
         ({"after": {"launch": _unreadable}}, 4, "unverified", "could not be read"),
         ({"after": {"launch": _second_tab}}, 4, "blocked", "could not be told apart (2 open documents)"),
     ],
@@ -151,17 +152,45 @@ def test_an_injected_fault_is_found_at_its_check_or_guard(tmp_path: Path, hooks:
     assert all(item.status == "passed" for item in run.result.steps[: step - 1])
 
 
-def test_an_old_file_under_a_right_looking_editor_fails_the_file_check(tmp_path: Path) -> None:
-    """The editor shows the new text from memory while the disk holds the old one."""
+def test_an_old_file_under_a_right_looking_editor_never_passes(tmp_path: Path) -> None:
+    """The editor shows the new text from memory while the disk holds the old one: at the reopening, or only later."""
 
-    def lie(editor: FakeEditor) -> None:
-        if editor.calls.count("launch") == 2 and editor.text and "Resolved" in editor.text:
-            _restore(editor)
+    def lie_at(look: int) -> Any:
+        def lie(editor: FakeEditor) -> None:
+            if editor.calls.count("launch") == 2:
+                editor.reopened_looks = getattr(editor, "reopened_looks", 0) + 1  # type: ignore[attr-defined]
+                if editor.reopened_looks == look:  # type: ignore[attr-defined]
+                    _restore(editor)
 
-    run = Run(tmp_path, FakeEditor(before={"observe": lie}))
+        return lie
 
-    assert run.result.status == "failed" and [step.status for step in run.result.steps] == ["passed"] * 5 + ["failed"]
-    assert json.loads((run.dir / "steps" / "6" / "assertions.json").read_text())["first_failing"] == "file_approved"
+    at_once = Run(tmp_path / "1", FakeEditor(before={"observe": lie_at(1)}))
+    assert at_once.step(4).status == "failed" and "does not show what is on disk" in (at_once.step(4).actual or "")
+    later = Run(tmp_path / "2", FakeEditor(before={"observe": lie_at(3)}))
+    assert [step.status for step in later.result.steps] == ["passed"] * 5 + ["failed"]
+    assert json.loads((later.dir / "steps" / "6" / "assertions.json").read_text())["first_failing"] == "file_approved"
+
+
+@pytest.mark.parametrize("stale", [True, False])
+def test_nothing_is_checked_while_the_reopened_editor_is_still_loading(tmp_path: Path, stale: bool) -> None:
+    """An empty page shows no "Status: Open" either: a check that a text is gone must wait for the document."""
+    text = TICKET.replace("the editor shows the complete approved ticket", 'the editor no longer shows "Status: Open" but still shows "Owner: Support"')
+    answer = TICKET_READING.but(5, StepAnswer(checks=[check("editor", "absent", "Status: Open"), check("editor", "contains", "Owner: Support")]))
+
+    def load_late(editor: FakeEditor) -> None:
+        if editor.calls.count("launch") == 2:
+            full, at, editor.text = editor.text, editor.looks + 6, ""
+
+            def look(editor: FakeEditor) -> None:
+                if editor.looks >= at:
+                    editor.text = full
+                    editor.before.clear()
+
+            editor.before["observe"] = look
+
+    run = Run(tmp_path, FakeEditor(after={"launch": load_late, **({"close": _restore} if stale else {})}), text=text, answer=answer)
+
+    assert run.step(5).status == ("failed" if stale else "passed") and run.result.status == ("failed" if stale else "passed")
 
 
 @pytest.mark.parametrize(
@@ -191,6 +220,16 @@ def test_the_text_to_replace_must_be_there_exactly_once(tmp_path: Path, found: i
     run = Run(tmp_path, FakeEditor(), fixture="odd")
 
     assert run.step(2).status == "failed" and f"{found} times" in (run.step(2).actual or "") and "replace" not in run.sent
+
+
+@pytest.mark.parametrize("hides", [True, False])
+@pytest.mark.parametrize("before", ["a\n", "a\n\n", "\n"])
+def test_a_line_is_appended_after_whatever_the_document_ends_with(tmp_path: Path, hides: bool, before: str) -> None:
+    folder = tmp_path / "project" / ".hercules" / "desktop" / "fixtures"
+    folder.mkdir(parents=True)
+    (folder / "end.json").write_text(json.dumps({"before": before, "approved": f"{before}{LINE}\n"}))
+    run = Run(tmp_path, FakeEditor(hides_final_newline=hides), text=HANDOVER, answer=HANDOVER_READING, fixture="end", platform="linux" if hides else "windows")
+    assert run.result.status == "passed", run.result.summary_text()
 
 
 # ---------------------------------------------------------------------- writes are never repeated
@@ -302,6 +341,28 @@ def test_stop_works_while_the_model_is_thinking(tmp_path: Path) -> None:
     assert run.record["acknowledged_ms"] < 1000 and run.record["dispatches"] == []
 
 
+def test_stop_while_the_editor_opens_says_where_the_document_is(tmp_path: Path) -> None:
+    editor = FakeEditor()
+
+    def stop_while_opening(grant: DesktopGrant) -> None:
+        def launched(_: FakeEditor) -> None:
+            grant.gate.stop("stopped by the tester (Stop)")
+            time.sleep(0.5)  # the editor is slow to answer; the run has been cancelled meanwhile
+
+        editor.after["launch"] = launched
+
+    run = Run(tmp_path, editor, ready=stop_while_opening)
+
+    assert run.result.status == "cancelled" and run.record["left_open"] and any("left open" in hint for hint in run.result.hints)
+    assert (run.dir / "desktop" / "editor").is_dir()  # the editor is still using it
+
+
+def test_the_tester_is_told_where_the_stop_control_is(tmp_path: Path) -> None:
+    told: list[str] = []
+    Run(tmp_path, FakeEditor(), ready=lambda grant: setattr(grant, "tell", told.append))
+    assert told == ["To stop: a fake button, or Ctrl+C here."]
+
+
 def test_an_editor_that_dies_while_it_opens_is_an_error_at_once(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeEditor(after={"launch": _set(alive=False)}), limits=replace(FAST, open_s=30.0))
 
@@ -334,6 +395,11 @@ def test_a_missing_permission_is_named_with_its_fix_and_nothing_is_sent(tmp_path
     assert run.editor.calls == ["detach"] and run.model.requests == [] and run.grant.screens == []  # type: ignore[attr-defined]
 
 
+def test_ctrl_c_before_the_start_screen_never_shows_it(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeEditor(), ready=lambda grant: grant.gate.stop("stopped by the tester (Ctrl+C)"))
+    assert run.result.status == "cancelled" and run.grant.screens == [] and run.editor.calls == []  # type: ignore[attr-defined]
+
+
 def test_the_tester_says_no(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeEditor(), agrees=False)
     assert run.result.status == "cancelled" and run.editor.calls == ["detach"] and run.model.requests == []
@@ -348,7 +414,7 @@ def test_the_start_screen_comes_before_the_model_and_says_where_steps_go(tmp_pat
 def test_a_case_that_cannot_run_is_refused_before_the_editor_opens(tmp_path: Path) -> None:
     answer = reading(*[(list(item.operations), list(item.checks)) for item in TICKET_READING.steps[:5]], ([], [check("editor", "approved")]))
     run = Run(tmp_path, FakeEditor(), answer=ScriptedReader(answer))
-    assert run.result.status == "error" and "check the saved file" in run.result.hints[0] and run.editor.calls == ["detach"]
+    assert run.result.status == "error" and "check that the saved file has the expected text" in run.result.hints[0] and run.editor.calls == ["detach"]
 
 
 # ---------------------------------------------------------------------- privacy and evidence
@@ -423,6 +489,19 @@ def test_a_secret_is_typed_but_never_sent_or_written_down(tmp_path: Path) -> Non
     assert "fake-pin-889133" in next((run_dir / "desktop").glob("*.txt")).read_text()
     evidence = "\n".join(path.read_text(errors="replace") for path in run_dir.rglob("*") if path.is_file() and path.parent.name != "desktop")
     assert "fake-pin-889133" not in evidence and "fake-pin-889133" not in json.dumps(model.requests)
+
+
+@pytest.mark.parametrize("secret", ["fake'pa\\ss-77\"x", "fakekey-" + "k" * 300, "fake\tpin\u200b99"], ids=["quotes", "long", "unusual"])
+def test_a_secret_is_masked_before_a_line_is_quoted_or_cut(tmp_path: Path, secret: str) -> None:
+    case = compile_feature(TICKET.replace('"Status: Resolved"', '"Status: {{pin}}"'), test_data={"pin": SecretRef(secret="DESK_PIN")})
+    case = case.model_copy(update={"environment": EnvironmentRef.model_validate({"desktop": {"profile": "native-editor"}})})
+    model = ScriptedReader(TICKET_READING.but(2, StepAnswer(operations=[op("replace", "Status: Open", "Status: {{pin}}")])))
+    settings = Settings.load(tmp_path / "p", env={"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_DESKTOP": "1", "HERCULES_TELEMETRY": "0"})
+    deps = RunDeps(decider=StubDecider(), interpreter=Interpreter(model), env={"DESK_PIN": secret}, desktop=grant_for(FakeEditor(), tmp_path / "lock"))  # type: ignore[arg-type]
+    result = asyncio.run(run_case(case, RunContext.create(settings), deps))
+
+    (failed,) = [step for step in result.steps if step.status == "failed"]
+    assert "line 2 is 'Status: ******'" in (failed.actual or "") and "fake" not in result.model_dump_json()
 
 
 def test_the_automation_record_is_typed_versioned_and_exports_only_as_the_spec(tmp_path: Path) -> None:

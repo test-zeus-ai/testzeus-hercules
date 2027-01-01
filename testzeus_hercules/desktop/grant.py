@@ -54,3 +54,5 @@ class DesktopGrant:
     # Where the case's steps go to be read (the run's mode line), for the start screen.
     model: str = "no model"
     limits: DesktopLimits = field(default_factory=DesktopLimits)
+    # Tells the tester something while the run goes on (where the Stop control is).
+    tell: Callable[[str], None] = lambda line: None

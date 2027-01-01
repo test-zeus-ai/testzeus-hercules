@@ -29,12 +29,12 @@ from testzeus_hercules.desktop.lock import DesktopBusy, DesktopLock, lock_path
 from testzeus_hercules.desktop.profiles import PROFILES, ProfileError, current_platform, resolve_profile
 from testzeus_hercules.desktop.reading import DesktopReading, ReadingError, read_case
 from testzeus_hercules.desktop.runfile import FileTampered, FileUnreadable, NotPlainText, RunFile, decode
-from testzeus_hercules.desktop.session import difference
+from testzeus_hercules.desktop.session import difference, occurrences
 from testzeus_hercules.desktop.start import ask, ctrl_c_stops, is_interactive, start_lines
 from testzeus_hercules.desktop.stop import NotificationStop, WindowStop, window_check
 from testzeus_hercules.kernel.settings import Settings
 
-from tests.v2.fixtures.fake_desktop import HANDOVER, HANDOVER_READING, LINE, TICKET, TICKET_READING, ScriptedReader, StepAnswer, check, op, reading
+from tests.v2.fixtures.fake_desktop import HANDOVER, HANDOVER_READING, LINE, TICKET, TICKET_READING, CaseAnswers, ScriptedReader, StepAnswer, check, op, reading
 
 DESKTOP = {"profile": "native-editor"}
 
@@ -273,10 +273,13 @@ SHOWN, SAVED = check("editor", "contains", "x"), check("file", "contains", "x")
         ([OPEN], [], "needs a check"),
         ([OPEN, EDIT, CLOSE, REOPEN], [SHOWN, SAVED], "unsaved edit"),
         ([OPEN, EDIT, SAVE], [SHOWN, SAVED], "close it and reopen it"),
-        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [SHOWN], "check the saved file"),
-        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [SAVED], "check what the editor shows"),
-        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [check("editor", "meaning"), SAVED], "check what the editor shows"),
+        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [SHOWN], "check that the saved file has"),
+        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [SAVED], "check that the editor shows"),
+        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [check("editor", "meaning"), SAVED], "check that the editor shows"),
         ([OPEN, EDIT, SAVE, CLOSE, REOPEN, EDIT, SAVE], [SHOWN, SAVED], "close it and reopen it"),
+        # An empty document has no "x" either.
+        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [check("editor", "absent", "x"), SAVED], "check that the editor shows"),
+        ([OPEN, EDIT, SAVE, CLOSE, REOPEN], [SHOWN, check("file", "absent", "x")], "check that the saved file has"),
     ],
 )
 def test_a_case_that_could_not_run_or_proves_nothing_is_refused(operations: list[Any], checks: list[Any], said: str) -> None:
@@ -566,3 +569,61 @@ def test_quotes_that_belong_to_the_text_are_kept() -> None:
     text = '"quoted"'
     read, model = _read([Step(action="Open it", expected=f"the editor shows '{text}'")], reading(([OPEN], [check("editor", "contains", text)])))
     assert read.step(1).checks[0].text == text and read.asked_again == 0
+
+
+def test_occurrences_overlap() -> None:
+    assert [occurrences("aa", text) for text in ("aaa", "aa", "a", "aabaa")] == [2, 1, 0, 2]
+
+
+def test_keys_pressed_before_the_start_screen_do_not_start_the_run() -> None:
+    pty = pytest.importorskip("pty")
+    ours, theirs = pty.openpty()
+    with os.fdopen(theirs, "r") as terminal:
+        os.write(ours, b"\n")
+        time.sleep(0.1)
+        answers: list[bool] = []
+        asking = threading.Thread(target=lambda: answers.append(ask(SCREEN, terminal, io.StringIO())))
+        asking.start()
+        time.sleep(0.3)
+        assert answers == []  # still waiting: the early Enter was dropped
+        os.write(ours, b"\n")
+        asking.join(5)
+    os.close(ours)
+    assert answers == [True]
+
+
+def test_the_file_is_checked_after_the_reopening_not_before() -> None:
+    steps = [Step(action="x", expected="x"), Step(action="x", expected="x")]
+    with pytest.raises(ReadingError, match="check that the saved file has the expected text after reopening"):
+        _read(steps, reading(([OPEN, EDIT, SAVE], [SAVED]), ([CLOSE, REOPEN], [SHOWN])))
+
+
+@pytest.mark.parametrize(
+    ("step", "answer", "said"),
+    [
+        (
+            Step(action="Open it", expected='the editor shows "a" and "b"'),
+            StepAnswer(operations=[OPEN], checks=[check("editor", "contains", "a")]),
+            "quotes 'b', and no contains or absent check uses it",
+        ),
+        # The quote is copied where it has no effect: that is not using it.
+        (Step(action="Open it", expected='the editor shows "b"'), StepAnswer(operations=[OPEN], checks=[check("editor", "approved", "b")]), "quotes 'b'"),
+        (Step(action='Open "other.txt"', expected="x"), StepAnswer(operations=[op("open", text="other.txt")], checks=[SHOWN]), "quotes 'other.txt'"),
+        (Step(action='Open it and check that it has "b"', expected="x"), StepAnswer(operations=[OPEN], checks=[SHOWN]), "a check needs a step of its own"),
+    ],
+)
+def test_a_quoted_text_the_reading_left_out_is_never_dropped(step: Step, answer: StepAnswer, said: str) -> None:
+    with pytest.raises(ReadingError, match=said):
+        _read([step], CaseAnswers((answer,)))
+
+
+def test_a_judgement_covers_the_whole_expectation() -> None:
+    read, _ = _read([Step(action="Open it", expected='it reads like a "finished" ticket')], reading(([OPEN], [check("editor", "meaning"), check("file", "approved")])))
+    assert len(read.step(1).checks) == 2
+
+
+def test_a_secret_written_out_in_a_step_is_refused_not_typed_as_its_mask() -> None:
+    model = ScriptedReader(TICKET_READING)
+    with pytest.raises(ReadingError, match="step 2 holds the value of a secret"):
+        asyncio.run(read_case(_steps(TICKET), model, lambda text: text.replace("Resolved", "******")))
+    assert model.requests == []

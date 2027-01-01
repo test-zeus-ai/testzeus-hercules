@@ -15,6 +15,7 @@ Operations run exactly as often as they are listed, each once: "save twice" is t
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Literal, Sequence, TypeVar
 
@@ -59,7 +60,7 @@ operations: what the step does, in order.
 - reopen: open the same document again after it was closed.
 List an operation as often as the step asks for it: "save twice" is two save operations.
 
-unsupported: null when the step is possible. When the step asks for anything else (another app, a website, a command, a keyboard shortcut, formatting, another file), leave operations empty and say here what is not possible.
+unsupported: null when the step is possible. When the step asks for anything else (another app, a website, a command, a keyboard shortcut, formatting, another file, a check), leave operations empty and say here what is not possible.
 
 """
     + _COPYING
@@ -74,7 +75,9 @@ Save the memo twice
 Close the memo and open it again
 {"operations": [{"kind": "close", "old": null, "text": null}, {"kind": "reopen", "old": null, "text": null}], "unsupported": null}
 Print the memo
-{"operations": [], "unsupported": "printing is not possible"}"""
+{"operations": [], "unsupported": "printing is not possible"}
+Save the memo and check that the file has "Final"
+{"operations": [], "unsupported": "a check needs a step of its own"}"""
 )
 CHECK_PROMPT = (
     _OPENING
@@ -89,6 +92,8 @@ CHECK_PROMPT = (
 {"checks": [{"where": "editor", "match": "approved", "text": null, "count": null}]}
 the file on disk has "Final" exactly once
 {"checks": [{"where": "file", "match": "contains", "text": "Final", "count": 1}]}
+you can see "Signed: Ann" in the editor
+{"checks": [{"where": "editor", "match": "contains", "text": "Signed: Ann", "count": null}]}
 "Draft" is gone from the editor
 {"checks": [{"where": "editor", "match": "absent", "text": "Draft", "count": null}]}"""
 )
@@ -171,6 +176,9 @@ async def read_case(steps: Sequence[Step], llm: IntentLLM | None, redact: Callab
             raise ReadingError(f"step {number} is an API, SQL, quality or security step; a desktop case has desktop steps only")
     if llm is None:
         raise ReadingError("no model is configured to read the steps; run with a model (see `hercules doctor`)")
+    for number, step in enumerate(steps, start=1):
+        if any(redact(part) != part for part in (step.action, step.expected) if part):
+            raise ReadingError(f"step {number} holds the value of a secret; write its placeholder there, such as {{{{name}}}}")
     lines = []
     for number, step in enumerate(steps, start=1):
         parts = [] if _check_only(step) else [step.action]
@@ -207,7 +215,9 @@ class _Asker:
             for operation in answer.operations:
                 _operation_texts(operation, written)
             # A text an operation does not use says nothing.
-            return tuple(Operation(kind=item.kind, old=item.old if item.kind == "replace" else None, text=item.text if item.kind in ("replace", "append") else None) for item in answer.operations)
+            used = tuple(Operation(kind=item.kind, old=item.old if item.kind == "replace" else None, text=item.text if item.kind in ("replace", "append") else None) for item in answer.operations)
+            _nothing_left_out(written, [text for item in used for text in (item.old, item.text) if text], "operation; if it is for a check, say in unsupported that a check needs a step of its own")
+            return used
 
         return await self._ask(number, action, ACTION_PROMPT, ActionAnswer, usable)
 
@@ -218,7 +228,10 @@ class _Asker:
             for check in answer.checks:
                 _check_texts(check, written)
             # Only these two look for a text: for the others, a copied one says nothing.
-            return tuple(check if check.match in ("contains", "absent") else check.model_copy(update={"text": None}) for check in answer.checks)
+            used = tuple(check if check.match in ("contains", "absent") else check.model_copy(update={"text": None}) for check in answer.checks)
+            if all(check.match != "meaning" for check in used):  # a judgement is made on the whole expectation
+                _nothing_left_out(written, [check.text for check in used if check.text], "contains or absent check")
+            return used
 
         return await self._ask(number, expected, CHECK_PROMPT, CheckAnswer, usable)
 
@@ -252,6 +265,17 @@ def _quoted(what: str, text: str | None, written: str) -> None:
     # Quotes that are part of the text stand inside other quotes in the step.
     if wrapped and not any(f"{opening}{text}{closing}" in written for opening, closing in _QUOTES.items()):
         raise _Misread(f"{what} must be copied without the quotes around it: {text[1:-1]!r}")
+
+
+_IN_QUOTES = re.compile(r'"([^"\n]+)"|“([^”\n]+)”')
+
+
+def _nothing_left_out(written: str, used: list[str], what: str) -> None:
+    """Check that the reading uses every text the step puts in quotes: one the model forgot would never be typed or checked."""
+    for match in _IN_QUOTES.finditer(written):
+        quoted = match.group(1) or match.group(2)
+        if not any(quoted in text for text in used):
+            raise _Misread(f"the step quotes {quoted!r}, and no {what} uses it")
 
 
 def _operation_texts(operation: Operation, written: str) -> None:
@@ -315,10 +339,10 @@ def check_proof(steps: Sequence[StepReading]) -> None:
             elif operation.kind == "reopen":
                 reopened = saved
         for check in reading.checks:
-            if check.match == "meaning":  # a judgement is not proof
+            if check.match not in ("approved", "contains"):  # a judgement is no proof, and an empty document has no text either
                 continue
             editor = editor or (check.where == "editor" and reopened)
-            file = file or (check.where == "file" and saved)
+            file = file or (check.where == "file" and reopened)
     if not edited:
         if not any(reading.checks for reading in steps):
             raise ReadingError("no step checks anything")
@@ -328,8 +352,8 @@ def check_proof(steps: Sequence[StepReading]) -> None:
         for text, present in (
             ("save the document after the last edit", saved),
             ("close it and reopen it", reopened),
-            ("check what the editor shows after reopening", editor),
-            ("check the saved file", file),
+            ("check that the editor shows the expected text after reopening", editor),
+            ("check that the saved file has the expected text after reopening", file),
         )
         if not present
     ]

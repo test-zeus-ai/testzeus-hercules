@@ -181,7 +181,10 @@ class MacProvider:
 
     def replace(self, seen: Observation, start: int, end: int, text: str) -> None:
         ax, _, _, area = self._owned()
-        now = ax.get(area, "AXValue")
+        try:
+            now = ax.get(area, "AXValue")
+        except AxGone:
+            raise StaleObservation("TextEdit's text area changed") from None
         if now is None or str(now).replace("\r\n", "\n") != seen.text:
             raise StaleObservation("the text changed since it was read")
         first, last = _units(seen.text[:start]), _units(seen.text[:end])
@@ -216,6 +219,8 @@ class MacProvider:
         _sent(lambda: ax.press(button))
 
     def closed(self) -> bool:
+        if not self._bound:  # never seen: TextEdit may still be opening it
+            return False
         ax = self._connect()
         try:
             pid = ax.pid(BUNDLE)

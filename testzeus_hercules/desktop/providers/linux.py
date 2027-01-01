@@ -18,7 +18,6 @@ import platform
 import re
 import shutil
 import subprocess
-import time
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Iterator, Mapping
@@ -35,14 +34,22 @@ _STATES = {"active": 1, "defunct": 6, "editable": 7, "focused": 12, "modal": 16,
 _CALL_TIMEOUT_S = 5.0
 _MAX_NODES = 2000
 _TITLE_SUFFIX = " - Text Editor"
-_SAVE, _CLOSE_PAGE, _CLOSE_WINDOW = "page.save", "win.close-current-page", "window.close"
+_SAVE, _CLOSE_WINDOW = "page.save", "window.close"
 _SHOWN_ROLES = frozenset({"text box", "button", "toggle button", "dialog", "tab panel"})
 
 Ref = tuple[str, str]
 
 
+# Errors the bus itself gives for a call that was delivered and never answered.
+_NO_ANSWER = frozenset(f"org.freedesktop.DBus.Error.{name}" for name in ("NoReply", "TimedOut", "Timeout", "Disconnected"))
+
+
 class _Gone(Exception):
     """The accessible object no longer answers."""
+
+    def __init__(self, message: str, *, delivered: bool = False) -> None:
+        super().__init__(message)
+        self.delivered = delivered  # the call arrived: what became of it is not known
 
 
 class Bus:
@@ -54,12 +61,13 @@ class Bus:
         self._connection = open_dbus_connection(address)
 
     def call(self, ref: Ref, interface: str, method: str, signature: str | None = None, body: tuple[Any, ...] = ()) -> tuple[Any, ...]:
-        from jeepney import DBusAddress, MessageType, new_method_call
+        from jeepney import DBusAddress, HeaderFields, MessageType, new_method_call
 
         message = new_method_call(DBusAddress(ref[1], bus_name=ref[0], interface=interface), method, signature, body)
         reply = self._connection.send_and_get_reply(message, timeout=_CALL_TIMEOUT_S)
         if reply.header.message_type == MessageType.error:
-            raise _Gone(f"{interface.rsplit('.', 1)[-1]}.{method} was refused")
+            name = str(reply.header.fields.get(HeaderFields.error_name, ""))
+            raise _Gone(f"{interface.rsplit('.', 1)[-1]}.{method} was refused", delivered=name in _NO_ANSWER)
         return tuple(reply.body)
 
     def get(self, ref: Ref, interface: str, name: str) -> Any:
@@ -158,7 +166,9 @@ class LinuxProvider:
         if self._editor is None:
             raise DesktopSetupError("GNOME Text Editor is not installed")
         self._connect()
-        env = {**self._env, "XDG_DATA_HOME": str(private_dir), "GSETTINGS_BACKEND": "memory"}
+        # In English, whatever the desktop's language: the window's title names the document, and its words are translated.
+        language = {"LANGUAGE": "en", "LC_ALL": "C.UTF-8"}
+        env = {**self._env, **language, "XDG_DATA_HOME": str(private_dir), "GSETTINGS_BACKEND": "memory"}
         self._path, self._name = path, None
         try:
             # A session of its own: Ctrl+C in the terminal stops Hercules, and must not end the editor.
@@ -217,7 +227,7 @@ class LinuxProvider:
             modal=modal,
             ambiguous=ambiguous,
             text=text,
-            controls=(Control("window", title, tuple(name for name in self._actions(window) if name in (_SAVE, _CLOSE_PAGE, _CLOSE_WINDOW))), *controls),
+            controls=(Control("window", title, tuple(name for name in self._actions(window) if name in (_SAVE, _CLOSE_WINDOW))), *controls),
         )
 
     def _document(self, title: str) -> str | None:
@@ -244,21 +254,8 @@ class LinuxProvider:
         self._do(self._window(seen), _SAVE)
 
     def close_document(self, seen: Observation) -> None:
-        window = self._window(seen)
-        self._do(window, _CLOSE_PAGE)
-        # The window belongs to the run and shows nothing now: close it too, so the run's editor ends.
-        deadline = time.monotonic() + _CALL_TIMEOUT_S
-        while time.monotonic() < deadline:
-            look = self.observe()
-            if not look.alive:
-                return
-            if look.modal is not None or look.ambiguous is not None:
-                raise UncertainDispatch("the document was asked to close, and the editor shows something else")
-            if look.document is None and look.text is None:
-                self._do(window, _CLOSE_WINDOW)
-                return
-            time.sleep(0.05)
-        raise UncertainDispatch("the document was asked to close")
+        # One action: the window is the run's own and holds its one document, so closing it ends the run's editor.
+        self._do(self._window(seen), _CLOSE_WINDOW)
 
     def closed(self) -> bool:
         return self._process is not None and self._process.poll() is not None
@@ -345,7 +342,9 @@ class LinuxProvider:
         assert self._bus is not None
         try:
             accepted = self._bus.call(ref, interface, method, signature, body)
-        except _Gone:
+        except _Gone as exc:
+            if exc.delivered:  # closing the window ends the editor, sometimes before it answers
+                raise UncertainDispatch(f"no answer to {method}") from None
             raise UnsupportedControl(f"the editor refused {method}") from None
         except (OSError, TimeoutError) as exc:
             raise UncertainDispatch(f"no answer to {method} ({type(exc).__name__})") from None
