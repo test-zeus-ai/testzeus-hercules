@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 (2027-01-02)
 
 - **Desktop tests (limited preview, off by default)**: `hercules run` can test a document in the computer's own text
   editor: open, edit, save, close and reopen it, then check the editor and the file separately. The environment names
@@ -9,6 +9,13 @@
   presses Stop or uses another window. GNOME Text Editor, TextEdit and Notepad have passed their trials on hosted
   machines; Notepad's ran on Windows Server, not on a Windows 11 PC yet. See
   [Desktop testing](docs/guide/desktop-testing.md).
+- **`hercules run` starts on Windows**: it crashed while loading, before it read the case.
+- **WebRouter 0.20**: the optional `webrouter` extra now accepts WebRouter 0.20 (`webrouter>=0.17,<0.21`), after review:
+  the calls Hercules makes are unchanged. 0.20 also installs `webrouter-data-driven`, WebRouter's own routing tables, which
+  Hercules does not use. WebRouter is still never installed unless you ask for `testzeus-hercules[webrouter]`.
+- **Dependency updates**: MCP SDK 2.4.1, Starlette 1.11.2, LangGraph 1.3.6, langchain-core 1.9.7 and
+  Appium-Python-Client 6.8.0 in the lock file; React Query 5.108.11, Vite 8.4.6 and its React plugin 6.4.0 for the UI;
+  and `action-gh-release` 3.1.1 for releases.
 
 ## 2.3.4 (2026-12-30)
 

@@ -24,6 +24,12 @@ Linux the run's own copy of the editor always opens in English, whatever languag
 pip install 'testzeus-hercules[desktop]'
 ```
 
+If you installed with the one-line installer or `uv tool install`, add the extra to that install instead:
+
+```bash
+uv tool install --force 'testzeus-hercules[desktop]'
+```
+
 Turn the preview on with `HERCULES_DESKTOP=1`, or in `.hercules/config.yaml`:
 
 ```yaml
@@ -41,6 +47,9 @@ hercules doctor
 - **macOS** asks for the Accessibility permission. Give it to your terminal app in System Settings > Privacy & Security >
   Accessibility, then open the terminal again. The screen recording permission is not needed.
 - **Windows** needs nothing else. Use a normal terminal, not one run as administrator.
+
+On macOS and Windows the Stop window needs Python's `tkinter`. The Python from python.org or uv has it; with Homebrew, run
+`brew install python-tk@3.13` (the number is your Python version).
 
 ## Write a case
 
@@ -140,7 +149,8 @@ desktop run; no code format can drive it.
 - **What is left behind.** A finished run closes its document. A stopped run leaves it open and says where it is. Hercules never
   closes a document with unsaved changes.
 
-To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
+To switch the preview off again, unset `HERCULES_DESKTOP`, and remove `desktop.enabled` from `.hercules/config.yaml` if you set
+it there. Nothing else changes.
 
 ## When something goes wrong
 
@@ -153,11 +163,12 @@ To switch the preview off again, unset `HERCULES_DESKTOP`. Nothing else changes.
 | `has no value` | The step's test data or secret is empty, so the check would hold for any document. Set it |
 | `the file no longer holds what was saved` | Something changed the file after it was saved: a sync tool, another program, or the editor itself |
 | `does not offer 'page.save'` | This version of GNOME Text Editor is not supported |
+| `this Python has no tkinter` | Use the Python from python.org or uv, or install `python-tk` with Homebrew |
 | `the Stop notification could not be shown` | Turn on notifications for the session. Without a Stop, Hercules does not start |
 
 ## Qualify a platform
 
 `bench/desktop/trials.py` runs the release trials on the real editor: both flows, five injected faults and six ways to take the
 desktop back. `bench/desktop/reading.py` measures how reliably your model reads desktop
-steps, without opening anything. See [bench/desktop](../../bench/desktop/README.md). A platform counts as supported once its
-trials pass there, and the preview is released only when all three do.
+steps, without opening anything. See [bench/desktop](../../bench/desktop/README.md). Run them again on each platform after a
+change to `testzeus_hercules/desktop`.
