@@ -87,6 +87,20 @@ def test_exact_status_key_wins_and_yaml_int_keys_match(tmp_path: Path) -> None:
     assert "declared: 200" in validate_operation([], loaded, "/pets", "get", 404)["reason"]
 
 
+def test_yaml_dates_without_quotes_match_the_dates_in_a_response(tmp_path: Path) -> None:
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("""
+openapi: 3.0.3
+components:
+  schemas:
+    Slot: {type: object, properties: {day: {type: string, enum: [2026-01-15, 2026-01-16]}, opens: {type: string, enum: [10:30]}}}
+""")
+    document = load_document(spec)
+    schema = "#/components/schemas/Slot"
+    assert validate({"day": "2026-01-15", "opens": "10:30"}, pointer(document, schema), root=document)["assertion"] == "PASSED"
+    assert validate({"day": "2026-01-17"}, pointer(document, schema), root=document)["assertion"] == "FAILED"
+
+
 def test_unsupported_version_is_an_error() -> None:
     verdict = validate_operation([PET], {"openapi": "4.0.0", "paths": {"/pets": {"get": {"responses": {"200": {"schema": {}}}}}}}, "/pets", "get", 200)
     assert verdict["assertion"] == "ERROR"

@@ -257,6 +257,76 @@ def test_a_placeholder_no_data_provides_is_a_lint_error() -> None:
     assert [(finding.code, finding.step) for finding in plan.lint_errors] == [("unresolved_placeholder", 3)]
 
 
+def test_an_action_the_model_could_not_name_is_a_warning_on_its_own_step() -> None:
+    case = TestCase.model_validate(
+        {
+            "id": "v1-save",
+            "title": "Unrecognised v1 save step",
+            "environment": {"base_url": "https://app.test"},
+            "steps": [
+                {"action": 'I save "Test_Account_" + timestamp as <temp_account_name>'},
+                {"action": 'Fill <temp_account_name> in "Account Name"'},
+            ],
+        }
+    )
+    reading = CaseReading(
+        intents={
+            (1, "action"): (case.steps[0].action, intent("unknown").model_copy(update={"source": "case"})),
+            (2, "action"): (case.steps[1].action, fills("Account Name", "{{temp_account_name}}").model_copy(update={"source": "case"})),
+        },
+        source="model",
+    )
+    plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
+    assert [(finding.code, finding.step, finding.source) for finding in plan.lint_errors] == [("unresolved_placeholder", 2, "fact")]
+    # A warning: the run still carries the action out, deciding on the page what to do.
+    assert [(finding.code, finding.step, finding.source) for finding in plan.lint_warnings] == [("unsupported_step", 1, "fact")]
+    step_one = plan.lint_warnings[0]
+    assert "{{timestamp}}" in (step_one.suggestion or "") and "test_data" in (step_one.suggestion or "")
+
+
+def test_unread_page_step_stays_a_warning_and_not_an_unsupported_step_error() -> None:
+    case = records_case()
+    reading = CaseReading(intents={key: value for key, value in _reading(case).intents.items() if key[0] != 1}, source="model")
+    plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
+    assert not plan.lint_errors
+    assert [(finding.code, finding.step, finding.severity) for finding in plan.lint] == [("other", 1, "warning")]
+
+
+def test_redundant_unknown_action_dropped_by_executor_is_not_linted_as_unsupported() -> None:
+    case = TestCase.model_validate(
+        {
+            "id": "redundant-unknown",
+            "title": "Redundant unknown before select",
+            "environment": {"base_url": "https://app.test"},
+            "steps": [
+                {"action": 'Select "Acme" in "Parent Account"'},
+                {"action": 'Click "Save"'},
+            ],
+        }
+    )
+    leading_redundant = intent("unknown", target="Parent Account").model_copy(
+        update={"source": "case", "then": (intent("select", target="Parent Account", value="Acme").model_copy(update={"source": "case"}),)}
+    )
+    trailing_redundant = clicks("Save").model_copy(update={"source": "case", "then": (intent("unknown").model_copy(update={"source": "case"}),)})
+    reading = CaseReading(
+        intents={
+            (1, "action"): (case.steps[0].action, leading_redundant),
+            (2, "action"): (case.steps[1].action, trailing_redundant),
+        },
+        source="model",
+    )
+    plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
+    assert not plan.lint
+
+
+def test_an_unknown_action_after_a_check_is_not_linted_since_the_run_leaves_it_out() -> None:
+    case = TestCase.model_validate({"id": "check-first", "title": "t", "environment": {"base_url": "https://app.test"}, "steps": [{"action": 'See "Ready" and go on'}]})
+    check = intent("assert_text", expected="Ready").model_copy(update={"source": "case", "then": (intent("unknown").model_copy(update={"source": "case"}),)})
+    reading = CaseReading(intents={(1, "action"): (case.steps[0].action, check)}, source="model")
+
+    assert not lint_plan(case, build_plan(case, reading, model="m"), env={}).lint
+
+
 # --------------------------------------------------------------------------- making a plan: coverage audit, repair, store
 
 

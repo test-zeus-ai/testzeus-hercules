@@ -82,17 +82,26 @@ def _check_cloud(cloud: str) -> CloudId:
     return cloud  # type: ignore[return-value]
 
 
-def appium_export_for_cloud(result: RunResult, cloud: CloudId, *, device: str | None = None, platform_version: str | None = None, allow_failed: bool = False) -> ExportResult:
+def appium_export_for_cloud(
+    result: RunResult,
+    cloud: CloudId,
+    *,
+    device: str | None = None,
+    platform_version: str | None = None,
+    sauce_region: str | None = None,
+    hub_url: str | None = None,
+    allow_failed: bool = False,
+) -> ExportResult:
     """The run as an Appium (pytest) test for ``cloud`` (``tests/test_<case>.py``), whichever cloud or server the run
-    used; ``device`` / ``platform_version`` replace the run's. :class:`ExportError` for a web run, a run without an
-    automation record, or one that did not pass (unless ``allow_failed``)."""
+    used; ``device`` / ``platform_version`` / ``sauce_region`` / ``hub_url`` replace the run's. :class:`ExportError`
+    for a web run, a run without an automation record, or one that did not pass (unless ``allow_failed``)."""
     _check_cloud(cloud)
     spec = result.automation
     if spec is None:
         raise ExportError(f"run {result.run_id} has no automation record (it was made by an older Hercules, or stopped before its first step); run the case again")
     if spec.app is None:
         raise ExportError(f"run {result.run_id} tested a web app in a browser: only a native app run can be exported as Appium code for a device cloud")
-    retargeted = result.model_copy(update={"automation": for_cloud(spec, cloud, device=device, platform_version=platform_version)})
+    retargeted = result.model_copy(update={"automation": for_cloud(spec, cloud, device=device, platform_version=platform_version, region=sauce_region, hub_url=hub_url)})
     return export_run(retargeted, "appium-py", allow_failed=allow_failed, target_dir="tests")
 
 

@@ -29,7 +29,7 @@ from testzeus_hercules.cli.style import Style
 from testzeus_hercules.cli.version import package_version
 from testzeus_hercules.kernel.paths import HerculesPaths
 from testzeus_hercules.cli.keys import with_model_key
-from testzeus_hercules.kernel.settings import Settings, SettingsError
+from testzeus_hercules.kernel.settings import EgressPolicy, Settings, SettingsError
 from testzeus_hercules.kernel.telemetry import TelemetryClient, telemetry_enabled
 from testzeus_hercules.llm.capabilities import (
     Capabilities,
@@ -44,6 +44,7 @@ from testzeus_hercules.llm.providers import (
     EndpointError,
     cache_mode,
     check_egress,
+    in_ollama_cloud,
     is_local_url,
     redact_url,
     resolve_endpoint,
@@ -270,8 +271,14 @@ def _diagnose(
             settings.llm.request_timeout_s,
             cache if options.use_cache else None,
             params,
+            settings.egress.policy,
         )
     )
+    if probe.runs_in_cloud and probe.model_id is not None and endpoint.is_local:
+        # Known only now that the server resolved the model's name: what was reported as local is not.
+        endpoint = in_ollama_cloud(endpoint, probe.model_id)
+        fields["endpoint"] = EndpointSummary(provider=endpoint.provider, base_url=redact_url(endpoint.base_url), is_local=False)
+        checks = [_egress_check(endpoint, settings) if check is egress else check for check in checks]
     if probe.capabilities is not None and not probe.from_cache:
         cache.put(capability_url(probe.base_url, params), probe.capabilities)
     return _finish(fields, checks + probe.checks, probe=probe)
@@ -285,6 +292,7 @@ async def _probe(
     timeout_s: float,
     cache: CapabilityCache | None,
     request_params: dict[str, Any] | None = None,
+    egress_policy: EgressPolicy = "hybrid",
 ) -> ProbeReport:
     from testzeus_hercules.llm.preflight import probe_server
 
@@ -297,6 +305,7 @@ async def _probe(
             timeout_s=timeout_s,
             cache=cache,
             request_params=request_params,
+            egress_policy=egress_policy,
         )
 
 
@@ -583,13 +592,20 @@ def _egress_check(endpoint: Endpoint, settings: Settings) -> CheckResult:
     try:
         check_egress(endpoint, policy)
     except EgressBlocked:
+        if endpoint.cloud_model is not None:
+            return CheckResult(
+                name="egress",
+                status="fail",
+                detail=f"egress policy '{policy}' forbids '{endpoint.cloud_model}': it runs in Ollama's cloud, so prompts would leave this machine; it was sent nothing",
+                fix="choose a model that runs on this machine (`ollama list`), or allow hosted models with `egress: {policy: hybrid-text}` (or hybrid) in .hercules/config.yaml or HERCULES_EGRESS=hybrid-text",
+            )
         return CheckResult(
             name="egress",
             status="fail",
             detail=f"egress policy '{policy}' forbids contacting the remote endpoint {redact_url(endpoint.base_url)}; it was not contacted",
             fix="use a local provider, or allow hosted models with `egress: {policy: hybrid-text}` (or hybrid) in .hercules/config.yaml or HERCULES_EGRESS=hybrid-text",
         )
-    where = "local" if endpoint.is_local else "remote"
+    where = "local" if endpoint.is_local else "remote" if endpoint.cloud_model is None else "remote (Ollama's cloud)"
     return CheckResult(
         name="egress",
         status="ok",

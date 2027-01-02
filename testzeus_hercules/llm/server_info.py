@@ -1,6 +1,6 @@
 """Server-native endpoints: version and effective context window.
 
-Only Ollama (``/api/version``, ``/api/ps``, ``/api/show``) and llama.cpp
+Only Ollama (``/api/version``, ``/api/tags``, ``/api/ps``, ``/api/show``) and llama.cpp
 (``/props``) expose these. Ollama cannot set the context through its OpenAI
 API and defaults to 4K below 24 GiB of VRAM, so reading the *effective*
 context of the loaded model is the most important preflight check.
@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 
 from testzeus_hercules.llm.checks import CheckResult
-from testzeus_hercules.llm.providers import Endpoint, native_root
+from testzeus_hercules.llm.providers import Endpoint, is_ollama_cloud_model, native_root
 from testzeus_hercules.llm.tiers import TierProfile
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,18 @@ async def read_server_version(endpoint: Endpoint, client: httpx.AsyncClient, tim
         data = await _json(client, endpoint, "GET", "/props", timeout_s)
         return _str(data.get("build_info")) if isinstance(data, dict) else None
     return None
+
+
+async def runs_in_ollama_cloud(endpoint: Endpoint, model_id: str, client: httpx.AsyncClient, timeout_s: float) -> bool:
+    """Whether a local Ollama server runs ``model_id`` in Ollama's cloud: its tag says so, or the server's own list does
+    (``remote_host``), as for a cloud model copied or built (``FROM glm-5.2:cloud``) under another name. No prompt is sent."""
+    if endpoint.provider != "ollama":
+        return False
+    if is_ollama_cloud_model(model_id):
+        return True
+    data = await _json(client, endpoint, "GET", "/api/tags", timeout_s)
+    models = data.get("models") if isinstance(data, dict) else None
+    return any(isinstance(model, dict) and bool(model.get("remote_host")) and model_id in (model.get("name"), model.get("model")) for model in (models if isinstance(models, list) else ()))
 
 
 async def read_context(endpoint: Endpoint, model_id: str, client: httpx.AsyncClient, timeout_s: float) -> ContextReading:

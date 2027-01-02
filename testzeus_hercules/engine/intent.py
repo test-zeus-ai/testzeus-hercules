@@ -193,6 +193,26 @@ class StepIntent(BaseModel):
         return self._templates.get(name, getattr(self, name))
 
 
+def flat_label(text: str | None) -> str:
+    return " ".join((text or "").split()).casefold()
+
+
+def adds_nothing(parts: Sequence[StepIntent], number: int) -> bool:
+    """True for an action of unknown kind that a run leaves out of a step's reading: one after another part, or one whose
+    element the next action acts on. Any other action is carried out (the decider says on the page what an unknown one does)."""
+    return parts[number].kind == "unknown" and (number > 0 or _said_by_next(parts[number], parts[1:2]))
+
+
+def _said_by_next(part: StepIntent, following: Sequence[StepIntent]) -> bool:
+    """True when an action of unknown kind is followed by an action that says what to do with the same element
+    (``do "Parent Account"`` before ``select "Parent Account" with "Acme"``): the unknown one adds nothing, and acting on
+    it alone would fail for want of a value."""
+    if part.kind != "unknown" or part.value is not None or not part.target or not following:
+        return False
+    after = following[0]
+    return after.kind not in ASSERT_KINDS and after.kind != "unknown" and bool(after.target) and flat_label(after.target) == flat_label(part.target)
+
+
 # --------------------------------------------------------------------------- text
 
 _KEYWORD = re.compile(r"^(?:given|when|then|and|but|\*)\s+", re.IGNORECASE)

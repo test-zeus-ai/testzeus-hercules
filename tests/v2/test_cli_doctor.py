@@ -348,3 +348,34 @@ def test_doctor_reports_the_appium_server_and_cloud_credentials_without_failing(
     harness.deps = DoctorDeps(detect_memory=lambda: 32 * 1024**3, make_client=server.client, make_telemetry=harness._telemetry, appium_status=lambda url: None)
     code_without, out_without = harness.run("--json")
     assert code_without == code and {check.name: check for check in DoctorReport.model_validate_json(out_without).checks}["appium"].status == "skipped"
+
+
+@pytest.mark.parametrize(
+    ("configured", "served", "cloud"),
+    [("glm-5.2", "glm-5.2:cloud", set()), ("my-tester", "my-tester:latest", {"my-tester:latest"})],
+    ids=["a short name that resolves to a cloud tag", "a cloud model under a name of its own"],
+)
+def test_doctor_sends_an_ollama_cloud_model_nothing_under_local_egress(tmp_path: Path, configured: str, served: str, cloud: set[str]) -> None:
+    server = FakeServer(models=[served], cloud_models=cloud)
+    harness = Harness(tmp_path, server, env={"HERCULES_LLM_MODEL": configured, "HERCULES_EGRESS": "local"})
+
+    code, out = harness.run("--json")
+
+    report = DoctorReport.model_validate_json(out)
+    egress = [check for check in report.checks if check.name == "egress"]
+    assert code == 1
+    assert [check.status for check in egress] == ["fail"] and f"'{served}'" in egress[0].detail and "Ollama's cloud" in egress[0].detail
+    assert report.endpoint is not None and report.endpoint.is_local is False
+    assert server.chat_requests() == [] and "POST /api/generate" not in server.paths()
+
+
+def test_doctor_probes_an_ollama_cloud_model_as_remote_when_the_policy_allows_it(tmp_path: Path) -> None:
+    server = FakeServer(models=["my-tester:latest"], cloud_models={"my-tester:latest"})
+    harness = Harness(tmp_path, server, env={"HERCULES_LLM_MODEL": "my-tester", "HERCULES_EGRESS": "hybrid-text"})
+
+    _, out = harness.run("--json")
+
+    report = DoctorReport.model_validate_json(out)
+    assert report.endpoint is not None and report.endpoint.is_local is False
+    assert [check.status for check in report.checks if check.name == "egress"] == ["ok"]
+    assert server.chat_requests()

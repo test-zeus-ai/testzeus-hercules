@@ -326,3 +326,88 @@ def test_a_failed_run_is_exported_for_a_cloud_only_when_allowed() -> None:
 
 def test_the_runner_supplies_the_app_id() -> None:
     assert APP_ENV == "APPIUM_APP" and RUNNER_SET_ENV == frozenset({"APPIUM_APP"})
+
+
+@pytest.mark.parametrize("region", ["eu-central-1", "us-east-4"])
+def test_saucelabs_export_uses_the_requested_region_hub(tmp_path: Path, region: str) -> None:
+    app, server = RUNS["local"]
+    exported = appium_export_for_cloud(_run_on(app, server), "saucelabs", sauce_region=region)
+    compile(exported.code, exported.filename, "exec")
+    _black(exported.code, tmp_path)
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.{region}.saucelabs.com:443/wd/hub")' in exported.code
+
+
+def test_saucelabs_export_preserves_recorded_region_unless_overridden_and_rejects_unknown_region() -> None:
+    eu_hub = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
+    eu_run = _run_on({"platform": "android", "app": "storage:abc", "cloud": "saucelabs"}, {"url": eu_hub, "provider": "saucelabs"})
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in appium_export_for_cloud(eu_run, "saucelabs").code
+    overridden = appium_export_for_cloud(eu_run, "saucelabs", sauce_region="us-east-4").code
+    assert 'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.us-east-4.saucelabs.com:443/wd/hub")' in overridden
+    with pytest.raises(ValueError, match="unknown Sauce Labs region"):
+        appium_export_for_cloud(eu_run, "saucelabs", sauce_region="ap-south-1")
+
+
+def test_cloud_runner_mobile_bundle_propagates_configured_saucelabs_region(tmp_path: Path) -> None:
+    from testzeus_hercules.clouds.bundle import MobileOptions, WebOptions
+    from testzeus_hercules.clouds.runner import CloudRuns
+
+    env = {"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_EGRESS": "hybrid", "SAUCE_USERNAME": USER, "SAUCE_ACCESS_KEY": KEY, "SAUCE_REGION": "eu-central-1"}
+    config = Settings.load(tmp_path, env=env)
+    runner = CloudRuns(tmp_path / "cloud-runs", config, env, tmp_path)
+    bundle = runner.bundle(_run_on(*RUNS["local"]), "saucelabs", WebOptions(), MobileOptions())
+    code = bundle.files[bundle.export.filename]
+    assert 'APPIUM_URL = os.environ.get("APPIUM_URL", "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub")' in code
+
+
+def test_cloud_runner_mobile_bundle_preserves_explicit_saucelabs_hub_override_and_recorded_hub(tmp_path: Path) -> None:
+    from testzeus_hercules.clouds.bundle import MobileOptions, WebOptions
+    from testzeus_hercules.clouds.runner import CloudRuns
+
+    eu_hub = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
+    eu_run = _run_on({"platform": "android", "app": "storage:abc", "cloud": "saucelabs"}, {"url": eu_hub, "provider": "saucelabs"})
+    base_env = {"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_EGRESS": "hybrid", "SAUCE_USERNAME": USER, "SAUCE_ACCESS_KEY": KEY}
+
+    # Explicit mobile.saucelabs.hub_url stays authoritative even when no region is configured.
+    proj_override = project(tmp_path / "override", f"egress:\n  policy: hybrid\nmobile:\n  saucelabs:\n    hub_url: {eu_hub}\n    api_url: https://api.eu-central-1.saucelabs.com\n")
+    runner_override = CloudRuns(proj_override / "cloud-runs", Settings.load(proj_override, env=base_env), base_env, proj_override)
+    for run_result in (eu_run, _run_on(*RUNS["local"])):
+        bundle = runner_override.bundle(run_result, "saucelabs", WebOptions(), MobileOptions())
+        assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in bundle.files[bundle.export.filename]
+
+    # Without an explicit region or hub_url, a run's recorded EU hub is preserved instead of replaced with us-west-1.
+    runner_default = CloudRuns(tmp_path / "cloud-runs", Settings.load(tmp_path, env=base_env), base_env, tmp_path)
+    preserved = runner_default.bundle(eu_run, "saucelabs", WebOptions(), MobileOptions())
+    assert f'APPIUM_URL = os.environ.get("APPIUM_URL", "{eu_hub}")' in preserved.files[preserved.export.filename]
+
+
+@pytest.mark.parametrize(
+    ("app", "region", "kept"),
+    [("storage:abc", "us-east-4", False), ("storage:abc", "eu-central-1", True), ("storage:filename=shop.apk", "us-east-4", True)],
+    ids=["an id in another data center", "an id in the same data center", "a name any data center can hold"],
+)
+def test_a_saucelabs_app_id_is_kept_only_in_the_data_center_it_was_uploaded_to(app: str, region: str, kept: bool) -> None:
+    eu_run = _run_on({"platform": "android", "app": app, "cloud": "saucelabs"}, {"url": "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub", "provider": "saucelabs"})
+
+    exported = appium_export_for_cloud(eu_run, "saucelabs", sauce_region=region)
+
+    assert (app in exported.code) is kept
+    assert next(item for item in exported.env if item.name == APP_ENV).required is not kept
+
+
+def test_a_cloud_run_without_the_app_it_needs_is_refused_before_it_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from testzeus_hercules.clouds import runner as runner_module
+    from testzeus_hercules.clouds.bundle import MobileOptions, WebOptions
+
+    monkeypatch.setattr(runner_module, "requirements", lambda kind, mode: None)
+    eu_hub = "https://ondemand.eu-central-1.saucelabs.com:443/wd/hub"
+    eu_run = _run_on({"platform": "android", "app": "storage:abc", "cloud": "saucelabs"}, {"url": eu_hub, "provider": "saucelabs"})
+    env = {"HERCULES_HOME": str(tmp_path / "home"), "HERCULES_EGRESS": "hybrid", "SAUCE_USERNAME": USER, "SAUCE_ACCESS_KEY": KEY}
+
+    def prepare(**extra: str) -> Any:
+        found = {**env, **extra}
+        return runner_module.CloudRuns(tmp_path / "cloud-runs", Settings.load(tmp_path, env=found), found, tmp_path).prepare(eu_run, "saucelabs", WebOptions(), MobileOptions())
+
+    with pytest.raises(runner_module.CloudRunError, match="needs the app on Sauce Labs"):
+        prepare(SAUCE_REGION="us-east-4")
+    assert prepare(SAUCE_REGION="us-east-4", APPIUM_APP="storage:new")[0].status == "starting"
+    assert prepare(SAUCE_REGION="eu-central-1")[0].status == "starting"
