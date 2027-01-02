@@ -182,6 +182,7 @@ export function environmentBody(form: EnvForm, overwrite: boolean): Record<strin
 
 /** One line saying where an environment's cases run, for lists. */
 export function targetSummary(env: Environment, tr: Translator = EN): string {
+  if (env.desktop) return tr.t("setup.summary.desktop");
   const app = env.mobile;
   if (app) {
     const name = app.package ?? app.bundle_id ?? app.app ?? tr.t("setup.summary.appFallback");

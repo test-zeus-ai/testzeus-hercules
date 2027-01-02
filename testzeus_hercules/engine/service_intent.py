@@ -85,6 +85,8 @@ def _api_action(text: str) -> bool:
 def case_kind(case: Any) -> str | None:
     """``api`` or ``sql`` for an API/SQL case: tagged ``kind:api``/``kind:sql``, or (untagged) a case whose every action is an
     HTTP request or reads the response (``I send a GET request to "/api/health"``, ``I save the response JSON ...``)."""
+    if getattr(case.environment, "desktop", None) is not None:
+        return None
     tagged = case_hint(case.tags)
     if tagged is not None:
         return tagged

@@ -725,7 +725,7 @@ class HerculesTools(ExploreToolsMixin):
             return ToolOutput({"environments": []}, "No saved environments yet; make one with hercules_create_environment.")
         lines = []
         for item in items:
-            where = item["base_url"] or f"{item['platform']} app"
+            where = "the computer's text editor (only `hercules run` in a terminal)" if item["kind"] == "desktop" else item["base_url"] or f"{item['platform']} app"
             extra = ", ".join(
                 part
                 for part in (
@@ -1098,7 +1098,7 @@ def _env_brief(env: dict[str, Any]) -> dict[str, Any]:
     mobile = env.get("mobile") or None
     return {
         "name": env["name"],
-        "kind": "app" if mobile else "web",
+        "kind": "app" if mobile else "desktop" if env.get("desktop") else "web",
         "base_url": env.get("base_url"),
         "browser": env.get("browser"),
         "device": env.get("device") or (mobile or {}).get("device"),

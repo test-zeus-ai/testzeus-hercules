@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Desktop tests (limited preview, off by default)**: `hercules run` can test a document in the computer's own text
+  editor: open, edit, save, close and reopen it, then check the editor and the file separately. The environment names
+  it with `desktop: {"profile": "native-editor"}`; install the `desktop` extra and set `HERCULES_DESKTOP=1`. It starts only
+  from a terminal with the tester present, works on the run's own document only, and stops for good when the tester
+  presses Stop or uses another window. GNOME Text Editor, TextEdit and Notepad have passed their trials on hosted
+  machines; Notepad's ran on Windows Server, not on a Windows 11 PC yet. See
+  [Desktop testing](docs/guide/desktop-testing.md).
+
 ## 2.3.4 (2026-12-30)
 
 - **Exported API queries send what the run sent**: when an API step used a value saved by an earlier step in its

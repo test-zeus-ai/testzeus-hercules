@@ -288,7 +288,7 @@ class ExploreManager:
             try:
                 path = case_files.confine(project_dir, str(case_path))
                 case = case_files.load_case_file(path)
-                case = case_files.apply_environment(case, self.daemon.config.paths.envs_dir, environment=None, base_url=None)
+                case = case_files.refuse_desktop(case_files.apply_environment(case, self.daemon.config.paths.envs_dir, environment=None, base_url=None))
             except case_files.CaseError as exc:
                 job.errors.append(f"{case_path.name}: {exc}")
                 return None

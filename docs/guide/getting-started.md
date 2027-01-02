@@ -64,7 +64,8 @@ To use a Chromium you already have instead of Playwright's build, set
 
 ### Optional extras
 
-The default install is small. One feature needs packages it leaves out, the `cloud` extra:
+The default install is small. [Desktop testing](desktop-testing.md), a limited preview, needs the `desktop` extra. Running
+exported code needs the `cloud` extra:
 pytest, pytest-playwright and the Appium client, which run exported tests. You need it for
 `hercules export --check` and for running exported tests on a cloud
 ([Exporting runs as code](exporting-code.md), [Running tests on clouds](clouds.md)):

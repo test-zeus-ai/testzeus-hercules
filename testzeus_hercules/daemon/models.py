@@ -16,11 +16,13 @@ from testzeus_hercules.cases.models import (
     Browser,
     DataKey,
     EnvironmentRef,
+    DesktopApp,
     MobileApp,
     RunResult,
     SecretRef,
     TestCase,
     TestDataValue,
+    check_desktop_settings,
     check_web_settings,
     placeholder_names_in,
 )
@@ -465,7 +467,8 @@ class Environment(_Body):
     """A named environment: where cases run. Secrets are referenced by environment-variable name only.
 
     A web environment has a base URL, and may emulate a phone or tablet (``device``); a native app environment
-    names the app and device (``mobile``) and needs a base URL only for its API steps.
+    names the app and device (``mobile``) and needs a base URL only for its API steps. A desktop environment
+    (``desktop``) names an editor profile, and is used by an interactive ``hercules run`` only.
     """
 
     name: EnvName
@@ -475,6 +478,7 @@ class Environment(_Body):
     browser_options: BrowserOptions | None = Field(default=None, description="Playwright launch and context options (see the case schema's environment.browser_options)")
     device: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = Field(default=None, description="Mobile web emulation: a Playwright device profile")
     mobile: MobileApp | None = Field(default=None, description="A native app on a device (Appium)")
+    desktop: DesktopApp | None = Field(default=None, description="A document in the computer's own text editor (limited preview; interactive `hercules run` only)")
     secret_names: list[Annotated[str, StringConstraints(pattern=SECRET_NAME_PATTERN)]] = Field(default_factory=list, max_length=50)
     variables: dict[DataKey, TestDataValue] = Field(
         default_factory=dict, max_length=100, description="Values and secrets every case run with this environment can use as {{name}}; a case's own test_data wins"
@@ -484,8 +488,9 @@ class Environment(_Body):
 
     @model_validator(mode="after")
     def _where(self) -> Environment:
-        if self.mobile is None and self.base_url is None:
+        if self.mobile is None and self.desktop is None and self.base_url is None:
             raise ValueError("a web environment needs base_url (a native app environment sets mobile instead)")
+        check_desktop_settings(self.desktop, base_url=self.base_url, browser=self.browser, browser_options=self.browser_options, device=self.device, mobile=self.mobile, viewport=self.viewport)
         check_web_settings(self.mobile, self.device, self.viewport, self.browser, self.browser_options)
         reserved = sorted(RESERVED_PLACEHOLDERS.intersection(self.variables))
         if reserved:

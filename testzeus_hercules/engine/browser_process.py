@@ -142,7 +142,11 @@ def _same_process(recorded: BrowserProcess, now: BrowserProcess) -> bool:
     return recorded.started is None or recorded.started == now.started
 
 
-def stop_browser(run_dir: Path, sig: signal.Signals = signal.SIGKILL) -> bool:
+# Windows has no SIGKILL (and no process groups: nothing is stopped there, see _SUPPORTED).
+_KILL: signal.Signals = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
+def stop_browser(run_dir: Path, sig: signal.Signals = _KILL) -> bool:
     """Stop the browser a dead worker left behind (its whole process group); True when one was signalled.
 
     The recorded process is signalled only when it is still the same browser (see the module docstring);
