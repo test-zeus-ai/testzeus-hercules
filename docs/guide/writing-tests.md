@@ -456,6 +456,9 @@ How the file becomes a test case:
   whose `expected` is the line's text.
 - Lines starting with `#` are comments, and so is everything from a ` #` after the tags
   on a tag line.
+- Free text under the `Feature:` line ("As a user ...") is skipped. A line there that
+  starts with `Given`, `When`, `Then`, `And`, `But` or `*` is still read as a step, so it
+  is an error.
 
 Not supported yet in a runnable `.feature` file: more than one scenario, `Scenario
 Outline` and `Examples`, `Rule`, doc strings (`"""`) except after a step that ends with

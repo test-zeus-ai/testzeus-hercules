@@ -40,6 +40,8 @@
 - **Dependency updates**: Playwright 1.66.1, MCP SDK 2.4.0, Starlette 1.11.1, pypdf 7.4.2 (security fixes),
   LangGraph 1.3.5 and Appium-Python-Client 6.7.11 in the lock file; React Query 5.108.9 and TypeScript 7.1.2 for the
   UI; and `action-gh-release` 3.1.0 for releases.
+- **Free text under `Feature:` in a runnable `.feature` file**: a description such as "As a user ..." between the
+  `Feature:` line and the first `Background` or `Scenario` is now skipped. It used to be an error.
 
 ## 2.3.3 (2026-12-30)
 
