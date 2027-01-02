@@ -129,17 +129,23 @@ def apply_environment(case: TestCase, envs_dir: Path, *, environment: str | None
                 raise CaseError(f"unknown environment {name!r}: save it with POST /api/environments first")
         else:
             fields["ref"] = saved.name
-            base = case.environment.base_url if environment is None and case.environment.base_url else saved.base_url
+            # A desktop target takes no other settings: what the other side sets is a conflict the model below names,
+            # except that a desktop case's own target wins over a saved web or native app environment.
+            desktop = "desktop" in fields
+            if saved.desktop is not None and not desktop:
+                fields["desktop"] = saved.desktop.model_dump(mode="json")
+                desktop = True
+            base = None if desktop else case.environment.base_url if environment is None and case.environment.base_url else saved.base_url
             if base is not None:
                 fields["base_url"] = base
             # The case's own target wins: a case that tests a native app takes no browser settings, a web case no app.
             native = "mobile" in fields or ("device" not in fields and "viewport" not in fields and saved.mobile is not None)
-            keys = ("mobile",) if native else ("viewport", "browser", "device")
+            keys = () if desktop else ("mobile",) if native else ("viewport", "browser", "device")
             for key in keys:
                 value = getattr(saved, key)
                 if value is not None and key not in fields:
                     fields[key] = value.model_dump(mode="json", exclude_defaults=True) if key == "mobile" else value
-            if not native and saved.browser_options is not None:
+            if not native and not desktop and saved.browser_options is not None:
                 # Option by option: the case's own options win over the environment's.
                 own = case.environment.browser_options.model_dump(mode="json", exclude_defaults=True) if case.environment.browser_options else {}
                 fields["browser_options"] = {**saved.browser_options.model_dump(mode="json", exclude_defaults=True), **own}
@@ -155,6 +161,13 @@ def apply_environment(case: TestCase, envs_dir: Path, *, environment: str | None
     if unknown:
         raise CaseError(f"environment.base_url uses {', '.join('{{' + item + '}}' for item in unknown)}, which no test data or environment variable defines")
     return case.model_copy(update={"environment": environment_ref, "test_data": test_data})
+
+
+def refuse_desktop(case: TestCase) -> TestCase:
+    """``case``, unless it works on the tester's own desktop: that needs the tester there, so nothing else may start it."""
+    if case.environment.desktop is not None:
+        raise CaseError("a desktop case runs on the tester's own desktop, with the tester present: start it with `hercules run` in a terminal, not from the UI, the daemon or an agent")
+    return case
 
 
 # --------------------------------------------------------------------------- saved cases and folders

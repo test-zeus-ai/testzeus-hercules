@@ -929,6 +929,7 @@ def test_environment_tools_create_list_read_update_and_delete(daemon) -> None:  
             )
             got["again"] = await call(session, "hercules_create_environment", {"name": "shop", "base_url": "http://127.0.0.1:9"})
             got["app"] = await call(session, "hercules_create_environment", {"name": "phone", "mobile": {"platform": "android", "package": "com.android.settings", "activity": ".Settings"}})
+            (envs / "editor.json").write_text('{"name": "editor", "desktop": {"profile": "native-editor"}}', encoding="utf-8")
             got["bad_name"] = await call(session, "hercules_get_environment", {"name": "../secrets"})
             got["list"] = await call(session, "hercules_list_environments", {})
             got["get"] = await call(session, "hercules_get_environment", {"name": "shop"})
@@ -955,6 +956,7 @@ def test_environment_tools_create_list_read_update_and_delete(daemon) -> None:  
     listed = {item["name"]: item for item in got["list"].structured_content["environments"]}
     assert listed["shop"] | {"kind": "web", "base_url": "http://127.0.0.1:9/{{tenant}}", "variables": ["password", "tenant"], "secret_names": ["SHOP_TOKEN"]} == listed["shop"]
     assert listed["phone"]["kind"] == "app" and listed["phone"]["platform"] == "android"
+    assert listed["editor"]["kind"] == "desktop" and "editor: the computer's text editor" in _text(got["list"])
     assert got["get"].structured_content["environment"]["secret_names"] == ["SHOP_TOKEN"] and "Used by 2 case(s)" in _text(got["get"])
 
     assert got["nothing"].is_error and "at least one field" in _text(got["nothing"])

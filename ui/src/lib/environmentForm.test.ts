@@ -44,6 +44,7 @@ describe("environment form", () => {
     expect(envToForm(saved)).toMatchObject({ target: "app", appPackage: "com.android.settings", appDevice: "emulator-5554" });
     expect(targetSummary(saved)).toBe("Android app com.android.settings · emulator-5554");
     expect(targetSummary({ name: "c", mobile: { platform: "ios", app: "bs://x", cloud: "browserstack" }, secret_names: [] })).toBe("iOS app bs://x · browserstack");
+    expect(targetSummary({ name: "d", desktop: { profile: "native-editor" }, secret_names: [] })).toBe("text editor on the desktop");
     expect(targetSummary({ name: "p", base_url: "http://shop.test", device: "Pixel 7", secret_names: [] })).toBe("http://shop.test · Pixel 7");
   });
 });

@@ -611,6 +611,22 @@
           "title": "Data",
           "type": "object"
         },
+        "desktop": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Desktop runs: the profile and fixture (DesktopApp); exported only as this spec",
+          "title": "Desktop"
+        },
         "device": {
           "anyOf": [
             {
@@ -636,8 +652,12 @@
           "type": "string"
         },
         "version": {
-          "const": 1,
           "default": 1,
+          "description": "1, or 2 for a desktop run",
+          "enum": [
+            1,
+            2
+          ],
           "title": "Version",
           "type": "integer"
         },
@@ -699,6 +719,18 @@
           "title": "Checks",
           "type": "array"
         },
+        "desktop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesktopSteps"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "desktop steps: the typed operations and checks, in order"
+        },
         "device": {
           "anyOf": [
             {
@@ -733,7 +765,8 @@
             "sql",
             "quality",
             "mobile",
-            "security"
+            "security",
+            "desktop"
           ],
           "title": "Kind",
           "type": "string"
@@ -1283,6 +1316,155 @@
         }
       },
       "title": "CostInfo",
+      "type": "object"
+    },
+    "DesktopAction": {
+      "additionalProperties": false,
+      "description": "One typed operation of a desktop step, as it ran (texts as templates; never what was on the screen).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "open",
+            "replace",
+            "append",
+            "save",
+            "close",
+            "reopen"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "old": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "replace: the text replaced",
+          "title": "Old"
+        },
+        "status": {
+          "default": "passed",
+          "enum": [
+            "passed",
+            "failed",
+            "error",
+            "skipped",
+            "blocked",
+            "unverified"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "replace: the new text; append: the line added",
+          "title": "Text"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "DesktopAction",
+      "type": "object"
+    },
+    "DesktopCheck": {
+      "additionalProperties": false,
+      "description": "One check of a desktop step: the editor's text or the saved file, against the approved text or a text of the step.",
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "contains: how many times exactly",
+          "title": "Count"
+        },
+        "match": {
+          "enum": [
+            "approved",
+            "contains",
+            "absent",
+            "meaning"
+          ],
+          "title": "Match",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "verdict": {
+          "default": "passed",
+          "enum": [
+            "passed",
+            "failed",
+            "unverified"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "where": {
+          "enum": [
+            "editor",
+            "file"
+          ],
+          "title": "Where",
+          "type": "string"
+        }
+      },
+      "required": [
+        "where",
+        "match"
+      ],
+      "title": "DesktopCheck",
+      "type": "object"
+    },
+    "DesktopSteps": {
+      "additionalProperties": false,
+      "description": "What a desktop step did and checked.",
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/DesktopCheck"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/DesktopAction"
+          },
+          "title": "Operations",
+          "type": "array"
+        }
+      },
+      "title": "DesktopSteps",
       "type": "object"
     },
     "DeviceAction": {

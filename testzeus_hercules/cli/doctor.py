@@ -214,7 +214,7 @@ def run_doctor(
     summary, decider_checks = _decider(settings, environ, deps)
     report = _with_decider(report, summary, decider_checks)
     report = _with_decider(report, report.decider, _mobile_checks(settings, environ, deps))
-    report = _with_checks(report, [_scanner_check(environ, paths, deps)])
+    report = _with_checks(report, [_scanner_check(environ, paths, deps), _desktop_check(settings, environ)])
     _write(report, options, out, environ)
     _send_telemetry(settings, paths, deps, report, started)
     return report.exit_code
@@ -500,6 +500,26 @@ def _mobile_checks(settings: Settings, env: Mapping[str, str], deps: DoctorDeps)
         )
     )
     return checks
+
+
+def _desktop_check(settings: Settings, env: Mapping[str, str]) -> CheckResult:
+    """The desktop preview: skipped while it is off, else whether this machine and editor can run a desktop case."""
+    if not settings.desktop.enabled:
+        return CheckResult(name="desktop", status="skipped", detail="desktop tests (limited preview) are off", fix="turn them on with HERCULES_DESKTOP=1 (see docs/guide/desktop-testing.md)")
+    from testzeus_hercules.desktop.profiles import ProfileError, resolve_profile
+    from testzeus_hercules.desktop.providers import provider_for
+
+    try:
+        profile = resolve_profile("native-editor")
+        provider = provider_for(profile, env)
+        probed = provider.probe()
+        provider.detach()
+    except ProfileError as exc:
+        return CheckResult(name="desktop", status="warn", detail=str(exc))
+    if probed.problems:
+        fixes = [check.fix for check in probed.problems if check.fix]
+        return CheckResult(name="desktop", status="warn", detail="; ".join(check.detail for check in probed.problems), fix="; ".join(fixes) or None)
+    return CheckResult(name="desktop", status="ok", detail=f"{profile.app_name} {probed.editor_version} on {probed.os_build}, {probed.driver}")
 
 
 def _with_checks(report: DoctorReport, checks: list[CheckResult]) -> DoctorReport:

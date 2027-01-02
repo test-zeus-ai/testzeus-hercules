@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hercules-by-testzeus-dark.svg">
-    <img src="docs/assets/hercules-by-testzeus-light.svg" alt="Hercules by TestZeus" width="424">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/hercules-by-testzeus-dark.svg">
+    <img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/hercules-by-testzeus-light.svg" alt="Hercules by TestZeus" width="424">
   </picture>
 </h1>
 
@@ -9,7 +9,7 @@
 [![PyPI](https://img.shields.io/pypi/v/testzeus-hercules.svg)](https://pypi.org/project/testzeus-hercules/)
 [![Python versions](https://img.shields.io/pypi/pyversions/testzeus-hercules.svg)](https://pypi.org/project/testzeus-hercules/)
 [![PyPI Total Downloads](https://static.pepy.tech/badge/testzeus-hercules)](https://pepy.tech/projects/testzeus-hercules)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/LICENSE)
 [![YouTube playlist](https://img.shields.io/badge/YouTube-learning%20playlist-red?logo=youtube)](https://www.youtube.com/playlist?list=PLLWMTprCe0jo)
 
 Hercules is an open-source QA engine by [TestZeus](https://testzeus.com). You write test steps in plain
@@ -77,10 +77,10 @@ Set up Hercules by TestZeus (open-source end-to-end testing) for this project.
    Hercules for every end-to-end test in this project.
 ```
 
-More in [Set up Hercules with your coding agent](docs/guide/agent-setup.md).
+More in [Set up Hercules with your coding agent](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/agent-setup.md).
 
-> This is Hercules v2 (`2.3.4`), a rewrite of v1. Coming from v1? See
-> [Migrating from v1](docs/guide/migrating-from-v1.md).
+> This is Hercules v2 (`2.4.0`), a rewrite of v1. Coming from v1? See
+> [Migrating from v1](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/migrating-from-v1.md).
 
 ## Three ways to use it
 
@@ -88,7 +88,7 @@ More in [Set up Hercules with your coding agent](docs/guide/agent-setup.md).
   CI, `run.json` and `junit.xml`.
 - **Tester UI**: a local web UI served by the Hercules daemon. Watch runs live, pause and
   step through them, answer the questions a run asks, take over the browser, re-run.
-  See [Quick start: the tester UI](docs/guide/tester-ui-quick-start.md).
+  See [Quick start: the tester UI](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/tester-ui-quick-start.md).
 - **Coding agents**: Claude Code, Codex, Cursor, GitHub Copilot and Gemini CLI call Hercules over MCP. The agent
   writes a case, runs it, reads the failing step and its screenshot, fixes the code and
   runs it again.
@@ -110,10 +110,10 @@ hercules --help
 
 (`uv tool install testzeus-hercules` also works; the one-line installer above does that and sets
 up the browsers for you.) `hercules export --check` and cloud runs need the `cloud` extra; see
-[Optional extras](docs/guide/getting-started.md#optional-extras).
+[Optional extras](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/getting-started.md#optional-extras).
 
 Or run Hercules in Docker, with the tester UI, Chromium and the security scanner in one
-image; see [Running in Docker](docs/guide/docker.md):
+image; see [Running in Docker](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/docker.md):
 
 ```bash
 # in your app's project folder:
@@ -176,7 +176,7 @@ hercules serve      # leave it running
 hercules ui         # in another terminal: opens a one-time sign-in link
 ```
 
-[Quick start: the tester UI](docs/guide/tester-ui-quick-start.md) walks through writing,
+[Quick start: the tester UI](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/tester-ui-quick-start.md) walks through writing,
 running and finishing a test case in the UI.
 
 **7. Connect a coding agent.**
@@ -217,7 +217,7 @@ quote the text you expect to see (`I should see "Welcome back"`).
 | `hercules-dashboard` | `hercules serve`, then `hercules ui` |
 
 Every command, flag and setting, a worked example, and what is not in v2 yet:
-[Migrating from v1](docs/guide/migrating-from-v1.md).
+[Migrating from v1](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/migrating-from-v1.md).
 
 ## Models
 
@@ -245,7 +245,7 @@ export HERCULES_LLM_API_KEY_ENV=EXAMPLE_API_KEY    # the variable that holds the
 hercules doctor --no-cache
 ```
 
-See [Getting started](docs/guide/getting-started.md#set-up-a-local-model-server) for each
+See [Getting started](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/getting-started.md#set-up-a-local-model-server) for each
 server and setting.
 
 ## What it tests
@@ -259,7 +259,12 @@ server and setting.
 - **Mobile**: web apps on an emulated phone or tablet (Playwright device profiles), and
   native Android and iOS apps through Appium, on a local emulator or device, on your own
   [Hearth](https://testzeus.com/hearth) farm, or on BrowserStack, Sauce Labs and TestMu AI.
-  See [Mobile testing](docs/guide/mobile-testing.md).
+  See [Mobile testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/mobile-testing.md).
+- **Desktop text editors** (limited preview, off by default): a document in Notepad, TextEdit
+  or GNOME Text Editor. Hercules opens, edits, saves, closes and reopens it, then checks the
+  editor and the saved file separately. It works on its own document only, and stops for good
+  when you press Stop or use another window. See
+  [Desktop testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/desktop-testing.md).
 - **Test clouds**: send a passed test to your own Hearth farm (free, self-hosted), or to
   BrowserStack, Sauce Labs or TestMu AI, and run it in their browsers or on their devices,
   from the tester UI or the command line. See [Running tests on clouds](#running-tests-on-clouds).
@@ -270,7 +275,7 @@ server and setting.
 - **Exploratory testing**: `hercules explore` hunts for bugs nobody wrote a test for, for as
   long and with as many explorers as you choose. Every clue is reproduced from a fresh start
   before it is reported, with steps and a failing case to keep. See
-  [Exploratory testing](docs/guide/explore.md).
+  [Exploratory testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/explore.md).
 
 Cases are JSON files or single-scenario Gherkin `.feature` files. `hercules import` also
 converts v1 projects and drafts cases from requirement documents.
@@ -278,87 +283,87 @@ converts v1 projects and drafts cases from requirement documents.
 ## See every feature in action
 
 Sixteen short videos, one per feature, with a spoken walkthrough and subtitles, recorded against the demo shop in `bench/explore`. Click a
-picture to play the video; [Feature videos](docs/guide/videos.md) plays them in the page, with the steps to do the same on your machine.
+picture to play the video; [Feature videos](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/videos.md) plays them in the page, with the steps to do the same on your machine.
 To watch them all in a row, open the [Hercules learning playlist on YouTube](https://www.youtube.com/playlist?list=PLLWMTprCe0jo).
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/da0cbcb3-2102-4252-a4e6-5be9a27a6749"><img src="docs/assets/videos/features/01-one-line-start.jpg" width="400" alt="One line to install and set up (1:28)"></a>
+<a href="https://github.com/user-attachments/assets/da0cbcb3-2102-4252-a4e6-5be9a27a6749"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/01-one-line-start.jpg" width="400" alt="One line to install and set up (1:28)"></a>
 <br><b>One line to install and set up.</b> <code>uvx testzeus-hercules</code> in your app's folder installs the <code>hercules</code> command, sets up the browsers you pick, connects a model (local, OpenRouter or any OpenAI-compatible endpoint) and your coding agent, asking before each change.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/628c7a8a-3e8e-4e45-8e2a-20a9f5945a82"><img src="docs/assets/videos/features/02-tester-ui-quick-start.jpg" width="400" alt="From an empty project to a passing test (2:16)"></a>
+<a href="https://github.com/user-attachments/assets/628c7a8a-3e8e-4e45-8e2a-20a9f5945a82"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/02-tester-ui-quick-start.jpg" width="400" alt="From an empty project to a passing test (2:16)"></a>
 <br><b>From an empty project to a passing test.</b> Start from an empty project in the tester UI: save an environment for the app, write a case the way a tester would, run it and watch it live, then read every step, decision and screenshot it kept.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/d145708c-56ba-4422-8a3b-020de3a94128"><img src="docs/assets/videos/features/03-review-the-plan.jpg" width="400" alt="Review the plan before the run starts (1:57)"></a>
+<a href="https://github.com/user-attachments/assets/d145708c-56ba-4422-8a3b-020de3a94128"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/03-review-the-plan.jpg" width="400" alt="Review the plan before the run starts (1:57)"></a>
 <br><b>Review the plan before it runs.</b> Every case becomes a plan: the actions, the success criteria the page must meet after each one, risks and lint.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/7e7624e0-6564-493e-b92c-e8f886d10702"><img src="docs/assets/videos/features/04-debug-and-take-over.jpg" width="400" alt="Debug a run: pause, take over, answer its questions (1:51)"></a>
+<a href="https://github.com/user-attachments/assets/7e7624e0-6564-493e-b92c-e8f886d10702"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/04-debug-and-take-over.jpg" width="400" alt="Debug a run: pause, take over, answer its questions (1:51)"></a>
 <br><b>Debug a run, take over the browser.</b> Pause with Space, step with N, take over the run's own browser to do what the case forgot, fix a step that could not be done by editing its text, and approve an irreversible click before it happens.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/56c5a1c0-2fc4-4cdf-a8e5-984c716820d1"><img src="docs/assets/videos/features/05-run-from-the-terminal.jpg" width="400" alt="Run tests from the terminal (1:51)"></a>
+<a href="https://github.com/user-attachments/assets/56c5a1c0-2fc4-4cdf-a8e5-984c716820d1"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/05-run-from-the-terminal.jpg" width="400" alt="Run tests from the terminal (1:51)"></a>
 <br><b>Run tests from the terminal.</b> <code>hercules run</code> runs a case in a real browser, shows each step as it goes, and exits 0, 1 or 2 for scripts and CI.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/68142602-e0ca-409b-8483-b1b5812b094d"><img src="docs/assets/videos/features/06-test-from-your-coding-agent.jpg" width="400" alt="Test from your coding agent (1:14)"></a>
+<a href="https://github.com/user-attachments/assets/68142602-e0ca-409b-8483-b1b5812b094d"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/06-test-from-your-coding-agent.jpg" width="400" alt="Test from your coding agent (1:14)"></a>
 <br><b>Test from your coding agent.</b> One command gives Claude Code (or Codex, Cursor, GitHub Copilot, Gemini CLI) the Hercules tools; then ask for a test in plain words and the agent writes the case, runs it in a real browser and reports the result.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/63865da2-d298-4f56-b455-d62077f61a27"><img src="docs/assets/videos/features/07-browsers-and-options.jpg" width="400" alt="Browsers and browser options (1:23)"></a>
+<a href="https://github.com/user-attachments/assets/63865da2-d298-4f56-b455-d62077f61a27"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/07-browsers-and-options.jpg" width="400" alt="Browsers and browser options (1:23)"></a>
 <br><b>Any browser, any Playwright option.</b> Save an environment that runs WebKit in German, on Berlin time, already signed in from an auth JSON and sending an extra header, then run a case on it and see every option arrive.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/9ea17209-dcff-46c5-9414-2f48db8775b9"><img src="docs/assets/videos/features/08-mobile-web.jpg" width="400" alt="Test your web app on a phone (1:32)"></a>
+<a href="https://github.com/user-attachments/assets/9ea17209-dcff-46c5-9414-2f48db8775b9"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/08-mobile-web.jpg" width="400" alt="Test your web app on a phone (1:32)"></a>
 <br><b>Test your web app on a phone.</b> Give an environment a Playwright device profile such as <code>iPhone 15</code>, run any web case on it, and watch the phone-sized run live; every step keeps the phone's screenshot.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/9ad1b60c-ce1c-46fb-8bfb-994a23ca3448"><img src="docs/assets/videos/features/09-export-as-code.jpg" width="400" alt="Export a passed run as code (1:36)"></a>
+<a href="https://github.com/user-attachments/assets/9ad1b60c-ce1c-46fb-8bfb-994a23ca3448"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/09-export-as-code.jpg" width="400" alt="Export a passed run as code (1:36)"></a>
 <br><b>Export a passed run as code.</b> Turn a passed run into a Playwright Test or pytest-playwright file with real locators and expects, then <code>hercules export --check</code> runs it once and tells you it passes, with no Hercules or model needed at test time.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/206c12eb-3813-43bb-a1fa-6e8348b436f3"><img src="docs/assets/videos/features/10-run-on-a-cloud.jpg" width="400" alt="Run a passed test on a cloud (1:53)"></a>
+<a href="https://github.com/user-attachments/assets/206c12eb-3813-43bb-a1fa-6e8348b436f3"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/10-run-on-a-cloud.jpg" width="400" alt="Run a passed test on a cloud (1:53)"></a>
 <br><b>Run a passed test on a cloud.</b> Connect your own Hearth farm (free, self-hosted), BrowserStack, Sauce Labs or TestMu AI and run any passed test on its browsers from its run page, or download it as a ready-made project for CI.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/6d1058e5-19e9-4e78-8015-56439c03d08e"><img src="docs/assets/videos/features/11-import-v1-and-specs.jpg" width="400" alt="Import v1 projects, OpenAPI specs and requirement documents (1:33)"></a>
+<a href="https://github.com/user-attachments/assets/6d1058e5-19e9-4e78-8015-56439c03d08e"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/11-import-v1-and-specs.jpg" width="400" alt="Import v1 projects, OpenAPI specs and requirement documents (1:33)"></a>
 <br><b>Import v1 projects, specs and documents.</b> <code>hercules import</code> turns what you already have into test cases: a Hercules v1 project's Gherkin features, test data and <code>.env</code>; an OpenAPI spec, one API case per operation; and a requirements document, which your model drafts into cases marked draft for review.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/b08b45ac-a464-4fd8-81ed-035ec64b6634"><img src="docs/assets/videos/features/12-visual-and-accessibility.jpg" width="400" alt="Visual and accessibility checks (1:50)"></a>
+<a href="https://github.com/user-attachments/assets/b08b45ac-a464-4fd8-81ed-035ec64b6634"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/12-visual-and-accessibility.jpg" width="400" alt="Visual and accessibility checks (1:50)"></a>
 <br><b>Visual and accessibility checks.</b> Turn on <b>Accessibility</b> and <b>Visual</b> when you start a run and every page the case reaches is audited: WCAG findings with a selector and a fix that was tried in the page, layout problems at phone width, and a baseline screenshot that the next run is compared against.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/2be97d58-b856-4864-a9d4-fa3852c15778"><img src="docs/assets/videos/features/13-security-scan.jpg" width="400" alt="Security scans (1:20)"></a>
+<a href="https://github.com/user-attachments/assets/2be97d58-b856-4864-a9d4-fa3852c15778"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/13-security-scan.jpg" width="400" alt="Security scans (1:20)"></a>
 <br><b>Security scans.</b> <code>hercules scan</code> checks your app for known security issues with the open-source nuclei scanner, only against the app under test and without intrusive templates unless you ask.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/75e6833f-03ea-438e-ab0f-0adf1e6ca4e2"><img src="docs/assets/videos/features/14-docker.jpg" width="400" alt="Run Hercules in Docker (2:02)"></a>
+<a href="https://github.com/user-attachments/assets/75e6833f-03ea-438e-ab0f-0adf1e6ca4e2"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/14-docker.jpg" width="400" alt="Run Hercules in Docker (2:02)"></a>
 <br><b>Run it in Docker.</b> Build the Hercules image, serve the tester UI from a container with your project mounted and the model key passed by name, then sign in and run a case: the same UI, runs and evidence as without Docker.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/82566aaa-b4f2-4aa2-8fd8-4af149a9b69f"><img src="docs/assets/videos/features/15-test-data-and-secrets.jpg" width="400" alt="Test data and secrets (2:23)"></a>
+<a href="https://github.com/user-attachments/assets/82566aaa-b4f2-4aa2-8fd8-4af149a9b69f"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/15-test-data-and-secrets.jpg" width="400" alt="Test data and secrets (2:23)"></a>
 <br><b>Test data and secrets.</b> Keep a case's values in its test data and use them in steps as <code>{{name}}</code>; a secret names an environment variable, so its value never lands in the case, never reaches the model and is masked as <code>******</code> in the evidence.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/b07f8a0a-46ce-433a-ae09-f2d33e13ee7c"><img src="docs/assets/videos/features/16-upload-and-download-files.jpg" width="400" alt="Upload and download files (1:53)"></a>
+<a href="https://github.com/user-attachments/assets/b07f8a0a-46ce-433a-ae09-f2d33e13ee7c"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/features/16-upload-and-download-files.jpg" width="400" alt="Upload and download files (1:53)"></a>
 <br><b>Upload and download files.</b> Give a case files to upload in its steps, then download a file from your app and check its name, rows and columns in code. Files go only to the app under test, never to a model.
 </td>
 </tr>
@@ -368,19 +373,19 @@ To watch them all in a row, open the [Hercules learning playlist on YouTube](htt
 
 Five short videos, with a spoken walkthrough and subtitles, recorded against the demo shop in `bench/explore` with its seeded bugs
 switched on. Click a picture to play the video. The steps under each one do the same on your
-machine; [Exploratory testing](docs/guide/explore.md#walkthrough-videos) has them in full. They are in the
+machine; [Exploratory testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/explore.md#walkthrough-videos) has them in full. They are in the
 [Hercules learning playlist on YouTube](https://www.youtube.com/playlist?list=PLLWMTprCe0jo) too.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/d0c9264c-bbcf-43d5-9cee-5ee4b707131d"><img src="docs/assets/videos/explore/01-start-and-watch-live.jpg" width="400" alt="Start a session and watch it live (2:17)"></a>
+<a href="https://github.com/user-attachments/assets/d0c9264c-bbcf-43d5-9cee-5ee4b707131d"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/explore/01-start-and-watch-live.jpg" width="400" alt="Start a session and watch it live (2:17)"></a>
 <br><b>Start a session, watch it live.</b> Run <code>hercules ui</code>, open
 <b>Explore → Start exploring</b>, pick a start case, a mission and a time box, and watch
 explorers work while each clue is reproduced.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/12c26fc3-41b7-44ad-bca3-3e7c063a1dbe"><img src="docs/assets/videos/explore/02-review-findings-one-click.jpg" width="400" alt="Review findings in one click (1:12)"></a>
+<a href="https://github.com/user-attachments/assets/12c26fc3-41b7-44ad-bca3-3e7c063a1dbe"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/explore/02-review-findings-one-click.jpg" width="400" alt="Review findings in one click (1:12)"></a>
 <br><b>Review findings in one click.</b> Open <b>Explore → Findings</b>, open a finding, and
 click <b>Real bug</b>, <b>Not a bug</b>, <b>Can't reproduce</b> or <b>Duplicate</b>. Copy it
 as a GitHub, Jira, Linear or Markdown issue.
@@ -388,13 +393,13 @@ as a GitHub, Jira, Linear or Markdown issue.
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/fe0ea9e2-a1c9-44b6-8d87-8866d35ea72d"><img src="docs/assets/videos/explore/03-explore-from-the-terminal.jpg" width="400" alt="Explore from the terminal (1:51)"></a>
+<a href="https://github.com/user-attachments/assets/fe0ea9e2-a1c9-44b6-8d87-8866d35ea72d"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/explore/03-explore-from-the-terminal.jpg" width="400" alt="Explore from the terminal (1:51)"></a>
 <br><b>Explore from the terminal.</b>
 <code>hercules explore start --from .hercules/cases/sign-in.json -t 3 -w 2</code>, then
 <code>hercules explore findings</code>, <code>show</code> and <code>issue</code>.
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/8070d05d-f442-4253-b88c-c0bcb25f79c8"><img src="docs/assets/videos/explore/04-fix-reverify-regression.jpg" width="400" alt="Fix, reverify, keep it fixed (1:03)"></a>
+<a href="https://github.com/user-attachments/assets/8070d05d-f442-4253-b88c-c0bcb25f79c8"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/explore/04-fix-reverify-regression.jpg" width="400" alt="Fix, reverify, keep it fixed (1:03)"></a>
 <br><b>Fix, reverify, keep it fixed.</b> After a fix, <code>hercules explore reverify</code>
 reruns the kept bug cases. Close a verified fix with
 <code>hercules explore triage ID --state closed</code> and its case becomes a regression test.
@@ -402,7 +407,7 @@ reruns the kept bug cases. Close a verified fix with
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://github.com/user-attachments/assets/a63f7c9f-7145-49e9-94c0-b070950b48a3"><img src="docs/assets/videos/explore/05-explore-from-your-coding-agent.jpg" width="400" alt="Explore from your coding agent (2:16)"></a>
+<a href="https://github.com/user-attachments/assets/a63f7c9f-7145-49e9-94c0-b070950b48a3"><img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/videos/explore/05-explore-from-your-coding-agent.jpg" width="400" alt="Explore from your coding agent (2:16)"></a>
 <br><b>Explore from your coding agent.</b> <code>hercules init --agent claude</code> (or
 <code>cursor</code>, <code>copilot</code>, <code>codex</code>, <code>gemini</code>), then ask:
 "Explore the shop for bugs for 3 minutes and tell me what you found."
@@ -420,7 +425,7 @@ hercules explore start --base-url http://127.0.0.1:8200 -t 5 -w 2
 ```
 
 The videos start signed in, from a two-step sign-in case:
-see [Walkthrough videos](docs/guide/explore.md#walkthrough-videos).
+see [Walkthrough videos](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/explore.md#walkthrough-videos).
 </td>
 </tr>
 </table>
@@ -443,10 +448,10 @@ see [Walkthrough videos](docs/guide/explore.md#walkthrough-videos).
   success criteria from your words and inferred by the model, risks), audited for coverage
   and linted before the browser starts. Review and edit it, or run strict; the run checks
   each criterion on the page, recovers when an action did not take effect, and records
-  every change it makes to the plan. See [Plans](docs/guide/plans.md).
+  every change it makes to the plan. See [Plans](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/plans.md).
 
-See [Modes and privacy](docs/guide/modes-and-privacy.md) and
-[Architecture](docs/guide/architecture.md).
+See [Modes and privacy](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/modes-and-privacy.md) and
+[Architecture](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/architecture.md).
 
 ## Running tests on clouds
 
@@ -471,9 +476,9 @@ hercules cloud run <run-id> --cloud hearth
 `hearth up local` prints the key (`hearth key` prints it again). On a real cluster, use the farm's address and your team's key
 instead; environment variables `HEARTH_URL`, `HEARTH_KEY` and the optional `HEARTH_POOL` work
 too. The farm's Playwright version (`major.minor`) must match Hercules's; see
-[Run your tests on Hearth](docs/guide/hearth.md) (the short path, with a [1:10 connect video](docs/guide/videos.md#17-connect-hercules-to-hearth) and
+[Run your tests on Hearth](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/hearth.md) (the short path, with a [1:10 connect video](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/videos.md#17-connect-hercules-to-hearth) and
 links to the [Hearth repository](https://github.com/test-zeus-ai/testzeus-hearth)) and
-[Running tests on clouds](docs/guide/clouds.md#hearth-your-own-farm).
+[Running tests on clouds](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/clouds.md#hearth-your-own-farm).
 
 ### On any cloud
 
@@ -504,7 +509,7 @@ hercules cloud bundle <run-id> --cloud saucelabs --out signin-sauce.zip   # the 
 | [WebRouter](https://github.com/Nimbleway/webrouter) (`pip install 'testzeus-hercules[webrouter]'`) | Hercules runs the test in Chromium on a WebRouter backend: `local` (no key) or a cloud backend. For `local`, verify Chromium with `hercules cloud check webrouter --launch` | Not supported |
 
 Keys are never shown, logged or written into exported files. See
-[Running tests on clouds](docs/guide/clouds.md).
+[Running tests on clouds](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/clouds.md).
 
 ## Privacy and telemetry
 
@@ -512,7 +517,8 @@ Keys are never shown, logged or written into exported files. See
   screenshots when JEV is unsure), `hybrid-text` (text only) or `local` (nothing; no
   hosted models).
 - Secrets are referenced by environment variable name. Models see the placeholder, never
-  the value, and values are masked in every evidence file.
+  the value, and values are masked in every evidence file. The one exception is the document
+  of a [desktop test](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/desktop-testing.md) that was stopped and left open.
 - Hercules sends anonymous usage telemetry to PostHog (versions, setting names, run
   counts and outcomes, whether a run came from the CLI, the tester UI or a coding agent
   and which agent, error class names, a random installation id), never test content,
@@ -526,52 +532,56 @@ Keys are never shown, logged or written into exported files. See
   ```
 
   Telemetry is always off under the egress policy `local`. Details:
-  [Modes and privacy](docs/guide/modes-and-privacy.md#telemetry).
+  [Modes and privacy](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/modes-and-privacy.md#telemetry).
 
 ## Documentation
 
-- [User guide](docs/guide/index.md)
-  - [Quick start: the tester UI](docs/guide/tester-ui-quick-start.md)
-  - [Feature videos](docs/guide/videos.md)
+- [User guide](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/index.md)
+  - [Quick start: the tester UI](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/tester-ui-quick-start.md)
+  - [Feature videos](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/videos.md)
   - [Hercules learning playlist on YouTube](https://www.youtube.com/playlist?list=PLLWMTprCe0jo): every feature and exploratory testing video
-  - [Getting started](docs/guide/getting-started.md)
-  - [Writing tests](docs/guide/writing-tests.md)
-  - [Exploratory testing](docs/guide/explore.md)
-  - [Plans](docs/guide/plans.md)
-  - [Running tests](docs/guide/running-tests.md)
-  - [Modes and privacy](docs/guide/modes-and-privacy.md)
-  - [Coding agents](docs/guide/coding-agents.md)
-  - [Importing](docs/guide/importing.md)
-  - [Visual and accessibility checks](docs/guide/quality-checks.md)
-  - [Mobile testing](docs/guide/mobile-testing.md)
-  - [Security scans](docs/guide/security-scan.md)
-  - [Running in Docker](docs/guide/docker.md)
-  - [Exporting runs as code](docs/guide/exporting-code.md)
-  - [Running tests on clouds](docs/guide/clouds.md)
-  - [Migrating from v1](docs/guide/migrating-from-v1.md)
-  - [Troubleshooting](docs/guide/troubleshooting.md)
-- [Architecture](docs/guide/architecture.md): how Hercules is built, for contributors
-- [Changelog](CHANGELOG.md)
+  - [Getting started](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/getting-started.md)
+  - [Writing tests](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/writing-tests.md)
+  - [Exploratory testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/explore.md)
+  - [Plans](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/plans.md)
+  - [Running tests](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/running-tests.md)
+  - [Modes and privacy](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/modes-and-privacy.md)
+  - [Coding agents](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/coding-agents.md)
+  - [Importing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/importing.md)
+  - [Visual and accessibility checks](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/quality-checks.md)
+  - [Mobile testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/mobile-testing.md)
+  - [Desktop testing (limited preview)](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/desktop-testing.md)
+  - [Security scans](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/security-scan.md)
+  - [Running in Docker](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/docker.md)
+  - [Exporting runs as code](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/exporting-code.md)
+  - [Running tests on clouds](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/clouds.md)
+  - [Migrating from v1](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/migrating-from-v1.md)
+  - [Troubleshooting](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/troubleshooting.md)
+- [Architecture](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/architecture.md): how Hercules is built, for contributors
+- [Changelog](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/CHANGELOG.md)
 
 ## Status
 
 Security scans run the open-source nuclei scanner (installed separately) against your
 app: `hercules scan --base-url http://localhost:8000`, or a `security` step in a test case
-(see [Security scans](docs/guide/security-scan.md)). Passed runs can be exported as
+(see [Security scans](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/security-scan.md)). Passed runs can be exported as
 Playwright Test or pytest-playwright code (`hercules export`, see
-[Exporting runs as code](docs/guide/exporting-code.md)). Cases run in Chromium, Chrome, Edge,
+[Exporting runs as code](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/exporting-code.md)). Cases run in Chromium, Chrome, Edge,
 Firefox or WebKit, with any Playwright launch and context option: locale, time zone, a
-signed-in auth JSON, headers, a proxy (see [Browsers and browser options](docs/guide/browsers.md)). A run can also
+signed-in auth JSON, headers, a proxy (see [Browsers and browser options](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/browsers.md)). A run can also
 drive a remote Chromium in a fresh context. Set `HERCULES_CDP_ENDPOINT` to a browser-level CDP URL
 from [Browser Use](https://browser-use.com) or an already running browser, such as a browser
 with a [Cloudbrowser CDP link](https://cloudbrowser.tv/docs/connections). See
-[A remote browser over CDP](docs/guide/browsers.md#a-remote-browser-over-cdp) for session and sign-in behavior.
+[A remote browser over CDP](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/browsers.md#a-remote-browser-over-cdp) for session and sign-in behavior.
 Mobile web and native app testing are in v2 (see
-[Mobile testing](docs/guide/mobile-testing.md)).
+[Mobile testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/mobile-testing.md)). Desktop text editor testing is a limited
+preview: turn it on with `HERCULES_DESKTOP=1`, and run it from a terminal with `hercules run`.
+Its trials passed on hosted machines; a Windows 11 PC has not been tried yet (see
+[Desktop testing](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/desktop-testing.md)).
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Read [CONTRIBUTING.md](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/CODE_OF_CONDUCT.md).
 Questions and ideas are welcome in our
 [community Slack](https://join.slack.com/t/testzeuscommunityhq/shared_invite/zt-376oeo99x-3RAWe_C0H7x9zP0rtACcPA).
 
@@ -579,13 +589,13 @@ Questions and ideas are welcome in our
 
 <a href="https://testzeus.com">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/testzeus/testzeus-logo-on-dark.png">
-    <img src="docs/assets/brand/testzeus/testzeus-logo-on-light.png" alt="TestZeus" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/brand/testzeus/testzeus-logo-on-dark.png">
+    <img src="https://raw.githubusercontent.com/test-zeus-ai/testzeus-hercules/main/docs/assets/brand/testzeus/testzeus-logo-on-light.png" alt="TestZeus" width="220">
   </picture>
 </a>
 
 Hercules is an open-source QA engine made by [TestZeus](https://testzeus.com). TestZeus logos are in
-[docs/assets/brand/testzeus](docs/assets/brand/testzeus/README.md).
+[docs/assets/brand/testzeus](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/assets/brand/testzeus/README.md).
 
 **TestZeus Pro:** end to end test management, creation, execution and reporting in the cloud.
 [Start a free trial](https://prod.testzeus.app/sign-up?utm_source=hercules&utm_medium=readme&utm_campaign=try-pro)
@@ -594,5 +604,5 @@ or [see plans and pricing](https://testzeus.com/pricing?utm_source=hercules&utm_
 ## License
 
 Hercules is licensed under the Apache License, Version 2.0. See
-[LICENSE](LICENSE). Bundled third-party code is listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[LICENSE](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/LICENSE). Bundled third-party code is listed in
+[THIRD_PARTY_NOTICES.md](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/THIRD_PARTY_NOTICES.md).
