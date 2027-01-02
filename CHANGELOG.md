@@ -1,11 +1,29 @@
 # Changelog
 
-## Unreleased
+## 2.4.1 (2027-01-02)
 
+- **Ollama's cloud models no longer pass as local**: Ollama serves them from the local address but runs them on its own
+  servers, so with `egress.policy: local` prompts left the machine, and with `hybrid-text` screenshots did too. Hercules
+  now refuses them under `local` and sends them no screenshots under `hybrid-text`, in runs and in `hercules doctor`,
+  also when a short name resolves to one or when it was copied or built under another name. If you use `local` with
+  Ollama, check that your model is not a cloud model. See [Modes and privacy](docs/guide/modes-and-privacy.md#egress-policy).
+- **`hybrid-text` keeps every screenshot here**: with any hosted language model, an accessibility check still sent it a
+  picture of each image without alt text, to suggest one. It now suggests a placeholder from the file name instead.
+- **Sauce Labs app tests use your region**: a native app run made elsewhere and then exported or sent to Sauce Labs
+  always connected to `us-west-1`, also when the account (and the uploaded app) was in `eu-central-1` or `us-east-4`.
+  It now uses the configured region, or the configured `hub_url`, and so does a run made on Sauce Labs once a region is
+  set. After a change of region the test asks for the app again, since an app id is known only in the data center it was
+  uploaded to.
 - **Dates in YAML specs stay as written**: `hercules import openapi` skipped an operation when an example in its
   body was a date without quotes (`example: 2026-01-15`), sent a date-time in a path or query as
   `2026-01-15 10:30:00+00:00`, and read a clock time (`10:30`) as the number 630. A YAML spec now gives the same
   cases as the same spec in JSON, and the schema check of a run reads dates the same way.
+- **Free text under `Feature:` in a runnable `.feature` file**: a description such as "As a user ..." between the
+  `Feature:` line and the first `Background` or `Scenario` is now skipped. It used to be an error.
+- **A plan points at the step the model could not name**: lint now warns about the step itself (`unsupported_step`),
+  instead of only about a later step that needed its value. The run still carries the step out, deciding on the page.
+- **Dependency updates**: langchain-core 1.9.8 and Appium-Python-Client 6.8.4 in the lock file; React Query 5.109.0 for
+  the UI.
 
 ## 2.4.0 (2027-01-02)
 
@@ -40,8 +58,6 @@
 - **Dependency updates**: Playwright 1.66.1, MCP SDK 2.4.0, Starlette 1.11.1, pypdf 7.4.2 (security fixes),
   LangGraph 1.3.5 and Appium-Python-Client 6.7.11 in the lock file; React Query 5.108.9 and TypeScript 7.1.2 for the
   UI; and `action-gh-release` 3.1.0 for releases.
-- **Free text under `Feature:` in a runnable `.feature` file**: a description such as "As a user ..." between the
-  `Feature:` line and the first `Background` or `Scenario` is now skipped. It used to be an error.
 
 ## 2.3.3 (2026-12-30)
 

@@ -154,6 +154,15 @@ A listed host is trusted like this machine, so under `local` page text and scree
 can reach it; list only machines you control, and prefer `https` for them. Traffic to
 this machine and to listed hosts never goes through an `HTTP_PROXY` / `ALL_PROXY` proxy.
 
+**Ollama's cloud models are remote.** Ollama serves them from the same local address
+(`glm-5.2:cloud`, `deepseek-v3.1:671b-cloud`) but runs them on its own servers, so your
+prompts leave the machine. Hercules refuses them under `local` and sends them no screenshots
+under `hybrid-text`. It recognises them by the `cloud` tag, and by what Ollama says about the
+model when the model was copied or built under another name. This applies to the `ollama`
+provider: when you reach Ollama through another provider, such as `openai-compatible`,
+Hercules goes by the address alone. To turn cloud models off in Ollama itself, start it with
+`OLLAMA_NO_CLOUD=1`.
+
 What never leaves the machine in any mode: your case files, the evidence folder, and
 the secret values in your test data (models see the `{{placeholder}}`, not the value).
 
@@ -336,7 +345,8 @@ public URL, or `litellm` for a LiteLLM proxy). The key is read from the variable
 `AZURE_OPENAI_API_KEY`, `LITELLM_API_KEY`). See
 [Use any OpenAI-compatible endpoint](getting-started.md#use-any-openai-compatible-endpoint).
 
-Whether such an endpoint is local or remote is decided from its URL, as above. A remote
+Whether such an endpoint is local or remote is decided from its URL, as above (for the
+`ollama` provider, also from the model). A remote
 endpoint is refused under the egress policy `local`. Under `hybrid-text` and `hybrid` it
 receives everything the local model would see: your step text, the page's element list
 and text, and, when images are on (the model accepts them and the policy is `hybrid`),

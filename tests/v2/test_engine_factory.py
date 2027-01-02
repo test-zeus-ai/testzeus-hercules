@@ -392,3 +392,44 @@ def test_ollama_cloud_model_is_blocked_under_local_egress_and_has_no_vision_in_h
     engines = _build(_settings(tmp_path, **cloud_env, HERCULES_EGRESS="hybrid-text"), server, mode="pure")
     assert engines.llm is not None and engines.llm.endpoint.is_local is False
     assert engines.images is False, "hybrid-text must not send screenshots to an Ollama cloud model"
+
+
+@pytest.mark.parametrize(
+    ("configured", "served", "cloud"),
+    [("glm-5.2", "glm-5.2:cloud", set()), ("my-tester", "my-tester:latest", {"my-tester:latest"})],
+    ids=["a short name that resolves to a cloud tag", "a cloud model under a name of its own"],
+)
+def test_a_model_found_to_run_in_ollamas_cloud_gets_no_prompt_under_local_egress(tmp_path: Path, configured: str, served: str, cloud: set[str]) -> None:
+    server = FakeServer(models=[served], cloud_models=cloud)
+    env = {"HERCULES_LLM_PROVIDER": "ollama", "HERCULES_LLM_MODEL": configured}
+
+    with pytest.raises(EngineFactoryError, match=f"'{served}' runs in Ollama's cloud"):
+        _build(_settings(tmp_path, **env, HERCULES_EGRESS="local"), server, mode="pure")
+    assert server.chat_requests() == []
+
+    engines = _build(_settings(tmp_path, **env, HERCULES_EGRESS="hybrid-text"), server, mode="pure")
+    assert engines.llm is not None and engines.llm.endpoint.is_local is False
+    assert engines.images is False
+
+
+def test_a_model_on_this_machine_stays_local_when_ollama_also_lists_cloud_models(tmp_path: Path) -> None:
+    server = FakeServer(models=["gemma4:26b-a4b-it-qat", "my-tester:latest"], cloud_models={"my-tester:latest"})
+    settings = _settings(tmp_path, HERCULES_LLM_PROVIDER="ollama", HERCULES_LLM_MODEL="gemma4:26b-a4b-it-qat", HERCULES_EGRESS="local")
+
+    engines = _build(settings, server, mode="pure")
+
+    assert engines.llm is not None and engines.llm.endpoint.is_local is True
+
+
+@pytest.mark.parametrize(
+    ("model", "egress", "sent"),
+    [("glm-5.2:cloud", "hybrid-text", False), ("glm-5.2:cloud", "hybrid", True), ("gemma4:26b-a4b-it-qat", "hybrid-text", True), ("gemma4:26b-a4b-it-qat", "local", True)],
+)
+def test_no_part_of_a_run_can_send_a_hosted_model_an_image_the_policy_keeps_here(tmp_path: Path, model: str, egress: str, sent: bool) -> None:
+    """Not only the decider: an accessibility check asks the language model itself to describe an image without alt text."""
+    server = FakeServer(models=[model])
+
+    engines = _build(_settings(tmp_path, HERCULES_LLM_PROVIDER="ollama", HERCULES_LLM_MODEL=model, HERCULES_EGRESS=egress), server, mode="pure")
+
+    assert engines.llm is not None and engines.llm.structured.accepts_images is sent
+    assert isinstance(engines.interpreter, StepInterpreter) and engines.interpreter.model.accepts_images is sent

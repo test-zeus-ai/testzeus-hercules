@@ -332,6 +332,15 @@ class CloudRuns:
             )
         unset = [item.name for item in bundle.env if item.required and not self.env.get(item.name) and item.name not in (credentials.username_env, credentials.access_key_env)]
         unset = [name for name in unset if not self._set_by_runner(bundle, name)]
+        if bundle.kind == "mobile":
+            from testzeus_hercules.clouds import mobile as native
+
+            needs_app = any(item.name == native.APP_ENV and item.required for item in bundle.env)
+            if needs_app and not self.env.get(native.APP_ENV) and native.app_file_of(result, self.project_dir) is None:
+                raise CloudRunError(
+                    f"the test needs the app on {info.name}, and the run's app file is not in the project to upload (an app id from another cloud or data center does not work there). "
+                    f"Upload the app to {info.name} and set {native.APP_ENV} to its id, or run the case again with the app file"
+                )
         if unset:
             raise CloudRunError(f"the exported test needs these environment variables, which the daemon does not have: {', '.join(unset)}; set them and restart the daemon")
         chosen = bundle.web or web

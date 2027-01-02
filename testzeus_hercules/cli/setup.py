@@ -334,10 +334,20 @@ def _key(settings: Settings, env: Mapping[str, str], options: SetupOptions, deps
     return True, EXIT_OK
 
 
+def _ollama_cloud_model(settings: Settings, llm: Mapping[str, Any]) -> str | None:
+    """The chosen model when its name says it runs in Ollama's cloud, else None."""
+    from testzeus_hercules.llm.providers import is_ollama_cloud_model
+
+    model = str(llm.get("model") or settings.llm.model)
+    return model if (llm.get("provider") or settings.llm.provider) == "ollama" and is_ollama_cloud_model(model) else None
+
+
 def _hosted_model(settings: Settings, llm: Mapping[str, Any]) -> bool:
     """Whether the chosen model endpoint is off this machine (egress policy local would block it)."""
     from testzeus_hercules.llm.providers import is_local_url
 
+    if _ollama_cloud_model(settings, llm) is not None:
+        return True
     provider = str(llm.get("provider") or settings.llm.provider)
     base_url = llm.get("base_url") or settings.llm.base_url or PROVIDERS[provider].default_base_url
     return bool(base_url) and not is_local_url(str(base_url), settings.egress.local_hosts)
@@ -470,6 +480,14 @@ def run_setup(options: SetupOptions, *, env: Mapping[str, str] | None, deps: Set
         return code
     if hosted and options.egress == "local":
         out.write("error: egress policy local keeps everything on this machine, so it cannot use a hosted model; choose hybrid or hybrid-text\n")
+        return EXIT_BAD_INPUT
+    cloud_model = _ollama_cloud_model(settings, answers.llm)
+    if cloud_model is not None and options.egress is None and settings.egress.policy == "local":
+        # Never loosen a policy the user set because of the model they picked.
+        out.write(
+            f"error: your egress policy is local, and '{cloud_model}' runs in Ollama's cloud, so prompts would leave this machine; choose a model that runs on this machine, "
+            "or allow it with --egress hybrid-text (or hybrid)\n"
+        )
         return EXIT_BAD_INPUT
     answers.egress = _egress(settings, options, has_key or hosted, prompt, out)
     answers.telemetry = _telemetry(settings, options, prompt, out)

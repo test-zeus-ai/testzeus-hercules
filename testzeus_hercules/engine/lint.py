@@ -10,7 +10,7 @@ Findings come from two places:
   environment variable is not set, a credential written in a URL (it should be a secret
   reference), a ``{{placeholder}}`` in the plan that no test data, built-in or earlier step
   provides, a database query step with no database connection in the case, a step the model
-  planned as ``unknown`` (no supported Hercules action), a step the plan flags destructive
+  planned as ``unknown`` (the run decides on the page what it does), a step the plan flags destructive
   or irreversible while the run does not ask before such actions, a coverage gap the repair
   did not close, and a step the model could not read before the run.
 
@@ -21,10 +21,12 @@ otherwise every finding is a warning shown with the plan and the run.
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping
 
 from testzeus_hercules.cases.models import BUILTIN_PLACEHOLDERS, DOWNLOAD_PLACEHOLDERS, SecretRef, TestCase, saved_names_in
-from testzeus_hercules.cases.plan import LintFinding, Plan, PlanStep
+from testzeus_hercules.cases.plan import LintFinding, Plan
+from testzeus_hercules.engine.intent import adds_nothing
+from testzeus_hercules.engine.plan import plan_reading
 
 __all__ = ["fact_findings", "model_findings", "lint_plan"]
 
@@ -152,22 +154,17 @@ def _connections(case: TestCase, env: Mapping[str, str]) -> list[str]:
     return found
 
 
-def _flat_label(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def _said_by_next(part: PlanStep, following: Sequence[PlanStep]) -> bool:
-    """Mirror ``step_graph._said_by_next``: True when a leading unknown action is subsumed by the next action on the same target."""
-    if part.kind != "unknown" or part.value is not None or not part.target or not following:
-        return False
-    after = following[0]
-    return after.kind != "verify" and after.kind != "unknown" and bool(after.target) and _flat_label(after.target) == _flat_label(part.target)
-
-
-def _has_surviving_unknown(items: Sequence[PlanStep]) -> bool:
-    """Mirror ``step_graph._split``: only a leading unknown action not dropped by :func:`_said_by_next` survives execution."""
-    actions = [item for item in items if item.read == "case" and item.kind != "verify"]
-    return bool(actions) and actions[0].kind == "unknown" and not _said_by_next(actions[0], actions[1:2])
+def _unrecognised(case: TestCase, plan: Plan) -> list[int]:
+    """The steps with an action the model read but could not name, which the run will carry out (see :func:`adds_nothing`)."""
+    unknown = {item.id for item in plan.steps if item.kind == "unknown" and item.read == "case"}
+    if not unknown:
+        return []
+    found: list[int] = []
+    for (number, item), (_, intent) in plan_reading(plan, case).intents.items():
+        parts = intent.parts()
+        if item == "action" and any(part.kind == "unknown" and part.plan_step in unknown and not adds_nothing(parts, at) for at, part in enumerate(parts)):
+            found.append(number)
+    return sorted(found)
 
 
 def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[LintFinding]:
@@ -184,17 +181,16 @@ def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[Lin
                     suggestion='add the connection string to test_data as a secret reference (for example "db": {"secret": "APP_DB_URL"}) and name it in the step',
                 )
             )
-    for number in sorted({item.step for item in plan.steps if item.kind == "unknown" and item.read == "case"}):
-        if _has_surviving_unknown(plan.steps_of(number)):
-            findings.append(
-                LintFinding(
-                    severity="error",
-                    code="unsupported_step",
-                    step=number,
-                    message=f"step {number} was not recognised as a supported Hercules action (planned as unknown)",
-                    suggestion="rephrase it as a browser, API, SQL or quality step; for generated values use built-in placeholders like {{timestamp}} or {{run_id}}, or add them to test_data",
-                )
+    for number in _unrecognised(case, plan):
+        findings.append(
+            LintFinding(
+                severity="warning",
+                code="unsupported_step",
+                step=number,
+                message=f"step {number} was not recognised as a supported action when the case was read; the run will decide on the page what to do",
+                suggestion="if it fails, rephrase it as a browser, API, SQL or quality step; for generated values use {{timestamp}} or {{run_id}}, or add them to test_data",
             )
+        )
     return findings
 
 

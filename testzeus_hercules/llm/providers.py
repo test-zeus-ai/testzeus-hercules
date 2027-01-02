@@ -9,7 +9,7 @@ environment variable named by ``llm.api_key_env`` (never from configuration).
 from __future__ import annotations
 
 import ipaddress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Iterable, Literal, Mapping
 from urllib.parse import urlsplit
@@ -86,6 +86,14 @@ class Endpoint:
     # Ask a caching proxy for a fresh answer on every request (llm.cache: bypass, a LiteLLM proxy).
     no_cache: bool = False
     cache: LLMCache = "allow"
+    # The model's name when a local Ollama server runs it in Ollama's cloud: the prompts leave this machine (``is_local``
+    # is False) although the server itself is local.
+    cloud_model: str | None = None
+
+    @property
+    def reached_directly(self) -> bool:
+        """Whether the server is on this machine (or a listed host), so an environment proxy must not see its traffic."""
+        return self.is_local or self.cloud_model is not None
 
 
 # Providers whose model names are passed through as written (a proxy's or hosted endpoint's own names, such as
@@ -107,7 +115,8 @@ def is_ollama_cloud_model(model: str | None) -> bool:
     """True when ``model`` names an Ollama cloud model (tag ``:cloud`` or ``:<variant>-cloud``).
 
     Ollama serves these through its local daemon while forwarding prompts and screenshots to
-    Ollama's remote cloud, so they are remote for egress policy purposes.
+    Ollama's remote cloud, so they are remote for egress policy purposes. A cloud model can also have a name that does
+    not say so: :func:`testzeus_hercules.llm.server_info.runs_in_ollama_cloud` asks the server.
     """
     if not model:
         return False
@@ -125,16 +134,21 @@ def resolve_endpoint(llm: LLMSettings, env: Mapping[str, str], local_hosts: Iter
     if not base_url:
         raise EndpointError(f"provider '{llm.provider}' needs llm.base_url (or HERCULES_LLM_BASE_URL), for example http://127.0.0.1:8000/v1")
     cache = cache_mode(llm)
-    is_local = is_local_url(base_url, local_hosts) and not (llm.provider == "ollama" and is_ollama_cloud_model(llm.model))
-    return Endpoint(
+    endpoint = Endpoint(
         provider=llm.provider,
         base_url=base_url,
         api_key=_api_key(spec, llm.api_key_env, env),
-        is_local=is_local,
+        is_local=is_local_url(base_url, local_hosts),
         headers=MappingProxyType(_headers(llm.headers, env)),
         no_cache=cache == "bypass" and llm.provider == "litellm",
         cache=cache,
     )
+    return in_ollama_cloud(endpoint, llm.model) if endpoint.is_local and llm.provider == "ollama" and is_ollama_cloud_model(llm.model) else endpoint
+
+
+def in_ollama_cloud(endpoint: Endpoint, model: str) -> Endpoint:
+    """``endpoint`` (a local Ollama server) as it is for a model that runs in Ollama's cloud: remote, still reached directly."""
+    return replace(endpoint, is_local=False, cloud_model=model)
 
 
 def _headers(names: Mapping[str, str], env: Mapping[str, str]) -> dict[str, str]:
@@ -163,6 +177,11 @@ def _api_key(spec: ProviderSpec, api_key_env: str | None, env: Mapping[str, str]
 def check_egress(endpoint: Endpoint, policy: EgressPolicy) -> None:
     """Raise ``EgressBlocked`` when the policy keeps traffic local and the endpoint is remote."""
     if policy == "local" and not endpoint.is_local:
+        if endpoint.cloud_model is not None:
+            raise EgressBlocked(
+                f"egress policy 'local' forbids this model: '{endpoint.cloud_model}' runs in Ollama's cloud, so prompts would leave this machine; choose a model that runs on this machine, "
+                "or allow hosted models with egress.policy: hybrid-text (or hybrid) in .hercules/config.yaml, or HERCULES_EGRESS=hybrid-text"
+            )
         raise EgressBlocked(
             f"egress policy 'local' forbids the remote endpoint of provider '{endpoint.provider}'. Use a local provider, "
             "or allow hosted models with egress.policy: hybrid-text (or hybrid) in .hercules/config.yaml, or HERCULES_EGRESS=hybrid-text"

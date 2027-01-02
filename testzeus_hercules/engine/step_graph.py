@@ -108,7 +108,20 @@ from testzeus_hercules.engine.criteria import evaluate
 from testzeus_hercules.engine.data import CaseData
 from testzeus_hercules.engine.evidence import EvidenceStore
 from testzeus_hercules.engine.gate import GateResult, gate_target
-from testzeus_hercules.engine.intent import ASSERT_KINDS, QUALITY_KIND, SERVICE_KINDS, CaseReading, FieldProposal, FieldTrouble, Interpreter, ItemRole, StepIntent, upload_files
+from testzeus_hercules.engine.intent import (
+    ASSERT_KINDS,
+    QUALITY_KIND,
+    SERVICE_KINDS,
+    CaseReading,
+    FieldProposal,
+    FieldTrouble,
+    Interpreter,
+    ItemRole,
+    StepIntent,
+    adds_nothing,
+    flat_label,
+    upload_files,
+)
 from testzeus_hercules.engine.judge import SEMANTIC_PURPOSE, judge
 from testzeus_hercules.engine.ports import PerceptionFailed, Perceiver, TargetGone
 from testzeus_hercules.engine.quality import QualityReading, QualitySession
@@ -724,7 +737,7 @@ class StepRunner(AutomationRecorder):
         """For the field an earlier step of the run filled or chose in under ``name``: what it holds now (a drop-down's
         chosen option label) and whether it is a password. None when no step entered a field by that name, or it can no
         longer be read."""
-        entered = self.deps.entered.get(_flat_label(name))
+        entered = self.deps.entered.get(flat_label(name))
         if entered is None:
             return None
         try:
@@ -1563,7 +1576,7 @@ class StepRunner(AutomationRecorder):
         entered = EnteredField(locator=locator, target=target, read=read)
         for name in {intent.target, original.target if original is not None else None}:
             if name:
-                self.deps.entered[_flat_label(name)] = entered
+                self.deps.entered[flat_label(name)] = entered
 
     def _remember_fill(self, state: StepState, locator: Any, md: int, intent: StepIntent, value: str) -> None:
         """Keep a field this step filled for re-reading after a later submit (never a secret's)."""
@@ -1673,8 +1686,8 @@ class StepRunner(AutomationRecorder):
         clicked = _element(state.get("snapshot"), md) if md is not None else None
         if clicked is None or snapshot is None:
             return state.get("locator"), None
-        name = _flat_label(clicked.name)
-        same = sorted((element for element in snapshot.elements if element.role == clicked.role and _flat_label(element.name) == name), key=lambda element: bool(getattr(element, "blocked", False)))
+        name = flat_label(clicked.name)
+        same = sorted((element for element in snapshot.elements if element.role == clicked.role and flat_label(element.name) == name), key=lambda element: bool(getattr(element, "blocked", False)))
         if not same:
             return state.get("locator"), None
         try:
@@ -1688,7 +1701,7 @@ class StepRunner(AutomationRecorder):
         another dialog opens over it). When none of them is on the page any more, the form is gone: they are forgotten."""
         deps, index, redact = self.deps, state["index"], self.deps.data.redact
         earlier = [filled for filled in deps.filled if filled.step != index]
-        labels = {_flat_label(filled.label) for filled in earlier}
+        labels = {flat_label(filled.label) for filled in earlier}
         # A page may mark a field only once its answer to the submit arrives: after a button click, while the form is
         # still open and nothing is marked yet, it is read again a few times.
         reads = SUBMIT_READS if _clicked_role(state) == "button" else 1
@@ -1700,15 +1713,15 @@ class StepRunner(AutomationRecorder):
                 deps.evidence.append_plan(index, {"stage": "submit_check", "error": type(exc).__name__})
                 return [], None
             elements = getattr(snapshot, "elements", ())
-            names = {_flat_label(element.name) for element in elements}
-            rejected = {_flat_label(element.name): element for element in elements if element.attrs.get("aria-invalid") == "true" or element.attrs.get("invalid") == "true"}
+            names = {flat_label(element.name) for element in elements}
+            rejected = {flat_label(element.name): element for element in elements if element.attrs.get("aria-invalid") == "true" or element.attrs.get("invalid") == "true"}
             if labels & rejected.keys() or not labels & names or attempt == reads:
                 break
             await asyncio.sleep(SUBMIT_READ_PAUSE_S)
         found: list[tuple[FilledField, Any]] = []
         problems: list[str] = []
         for filled in earlier:
-            element = rejected.get(_flat_label(filled.label))
+            element = rejected.get(flat_label(filled.label))
             if element is None:
                 continue
             try:
@@ -1736,7 +1749,7 @@ class StepRunner(AutomationRecorder):
         if found:
             uris = deps.evidence.save_snapshot(index, snapshot)
             update["evidence"] = _merge(update.get("evidence", state["evidence"]), uris)
-        elif not any(_flat_label(filled.label) in names for filled in earlier):
+        elif not any(flat_label(filled.label) in names for filled in earlier):
             deps.filled = tuple(filled for filled in deps.filled if filled.step == index)  # the form is gone
         return found, snapshot
 
@@ -2314,10 +2327,6 @@ _HELD_JS = """el => ({
 _HELD_TIMEOUT_MS = 2_000
 
 
-def _flat_label(text: str | None) -> str:
-    return " ".join((text or "").split()).casefold()
-
-
 _ACCEPTS_AT_MOST = re.compile(r"accepts at most (\d+) characters")
 
 
@@ -2489,19 +2498,9 @@ def _split(parts: tuple[StepIntent, ...], text: str) -> tuple[list[StepIntent], 
         else:
             if part.kind in ASSERT_KINDS and not (number == 0 and part.kind == "assert_visible" and part.target):
                 uncovered = True
-            if part.kind != "unknown" or (number == 0 and not _said_by_next(part, parts[1:2])):
+            if not adds_nothing(parts, number):
                 actions.append(part)
     return actions, checks, uncovered
-
-
-def _said_by_next(part: StepIntent, following: tuple[StepIntent, ...]) -> bool:
-    """True when an action of unknown kind is followed by an action that says what to do with the same element
-    (``do "Parent Account"`` before ``select "Parent Account" with "Acme"``): the unknown one adds nothing, and acting on
-    it alone would fail for want of a value."""
-    if part.kind != "unknown" or part.value is not None or not part.target or not following:
-        return False
-    after = following[0]
-    return after.kind not in ASSERT_KINDS and after.kind != "unknown" and bool(after.target) and _flat_label(after.target) == _flat_label(part.target)
 
 
 def _missing_value(intent: StepIntent) -> str | None:

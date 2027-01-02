@@ -257,7 +257,7 @@ def test_a_placeholder_no_data_provides_is_a_lint_error() -> None:
     assert [(finding.code, finding.step) for finding in plan.lint_errors] == [("unresolved_placeholder", 3)]
 
 
-def test_unknown_case_read_action_is_linted_as_unsupported_step() -> None:
+def test_an_action_the_model_could_not_name_is_a_warning_on_its_own_step() -> None:
     case = TestCase.model_validate(
         {
             "id": "v1-save",
@@ -277,10 +277,10 @@ def test_unknown_case_read_action_is_linted_as_unsupported_step() -> None:
         source="model",
     )
     plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
-    errors = [(finding.code, finding.step, finding.source) for finding in plan.lint_errors]
-    assert ("unsupported_step", 1, "fact") in errors
-    assert ("unresolved_placeholder", 2, "fact") in errors
-    step_one = next(finding for finding in plan.lint_errors if finding.step == 1)
+    assert [(finding.code, finding.step, finding.source) for finding in plan.lint_errors] == [("unresolved_placeholder", 2, "fact")]
+    # A warning: the run still carries the action out, deciding on the page what to do.
+    assert [(finding.code, finding.step, finding.source) for finding in plan.lint_warnings] == [("unsupported_step", 1, "fact")]
+    step_one = plan.lint_warnings[0]
     assert "{{timestamp}}" in (step_one.suggestion or "") and "test_data" in (step_one.suggestion or "")
 
 
@@ -316,7 +316,15 @@ def test_redundant_unknown_action_dropped_by_executor_is_not_linted_as_unsupport
         source="model",
     )
     plan = lint_plan(case, build_plan(case, reading, model="m"), env={})
-    assert not plan.lint_errors
+    assert not plan.lint
+
+
+def test_an_unknown_action_after_a_check_is_not_linted_since_the_run_leaves_it_out() -> None:
+    case = TestCase.model_validate({"id": "check-first", "title": "t", "environment": {"base_url": "https://app.test"}, "steps": [{"action": 'See "Ready" and go on'}]})
+    check = intent("assert_text", expected="Ready").model_copy(update={"source": "case", "then": (intent("unknown").model_copy(update={"source": "case"}),)})
+    reading = CaseReading(intents={(1, "action"): (case.steps[0].action, check)}, source="model")
+
+    assert not lint_plan(case, build_plan(case, reading, model="m"), env={}).lint
 
 
 # --------------------------------------------------------------------------- making a plan: coverage audit, repair, store

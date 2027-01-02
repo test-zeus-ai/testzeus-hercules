@@ -30,7 +30,9 @@ Playwright's request client, which needs no browser); other steps become comment
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from testzeus_hercules.cases.automation import AutomationCheck, AutomationSpec, AutomationStep, DeviceAction, DeviceElement, DeviceLocator
 from testzeus_hercules.clouds.credentials import DEFAULT_SAUCE_REGION, SAUCELABS_REGIONS
@@ -248,6 +250,17 @@ def ranked(target: DeviceElement, *, inner: bool = True) -> list[DeviceLocator]:
     return sorted(usable, key=lambda item: (item.count != 1, item.inner, _RANK.get(item.using, 9)))
 
 
+# ``storage:<file id>``; ``storage:filename=<name>`` can name the same app in every data center.
+_SAUCE_APP_ID = re.compile(r"storage:(?!filename=)", re.IGNORECASE)
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def _sauce_hub(region: str | None) -> str:
     chosen = (region or DEFAULT_SAUCE_REGION).strip().lower()
     if chosen not in SAUCELABS_REGIONS:
@@ -295,6 +308,8 @@ def for_cloud(
     else:
         server = {**{key: value for key, value in server.items() if key != "app_ref"}, "provider": cloud}
         if hub_url or (cloud == "saucelabs" and region is not None) or not server.get("url") or server.get("url_credentials"):
+            if cloud == "saucelabs" and server.get("url") and _host(str(server["url"])) != _host(hub) and _SAUCE_APP_ID.match(str(app.get("app") or "")):
+                app.pop("app")  # an app id is known only in the data center it was uploaded to: the test reads the app from APPIUM_APP
             server.pop("url_credentials", None)
             server["url"] = hub
     if cloud == "hearth":
