@@ -9,9 +9,10 @@ Findings come from two places:
 * **facts** (``source: fact``), established in code without judging meaning: a secret whose
   environment variable is not set, a credential written in a URL (it should be a secret
   reference), a ``{{placeholder}}`` in the plan that no test data, built-in or earlier step
-  provides, a database query step with no database connection in the case, a step the plan
-  flags destructive or irreversible while the run does not ask before such actions, a
-  coverage gap the repair did not close, and a step the model could not read before the run.
+  provides, a database query step with no database connection in the case, a step the model
+  planned as ``unknown`` (the run decides on the page what it does), a step the plan flags destructive
+  or irreversible while the run does not ask before such actions, a coverage gap the repair
+  did not close, and a step the model could not read before the run.
 
 A finding of severity ``error`` blocks the run in strict mode (``plan.strict``, ``--strict``);
 otherwise every finding is a warning shown with the plan and the run.
@@ -24,6 +25,8 @@ from typing import Any, Iterable, Mapping
 
 from testzeus_hercules.cases.models import BUILTIN_PLACEHOLDERS, DOWNLOAD_PLACEHOLDERS, SecretRef, TestCase, saved_names_in
 from testzeus_hercules.cases.plan import LintFinding, Plan
+from testzeus_hercules.engine.intent import adds_nothing
+from testzeus_hercules.engine.plan import plan_reading
 
 __all__ = ["fact_findings", "model_findings", "lint_plan"]
 
@@ -151,6 +154,19 @@ def _connections(case: TestCase, env: Mapping[str, str]) -> list[str]:
     return found
 
 
+def _unrecognised(case: TestCase, plan: Plan) -> list[int]:
+    """The steps with an action the model read but could not name, which the run will carry out (see :func:`adds_nothing`)."""
+    unknown = {item.id for item in plan.steps if item.kind == "unknown" and item.read == "case"}
+    if not unknown:
+        return []
+    found: list[int] = []
+    for (number, item), (_, intent) in plan_reading(plan, case).intents.items():
+        parts = intent.parts()
+        if item == "action" and any(part.kind == "unknown" and part.plan_step in unknown and not adds_nothing(parts, at) for at, part in enumerate(parts)):
+            found.append(number)
+    return sorted(found)
+
+
 def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[LintFinding]:
     findings: list[LintFinding] = []
     sql_steps = sorted({item.step for item in plan.steps if item.kind == "sql" and case.steps[item.step - 1].sql is None})
@@ -165,6 +181,16 @@ def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[Lin
                     suggestion='add the connection string to test_data as a secret reference (for example "db": {"secret": "APP_DB_URL"}) and name it in the step',
                 )
             )
+    for number in _unrecognised(case, plan):
+        findings.append(
+            LintFinding(
+                severity="warning",
+                code="unsupported_step",
+                step=number,
+                message=f"step {number} was not recognised as a supported action when the case was read; the run will decide on the page what to do",
+                suggestion="if it fails, rephrase it as a browser, API, SQL or quality step; for generated values use {{timestamp}} or {{run_id}}, or add them to test_data",
+            )
+        )
     return findings
 
 

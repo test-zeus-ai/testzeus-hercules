@@ -16,12 +16,13 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from testzeus_hercules.kernel.settings import EgressPolicy
 from testzeus_hercules.llm.aliases import ModelNotFound, resolve_model
 from testzeus_hercules.llm.capabilities import Capabilities, CapabilityCache, ImageMode, capability_url
 from testzeus_hercules.llm.checks import CheckResult, CheckStatus, overall_status, skipped
 from testzeus_hercules.llm.feature_probes import ChatProbe, probe_images, probe_json_schema, probe_tool_calling, probe_tool_choice
 from testzeus_hercules.llm.providers import VERBATIM_MODEL_PROVIDERS, Endpoint, redact_url
-from testzeus_hercules.llm.server_info import auth_headers, context_check, read_context, read_server_version, version_check
+from testzeus_hercules.llm.server_info import auth_headers, context_check, read_context, read_server_version, runs_in_ollama_cloud, version_check
 from testzeus_hercules.llm.tiers import TierProfile
 
 CHECK_ORDER = ("reachable", "server_version", "model", "tool_calling", "tool_choice", "json_schema", "images", "context")
@@ -42,6 +43,8 @@ class ProbeReport(BaseModel):
     checks: list[CheckResult]
     capabilities: Capabilities | None = None
     from_cache: bool = False
+    # A local Ollama server runs the model in its cloud (known once the model's name is resolved).
+    runs_in_cloud: bool = False
 
     @property
     def status(self) -> CheckStatus:
@@ -64,8 +67,11 @@ async def probe_server(
     timeout_s: float,
     cache: CapabilityCache | None = None,
     request_params: dict[str, Any] | None = None,
+    egress_policy: EgressPolicy = "hybrid",
 ) -> ProbeReport:
     """Probe ``endpoint`` for ``requested_model`` (an id or a canonical alias).
+
+    Under ``egress_policy`` ``local`` a model that turns out to run in Ollama's cloud is not sent anything.
 
     ``request_params`` (``llm.request_params``) go with every probe request, as with every run's requests;
     cached results are kept apart per set of parameters.
@@ -90,6 +96,11 @@ async def probe_server(
     else:
         checks.append(CheckResult(name="model", status="ok", detail=model_id if model_id == requested_model else f"{requested_model} -> {model_id}"))
 
+    in_cloud = endpoint.cloud_model is not None or (endpoint.is_local and await runs_in_ollama_cloud(endpoint, model_id, client, min(timeout_s, _LIST_TIMEOUT_S)))
+    if in_cloud and egress_policy == "local":
+        checks += skipped(CHECK_ORDER[3:], "the model runs in Ollama's cloud, which egress policy 'local' forbids")
+        return report(model_id=model_id, server_version=version, reachable=True, available_models=reported, checks=checks, runs_in_cloud=True)
+
     cached = cache.get(capability_url(base_url, request_params), model_id, version) if cache is not None else None
     if cached is not None:
         features = _Features.model_validate(cached.model_dump(include=set(_Features.model_fields)))
@@ -113,6 +124,7 @@ async def probe_server(
         checks=checks,
         capabilities=capabilities,
         from_cache=cached is not None,
+        runs_in_cloud=in_cloud,
     )
 
 

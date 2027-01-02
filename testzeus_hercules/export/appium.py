@@ -30,9 +30,12 @@ Playwright's request client, which needs no browser); other steps become comment
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from testzeus_hercules.cases.automation import AutomationCheck, AutomationSpec, AutomationStep, DeviceAction, DeviceElement, DeviceLocator
+from testzeus_hercules.clouds.credentials import DEFAULT_SAUCE_REGION, SAUCELABS_REGIONS
 from testzeus_hercules.export.common import BASE_URL_ENV, EnvVar, one_line, safe_id, snake
 from testzeus_hercules.export.python import HELPERS, PythonWriter
 from testzeus_hercules.mobile.screen import xpath_literal
@@ -247,15 +250,42 @@ def ranked(target: DeviceElement, *, inner: bool = True) -> list[DeviceLocator]:
     return sorted(usable, key=lambda item: (item.count != 1, item.inner, _RANK.get(item.using, 9)))
 
 
-def for_cloud(spec: AutomationSpec, cloud: str, *, device: str | None = None, platform_version: str | None = None) -> AutomationSpec:
+# ``storage:<file id>``; ``storage:filename=<name>`` can name the same app in every data center.
+_SAUCE_APP_ID = re.compile(r"storage:(?!filename=)", re.IGNORECASE)
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _sauce_hub(region: str | None) -> str:
+    chosen = (region or DEFAULT_SAUCE_REGION).strip().lower()
+    if chosen not in SAUCELABS_REGIONS:
+        raise ValueError(f"unknown Sauce Labs region {region!r}; use one of {', '.join(SAUCELABS_REGIONS)}")
+    return f"https://ondemand.{chosen}.saucelabs.com:443/wd/hub"
+
+
+def for_cloud(
+    spec: AutomationSpec,
+    cloud: str,
+    *,
+    device: str | None = None,
+    platform_version: str | None = None,
+    region: str | None = None,
+    hub_url: str | None = None,
+) -> AutomationSpec:
     """``spec`` as if it had run on ``cloud``: its hub, the cloud's default credential variables (the run's own when
     it ran there), no local-only fields (udid, appium_url, a local device's name), no other cloud's capabilities, and
-    an app the test reads from APPIUM_APP unless it is already that cloud's app id. ``device`` and
-    ``platform_version`` replace the run's."""
+    an app the test reads from APPIUM_APP unless it is already that cloud's app id. ``device``, ``platform_version``,
+    ``region`` (Sauce Labs data center) and ``hub_url`` (explicit hub override) replace the run's."""
     if cloud not in CLOUDS:
         raise ValueError(f"unknown device cloud {cloud!r}; use one of {', '.join(CLOUDS)}")
     if spec.app is None:
         raise ValueError("only a native app run can be exported for a device cloud")
+    hub = without_userinfo(hub_url.rstrip("/"))[0] if hub_url else (_sauce_hub(region) if cloud == "saucelabs" else CLOUD_HUBS[cloud])
     app: dict[str, Any] = {key: value for key, value in spec.app.items() if key not in ("udid", "appium_url")}
     server: dict[str, Any] = dict(spec.appium or {})
     ran_on = str(server.get("provider") or spec.app.get("cloud") or "local")
@@ -274,12 +304,14 @@ def for_cloud(spec: AutomationSpec, cloud: str, *, device: str | None = None, pl
         reference = str(app.get("app") or "")
         if reference.startswith(tuple(prefix for prefixes in CLOUD_APP_PREFIXES.values() for prefix in prefixes)):
             app.pop("app")  # another cloud's id means nothing here: the test reads the app from APPIUM_APP
-        server = {"provider": cloud, "url": CLOUD_HUBS[cloud]}
+        server = {"provider": cloud, "url": hub}
     else:
         server = {**{key: value for key, value in server.items() if key != "app_ref"}, "provider": cloud}
-        if not server.get("url") or server.get("url_credentials"):
+        if hub_url or (cloud == "saucelabs" and region is not None) or not server.get("url") or server.get("url_credentials"):
+            if cloud == "saucelabs" and server.get("url") and _host(str(server["url"])) != _host(hub) and _SAUCE_APP_ID.match(str(app.get("app") or "")):
+                app.pop("app")  # an app id is known only in the data center it was uploaded to: the test reads the app from APPIUM_APP
             server.pop("url_credentials", None)
-            server["url"] = CLOUD_HUBS[cloud]
+            server["url"] = hub
     if cloud == "hearth":
         server["url_credentials"] = True  # the farm's address is the user's own, and the key rides in the hub URL
     return spec.model_copy(update={"app": app, "appium": server})
@@ -289,9 +321,18 @@ class AppiumWriter(PythonWriter):
     """pytest + Appium Python client; browser-free (see the module docstring). ``provider``: export for that device
     cloud instead of where the run ran (see :func:`for_cloud`)."""
 
-    def __init__(self, spec: AutomationSpec, *, run_id: str, partial_note: str | None = None, provider: str | None = None) -> None:
+    def __init__(
+        self,
+        spec: AutomationSpec,
+        *,
+        run_id: str,
+        partial_note: str | None = None,
+        provider: str | None = None,
+        region: str | None = None,
+        hub_url: str | None = None,
+    ) -> None:
         if provider is not None and provider != "local":
-            spec = for_cloud(spec, provider)
+            spec = for_cloud(spec, provider, region=region, hub_url=hub_url)
         super().__init__(spec, run_id=run_id, partial_note=partial_note)
         self.device_helpers: set[str] = set()
         self.app = dict(spec.app or {})

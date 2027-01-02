@@ -266,8 +266,8 @@ flowchart LR
   again; what remains is a lint error.
 - **Lint** (`engine/lint.py`): the model's findings (`suspicious_value`,
   `ambiguous_reference`, `unclear_outcome`) and facts (missing secrets, credentials in
-  URLs, unresolved placeholders, a query step with no connection, unconfirmed risky steps,
-  coverage gaps, steps read only on the page).
+  URLs, unresolved placeholders, a query step with no connection, an action the model could
+  not name, unconfirmed risky steps, coverage gaps, steps read only on the page).
 - **Store and review** (`engine/plan_run.py`): plans are stored under `.hercules/plans/`
   by the SHA-256 of the case, `PROMPT_VERSION` and the model id; an approved plan is
   reused without asking until one of them changes. `review: ask` asks through the run's

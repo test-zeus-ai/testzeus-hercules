@@ -43,6 +43,8 @@ class FakeServer:
     # A caching proxy: chat answers carry the x-litellm-cache-key header (served from its cache).
     cache_hits: bool = False
     reachable: bool = True
+    # Ollama: models that run in Ollama's cloud, by the name they have on this server (``/api/tags`` tells ``remote_host``).
+    cloud_models: set[str] = field(default_factory=set)
     requests: list[httpx.Request] = field(default_factory=list)
     loaded: set[str] = field(default_factory=set)
     scripted: list[Scripted] = field(default_factory=list)
@@ -79,6 +81,9 @@ class FakeServer:
     def _ollama(self, route: tuple[str, str], request: httpx.Request) -> httpx.Response:
         if route == ("GET", "/api/version"):
             return httpx.Response(200, json={"version": self.version})
+        if route == ("GET", "/api/tags"):
+            remote = {"remote_host": "https://ollama.com:443", "remote_model": "glm-5.2"}
+            return httpx.Response(200, json={"models": [{"name": name, "model": name, **(remote if name in self.cloud_models else {})} for name in self.models]})
         if route == ("POST", "/api/show"):
             return httpx.Response(200, json={"parameters": "stop <end_of_turn>", "model_info": {"gemma4.context_length": 262144}})
         if route == ("GET", "/api/ps"):

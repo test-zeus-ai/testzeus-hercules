@@ -11,6 +11,7 @@ from testzeus_hercules.llm.providers import (
     EndpointError,
     check_egress,
     is_local_url,
+    is_ollama_cloud_model,
     native_root,
     resolve_endpoint,
 )
@@ -201,3 +202,74 @@ def test_egress_local_hosts_are_plain_hosts() -> None:
     for bad in ("http://10.0.0.5", "10.0.0.5:11434", "gpu box", "", "10.0.0.5/v1"):
         with pytest.raises(ValueError):
             EgressSettings(local_hosts=(bad,))
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("glm-5.2:cloud", True),
+        ("minimax-m3:cloud", True),
+        ("deepseek-v3.1:671b-cloud", True),
+        ("qwen3-coder:480b-cloud", True),
+        ("registry.ollama.ai/library/glm-5.2:CLOUD", True),
+        ("registry.internal:5000/team/glm-5.2:cloud", True),
+        ("registry.internal:5000/team/my-cloud", False),
+        ("registry.internal:5000/team/my-cloud:latest", False),
+        ("gemma4:26b-a4b-it-qat", False),
+        ("cloud-model:7b", False),
+        ("my-cloud", False),
+        ("auto", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_is_ollama_cloud_model(model: str | None, expected: bool) -> None:
+    assert is_ollama_cloud_model(model) is expected
+
+
+@pytest.mark.parametrize("model", ["glm-5.2:cloud", "deepseek-v3.1:671b-cloud"])
+def test_ollama_cloud_models_are_remote_for_egress(model: str) -> None:
+    endpoint = resolve_endpoint(LLMSettings(provider="ollama", model=model), env={})
+
+    assert endpoint.base_url == "http://127.0.0.1:11434/v1"
+    assert endpoint.is_local is False
+    with pytest.raises(EgressBlocked, match="egress"):
+        check_egress(endpoint, "local")
+    check_egress(endpoint, "hybrid-text")
+    check_egress(endpoint, "hybrid")
+
+
+def test_ollama_cloud_model_check_only_applies_to_ollama_provider() -> None:
+    endpoint = resolve_endpoint(LLMSettings(provider="vllm", model="custom:cloud"), env={})
+
+    assert endpoint.is_local is True
+    check_egress(endpoint, "local")
+
+
+def test_chat_client_still_bypasses_env_proxy_for_loopback_ollama_cloud() -> None:
+    from testzeus_hercules.llm.client import ChatClient
+
+    endpoint = resolve_endpoint(LLMSettings(provider="ollama", model="glm-5.2:cloud"), env={})
+    client = ChatClient(endpoint, model="glm-5.2:cloud", egress_policy="hybrid-text")
+
+    assert client._http._trust_env is False
+
+
+def test_the_refusal_names_the_ollama_cloud_model() -> None:
+    endpoint = resolve_endpoint(LLMSettings(provider="ollama", model="glm-5.2:cloud"), env={})
+
+    with pytest.raises(EgressBlocked, match="'glm-5.2:cloud' runs in Ollama's cloud.*choose a model that runs on this machine"):
+        check_egress(endpoint, "local")
+
+
+def test_an_ollama_cloud_model_on_a_listed_host_is_reached_without_the_proxy() -> None:
+    from testzeus_hercules.llm.client import ChatClient
+
+    llm = LLMSettings(provider="ollama", model="glm-5.2:cloud", base_url="http://gpu-box:11434/v1")
+    listed = resolve_endpoint(llm, env={}, local_hosts=("gpu-box",))
+    unlisted = resolve_endpoint(llm, env={})
+
+    assert (listed.is_local, listed.reached_directly) == (False, True)
+    assert (unlisted.is_local, unlisted.reached_directly) == (False, False)
+    assert ChatClient(listed, model="glm-5.2:cloud", egress_policy="hybrid")._http._trust_env is False
+    assert ChatClient(unlisted, model="glm-5.2:cloud", egress_policy="hybrid")._http._trust_env is True

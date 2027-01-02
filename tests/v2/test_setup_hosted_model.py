@@ -135,3 +135,24 @@ def test_an_openrouter_model_finds_the_openrouter_key_file(tmp_path: Path) -> No
     (home / "openrouter.env").chmod(0o600)
     assert with_model_key({}, home, "OPENROUTER_API_KEY") == {"OPENROUTER_API_KEY": OPENROUTER_KEY}
     assert with_model_key({}, home, None) == {}
+
+
+def test_an_ollama_cloud_model_is_a_hosted_model_for_setup(tmp_path: Path) -> None:
+    code, out = setup(tmp_path, "--yes", "--provider", "ollama", "--model", "glm-5.2:cloud", "--egress", "local", "--no-key-check", "--telemetry", "off")
+    assert code == 2 and "cannot use a hosted model" in out
+    assert not (tmp_path / "home" / "config.yaml").exists()
+
+
+def test_setup_does_not_loosen_a_local_policy_for_an_ollama_cloud_model(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    before = "egress: {policy: local}\nllm: {provider: ollama, model: 'glm-5.2:cloud'}\n"
+    (home / "config.yaml").write_text(before)
+
+    code, out = setup(tmp_path, "--yes", "--telemetry", "off")
+
+    assert code == 2 and "'glm-5.2:cloud' runs in Ollama's cloud" in out
+    assert (home / "config.yaml").read_text() == before
+    code, out = setup(tmp_path, "--yes", "--telemetry", "off", "--egress", "hybrid-text")
+    assert code == 0, out
+    assert config(tmp_path)["egress"] == {"policy": "hybrid-text"}

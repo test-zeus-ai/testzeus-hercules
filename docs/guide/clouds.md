@@ -177,7 +177,10 @@ regions and names the one that accepts them.
 
 The region is taken from, in order: the `SAUCE_REGION` environment variable, the region saved
 from the card or with `hercules cloud connect saucelabs --region`, `mobile.saucelabs.region` in
-the config, else `us-west-1`.
+the config, else `us-west-1`. A native app test exported for Sauce Labs uses the same region.
+Without a region setting, a run made on Sauce Labs keeps the data center it ran in, and
+`mobile.saucelabs.hub_url` wins over both. An app id (`storage:<id>`) is known only in the data
+center it was uploaded to, so after a change of region the test reads the app from `APPIUM_APP`.
 
 ### TestMu AI region
 

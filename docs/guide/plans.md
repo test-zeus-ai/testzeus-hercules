@@ -107,7 +107,7 @@ Problems with the test itself, found before the browser starts:
 | `missing_secret` | fact | test data is `{"secret": "APP_PASSWORD"}` and `APP_PASSWORD` is not set |
 | `credential_in_url` | fact | `https://admin:pw@app.test/` in a step: use a secret reference instead |
 | `unresolved_placeholder` | fact | the plan uses `{{company}}` and no test data, built-in or earlier step provides it |
-| `unsupported_step` | fact | a database query step and no database connection in the case's test data |
+| `unsupported_step` | fact | a database query step and no database connection in the case's test data; as a warning, an action the model could not name when it read the case (the run decides on the page what to do) |
 | `unconfirmed_risk` | fact | a step the plan flags destructive or irreversible, and the run does not ask before such actions (`confirm_destructive`) |
 | `coverage_gap` | fact | the coverage audit still finds a step not covered after it was read again |
 
