@@ -51,15 +51,15 @@ wheels = [
 
 [[package]]
 name = "appium-python-client"
-version = "6.8.0"
+version = "6.8.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "selenium" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/ca/eeb94e363868e34b79583a5b01a1b68b87758fbb464caa62230fcdfce518/appium_python_client-6.8.0.tar.gz", hash = "sha256:d03d4baea58008406294d4f55c06c17df668841ed42651781ad02c763b25f437", size = 270033, upload-time = "2026-12-27T00:07:54.406Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/8d/9ee3db5fdd0cc8e9d0f9f94b8365b0e0768858779d19722f291499571f06/appium_python_client-6.8.4.tar.gz", hash = "sha256:38332654391ca9131fb27bf0b8814546549049398b5e16db8e489f422130f45c", size = 271653, upload-time = "2026-12-29T21:45:54.271Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/27/b2/bcadbb21547646449801f5e997fa0590455abcbd23da5df49b9af066e5a8/appium_python_client-6.8.0-py3-none-any.whl", hash = "sha256:0c355788e62ebedf9ed1f6a25265acd9efde62f57f6481d9a1bd888d5c28d1e4", size = 377617, upload-time = "2026-12-27T00:07:52.757Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/a9/b8d56aa219e9312bc5782afa86151a53324b5452362f23f6fc09d30ddf8e/appium_python_client-6.8.4-py3-none-any.whl", hash = "sha256:688c216d0d7538dd6c523a789f61f5b2124e22add8d3fba737e7e8cc9b50b71a", size = 378627, upload-time = "2026-12-29T21:45:52.463Z" },
 ]
 
 [[package]]
@@ -969,7 +969,7 @@ wheels = [
 
 [[package]]
 name = "langchain-core"
-version = "1.9.7"
+version = "1.9.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -985,9 +985,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "uuid-utils" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/f3/af4ba3a0dbc2d022f09942225ea8ee1c8a919ef5edcd935f60405baf4908/langchain_core-1.9.7.tar.gz", hash = "sha256:fec7818d984ea87558e84de69ab39c6417860cd05aac3ec5fa1e546c64898720", size = 1100297, upload-time = "2026-12-26T22:42:51.519Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9a/f4/b5e2ff45a6e891f07a3d6ecc190eb5ca6734bc09d3c4755fdf3581fbbd61/langchain_core-1.9.8.tar.gz", hash = "sha256:2dbc5bd7a895a6d701fe2f8e000dc7c11427d92d33c59df7e1475389ea7a0867", size = 1100634, upload-time = "2026-12-29T02:03:50.805Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/19/3dcaf5511c54c089507153e0bde6066f7ca15b7fa5313ef0b700519bb08c/langchain_core-1.9.7-py3-none-any.whl", hash = "sha256:2f7583f9be523d25d4b84b5eb1d585eb9fab919eb3a11aeabe02e54fb8166823", size = 598188, upload-time = "2026-12-26T22:42:50.149Z" },
+    { url = "https://files.pythonhosted.org/packages/be/69/8db7e923dbb296cff5d16ff27c52fc524aff977a7b4a7ec0ee427be2253c/langchain_core-1.9.8-py3-none-any.whl", hash = "sha256:3185da87973748b3218a18e6c15333112f21c9d862bb0597c5d9ff6bc8e6997f", size = 598170, upload-time = "2026-12-29T02:03:48.939Z" },
 ]
 
 [[package]]
