@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import httpx
@@ -49,7 +49,7 @@ from testzeus_hercules.kernel.settings import Settings
 from testzeus_hercules.llm.aliases import ModelNotFound, resolve_model
 from testzeus_hercules.llm.capabilities import Capabilities, CapabilityCache, capability_url
 from testzeus_hercules.llm.client import ChatClient, ChatResult, LLMError, Message
-from testzeus_hercules.llm.providers import PROVIDERS, VERBATIM_MODEL_PROVIDERS, EgressBlocked, Endpoint, EndpointError, check_egress, redact_url, resolve_endpoint
+from testzeus_hercules.llm.providers import PROVIDERS, VERBATIM_MODEL_PROVIDERS, EgressBlocked, Endpoint, EndpointError, check_egress, is_local_url, is_ollama_cloud_model, redact_url, resolve_endpoint
 from testzeus_hercules.llm.schema_limits import known_schema_limits
 from testzeus_hercules.llm.server_info import auth_headers, read_server_version
 from testzeus_hercules.llm.structured import StructuredLLM
@@ -432,9 +432,15 @@ async def _connect(settings: Settings, env: Mapping[str, str], options: FactoryO
         raise EngineFactoryError(str(exc)) from None
     tier = select_tier(deps.detect_memory(), settings.llm.tier).profile
     timeout_s = settings.llm.request_timeout_s
-    http = deps.make_http(timeout_s) if deps.make_http is not None else _default_http(timeout_s, local=endpoint.is_local)
+    http = deps.make_http(timeout_s) if deps.make_http is not None else _default_http(timeout_s, local=endpoint.is_local or is_local_url(endpoint.base_url, settings.egress.local_hosts))
     try:
         model_id = await _resolve_model(endpoint, settings, tier, http, min(options.check_timeout_s, timeout_s))
+        if endpoint.provider == "ollama" and endpoint.is_local and is_ollama_cloud_model(model_id):
+            endpoint = replace(endpoint, is_local=False)
+            try:
+                check_egress(endpoint, settings.egress.policy)
+            except EgressBlocked as exc:
+                raise EngineFactoryError(str(exc)) from None
         version = await read_server_version(endpoint, http, min(options.check_timeout_s, timeout_s))
         capabilities, source = _capabilities(settings, endpoint, model_id, version)
         client = MeteredChatClient(

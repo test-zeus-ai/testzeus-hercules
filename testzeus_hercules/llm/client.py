@@ -29,7 +29,7 @@ import httpx
 
 from testzeus_hercules.kernel.settings import EgressPolicy
 from testzeus_hercules.llm.capabilities import Capabilities
-from testzeus_hercules.llm.providers import Endpoint, check_egress
+from testzeus_hercules.llm.providers import Endpoint, check_egress, is_local_url
 from testzeus_hercules.llm.server_info import auth_headers
 
 __all__ = [
@@ -180,7 +180,7 @@ class ChatClient:
         self._sleep = sleep
         self._owns_http = http is None
         # A local server is reached directly: an environment proxy never sees prompts, page text or screenshots meant for it.
-        self._http = http if http is not None else httpx.AsyncClient(trust_env=not endpoint.is_local)
+        self._http = http if http is not None else httpx.AsyncClient(trust_env=not (endpoint.is_local or is_local_url(endpoint.base_url)))
         self._url = endpoint.base_url.rstrip("/") + "/chat/completions"
         self._request_params = dict(request_params or {})
 
