@@ -9,9 +9,10 @@ Findings come from two places:
 * **facts** (``source: fact``), established in code without judging meaning: a secret whose
   environment variable is not set, a credential written in a URL (it should be a secret
   reference), a ``{{placeholder}}`` in the plan that no test data, built-in or earlier step
-  provides, a database query step with no database connection in the case, a step the plan
-  flags destructive or irreversible while the run does not ask before such actions, a
-  coverage gap the repair did not close, and a step the model could not read before the run.
+  provides, a database query step with no database connection in the case, a step the model
+  planned as ``unknown`` (no supported Hercules action), a step the plan flags destructive
+  or irreversible while the run does not ask before such actions, a coverage gap the repair
+  did not close, and a step the model could not read before the run.
 
 A finding of severity ``error`` blocks the run in strict mode (``plan.strict``, ``--strict``);
 otherwise every finding is a warning shown with the plan and the run.
@@ -20,10 +21,10 @@ otherwise every finding is a warning shown with the plan and the run.
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from testzeus_hercules.cases.models import BUILTIN_PLACEHOLDERS, DOWNLOAD_PLACEHOLDERS, SecretRef, TestCase, saved_names_in
-from testzeus_hercules.cases.plan import LintFinding, Plan
+from testzeus_hercules.cases.plan import LintFinding, Plan, PlanStep
 
 __all__ = ["fact_findings", "model_findings", "lint_plan"]
 
@@ -151,6 +152,24 @@ def _connections(case: TestCase, env: Mapping[str, str]) -> list[str]:
     return found
 
 
+def _flat_label(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _said_by_next(part: PlanStep, following: Sequence[PlanStep]) -> bool:
+    """Mirror ``step_graph._said_by_next``: True when a leading unknown action is subsumed by the next action on the same target."""
+    if part.kind != "unknown" or part.value is not None or not part.target or not following:
+        return False
+    after = following[0]
+    return after.kind != "verify" and after.kind != "unknown" and bool(after.target) and _flat_label(after.target) == _flat_label(part.target)
+
+
+def _has_surviving_unknown(items: Sequence[PlanStep]) -> bool:
+    """Mirror ``step_graph._split``: only a leading unknown action not dropped by :func:`_said_by_next` survives execution."""
+    actions = [item for item in items if item.read == "case" and item.kind != "verify"]
+    return bool(actions) and actions[0].kind == "unknown" and not _said_by_next(actions[0], actions[1:2])
+
+
 def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[LintFinding]:
     findings: list[LintFinding] = []
     sql_steps = sorted({item.step for item in plan.steps if item.kind == "sql" and case.steps[item.step - 1].sql is None})
@@ -163,6 +182,17 @@ def _unsupported(case: TestCase, plan: Plan, env: Mapping[str, str]) -> list[Lin
                     step=number,
                     message=f"step {number} is a database query, and the case configures no database connection",
                     suggestion='add the connection string to test_data as a secret reference (for example "db": {"secret": "APP_DB_URL"}) and name it in the step',
+                )
+            )
+    for number in sorted({item.step for item in plan.steps if item.kind == "unknown" and item.read == "case"}):
+        if _has_surviving_unknown(plan.steps_of(number)):
+            findings.append(
+                LintFinding(
+                    severity="error",
+                    code="unsupported_step",
+                    step=number,
+                    message=f"step {number} was not recognised as a supported Hercules action (planned as unknown)",
+                    suggestion="rephrase it as a browser, API, SQL or quality step; for generated values use built-in placeholders like {{timestamp}} or {{run_id}}, or add them to test_data",
                 )
             )
     return findings
