@@ -42,7 +42,9 @@ export function EnvironmentDetails({
   const files = useQuery({ queryKey: ["environment-files", env.name], queryFn: () => api<StepFiles>(`/api/environments/${encodeURIComponent(env.name)}/files`) });
   const app = env.mobile;
   // [label key, value]; the target, cloud and browser are words, the rest are names and shown in monospace.
-  const rows: [MessageKey, ReactNode][] = app
+  const rows: [MessageKey, ReactNode][] = env.desktop
+    ? [["setup.env.target", t("setup.target.desktop")]]
+    : app
     ? [
         ["setup.env.target", t("setup.env.nativeApp", { platform: app.platform === "ios" ? "iOS" : "Android" })],
         ["setup.env.runsOn", app.cloud === "browserstack" ? "BrowserStack" : app.cloud === "saucelabs" ? "Sauce Labs" : t("setup.env.localAppium")],
@@ -71,9 +73,11 @@ export function EnvironmentDetails({
           {env.name}
         </h2>
         <div className="editor-actions">
-          <button type="button" className="button button-small" onClick={onEdit}>
-            {t("setup.env.editEnv")}
-          </button>
+          {env.desktop ? null : (
+            <button type="button" className="button button-small" onClick={onEdit}>
+              {t("setup.env.editEnv")}
+            </button>
+          )}
           <button type="button" className="button button-small button-danger" onClick={onDelete} disabled={deleting}>
             {t("setup.env.deleteEnv")}
           </button>
@@ -84,6 +88,7 @@ export function EnvironmentDetails({
           ) : null}
         </div>
       </div>
+      {env.desktop ? <p className="muted">{t("setup.env.desktopAbout")}</p> : null}
       {error ? (
         <p className="callout callout-fail" role="alert">
           {error}

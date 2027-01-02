@@ -34,6 +34,7 @@ from testzeus_hercules.quality.findings import IMPACT_ORDER, DiffClassification,
 CASE_ID_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,99}$"
 SECRET_NAME_PATTERN = r"^[A-Z_][A-Z0-9_]*$"
 DATA_KEY_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
+DESKTOP_FIXTURE_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 VIEWPORT_PATTERN = r"^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$"
 BASELINE_NAME_PATTERN = r"^[A-Za-z0-9_.-]{1,100}$"
 BASE_URL_PATTERN = r"^https?://[^\s/?#]+"
@@ -183,6 +184,26 @@ class MobileApp(_Model):
         return self.package or self.bundle_id or self.app or self.platform
 
 
+class DesktopApp(_Model):
+    """A document in the computer's own text editor, on the tester's own desktop (limited preview).
+
+    ``profile`` names an approved editor per platform (see :mod:`testzeus_hercules.desktop.profiles`) and ``fixture`` the
+    document the run starts from with its approved text. A case can name neither an application, a command nor a file path.
+    """
+
+    profile: Literal["native-editor"] = Field(description="The approved editor: Notepad on Windows, TextEdit on macOS, GNOME Text Editor on Linux")
+    fixture: Annotated[str, StringConstraints(pattern=DESKTOP_FIXTURE_PATTERN)] = Field(
+        default="ticket", description="The prepared document and its approved text: ticket, ticket-handover, or a project's own .hercules/desktop/fixtures/<name>.json"
+    )
+
+
+def check_desktop_settings(desktop: DesktopApp | None, **others: object) -> None:
+    """Raise ValueError when a desktop target is combined with another one (shared by cases and saved environments)."""
+    mixed = sorted(name for name, value in others.items() if value is not None)
+    if desktop is not None and mixed:
+        raise ValueError(f"a desktop case (desktop) works in the computer's own editor: leave out {', '.join(mixed)}")
+
+
 def check_web_settings(mobile: object, device: str | None, viewport: str | None, browser: str | None, options: BrowserOptions | None) -> None:
     """Raise ValueError for browser settings that cannot go together (shared by cases and saved environments)."""
     if mobile is not None and (device is not None or viewport is not None or browser is not None or options is not None):
@@ -201,6 +222,7 @@ class EnvironmentRef(_Model):
 
     ``device`` emulates a phone or tablet in the browser (a Playwright device profile: viewport, user agent, scale,
     touch). ``mobile`` tests a native app on a device instead of a web page: its steps run through Appium.
+    ``desktop`` tests a document in the computer's own text editor, from an interactive ``hercules run`` only.
     """
 
     ref: NonEmpty | None = None
@@ -210,6 +232,7 @@ class EnvironmentRef(_Model):
     browser_options: BrowserOptions | None = Field(default=None, description="Playwright launch and context options: locale, timezone, auth state, headers, proxy, ...")
     device: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = Field(default=None, description="Mobile web emulation: a Playwright device profile, e.g. iPhone 15 or Pixel 7")
     mobile: MobileApp | None = Field(default=None, description="A native app on a device (Appium); its steps run on the device instead of a browser")
+    desktop: DesktopApp | None = Field(default=None, description="A document in the computer's own text editor (limited preview); runs only from an interactive `hercules run`")
 
     @field_validator("device")
     @classmethod
@@ -225,6 +248,7 @@ class EnvironmentRef(_Model):
 
     @model_validator(mode="after")
     def _web_or_app(self) -> EnvironmentRef:
+        check_desktop_settings(self.desktop, base_url=self.base_url, browser=self.browser, browser_options=self.browser_options, device=self.device, mobile=self.mobile, viewport=self.viewport)
         check_web_settings(self.mobile, self.device, self.viewport, self.browser, self.browser_options)
         return self
 

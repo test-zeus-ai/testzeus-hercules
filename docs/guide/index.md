@@ -46,6 +46,7 @@ change. Or let your coding agent do it: copy the prompt in
 | [Importing](importing.md) | `hercules import` for v1 projects, OpenAPI specs and requirement documents |
 | [Visual and accessibility checks](quality-checks.md) | Checks on how pages look and whether they are accessible |
 | [Mobile testing](mobile-testing.md) | Web apps on an emulated phone, and native Android and iOS apps through Appium, locally, on your own Hearth farm, or on BrowserStack, Sauce Labs and TestMu AI |
+| [Desktop testing](desktop-testing.md) | Limited preview: a document in your computer's own text editor, edited, saved and reopened, with the file checked separately |
 | [Security scans](security-scan.md) | `hercules scan` and security steps: scan your app with the nuclei scanner, safely |
 | [Running in Docker](docker.md) | The Hercules image: build it, serve the tester UI from a container, sign in, models and keys, your project's files, scans, mobile |
 | [Exporting runs as code](exporting-code.md) | `hercules export`: a passed run as a Playwright Test or pytest-playwright file, or its automation spec |

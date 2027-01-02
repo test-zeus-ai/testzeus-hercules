@@ -23,8 +23,8 @@ ask you the questions. The rest of this page does the same steps by hand.
 
 ## What you need
 
-- macOS or Linux. To run the model on your machine, at least 16 GB of memory (see
-  [Hardware tiers](#hardware-tiers)).
+- macOS or Linux. On Windows, our tests cover only the [desktop testing](desktop-testing.md) preview. To run the model on
+  your machine, at least 16 GB of memory (see [Hardware tiers](#hardware-tiers)).
 - Python 3.13 or newer. The package accepts Python 3.13 to 3.15; 3.13 is the version we recommend.
   On Python 3.12 or older, `pip install testzeus-hercules` finds no v2 release and installs
   v1 (1.0.2) instead; check with `hercules version`.
@@ -64,8 +64,8 @@ To use a Chromium you already have instead of Playwright's build, set
 
 ### Optional extras
 
-The default install is small. One feature needs packages it leaves out, the `cloud` extra:
-pytest, pytest-playwright and the Appium client, which run exported tests. You need it for
+The default install is small. Running exported code needs packages it leaves out, the `cloud` extra:
+pytest, pytest-playwright and the Appium client. You need it for
 `hercules export --check` and for running exported tests on a cloud
 ([Exporting runs as code](exporting-code.md), [Running tests on clouds](clouds.md)):
 
@@ -79,6 +79,8 @@ environment and a plain `pip install` does not reach it. Add the extra to it ins
 ```bash
 uv tool install --force 'testzeus-hercules[cloud]'
 ```
+
+[Desktop testing](desktop-testing.md), a limited preview, needs the `desktop` extra in the same way.
 
 ## Hardware tiers
 
@@ -374,6 +376,7 @@ telemetry:
 | `egress.policy` | `HERCULES_EGRESS` | `hybrid` | What may leave the machine |
 | `egress.local_hosts` | none | none | Other machines (host names or IP addresses) whose model or Clef server counts as local |
 | `telemetry.enabled` | `HERCULES_TELEMETRY` | `true` | Anonymous usage telemetry (always off under egress `local`; `DO_NOT_TRACK=1` or `--no-telemetry` also turn it off) |
+| `desktop.enabled` | `HERCULES_DESKTOP` | `false` | [Desktop tests](desktop-testing.md) (limited preview) |
 | `ui.host` | `HERCULES_UI_HOST` | `127.0.0.1` | Address the daemon listens on |
 | `ui.port` | `HERCULES_UI_PORT` | `7373` | Port the daemon listens on |
 | `ui.notifications.runs` | none | `all` | Notify when a run ends: `all`, `failures` or `off` ([Notifications](running-tests.md#notifications)) |

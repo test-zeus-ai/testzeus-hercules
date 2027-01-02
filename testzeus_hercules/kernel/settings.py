@@ -63,6 +63,7 @@ _ENV_VARS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "HERCULES_PLAN_REVIEW": ("plan", "review"),
         "HERCULES_PLAN_COVERAGE": ("plan", "coverage"),
         "HERCULES_APPIUM_URL": ("mobile", "appium_url"),
+        "HERCULES_DESKTOP": ("desktop", "enabled"),
     }
 )
 
@@ -259,6 +260,13 @@ class MobileSettings(_Section):
     webrouter: WebRouterSettings = Field(default_factory=WebRouterSettings)
 
 
+class DesktopSettings(_Section):
+    """Native desktop tests (limited preview; see docs/guide/desktop-testing.md). Off unless turned on; turning it off
+    again stops every desktop run and changes nothing else."""
+
+    enabled: bool = False
+
+
 _SECTIONS: Mapping[str, type[_Section]] = MappingProxyType(
     {
         "llm": LLMSettings,
@@ -268,6 +276,7 @@ _SECTIONS: Mapping[str, type[_Section]] = MappingProxyType(
         "ui": UISettings,
         "plan": PlanSettings,
         "mobile": MobileSettings,
+        "desktop": DesktopSettings,
         "explore": ExploreSettings,
     }
 )
@@ -285,6 +294,7 @@ class Settings(BaseModel):
     ui: UISettings = Field(default_factory=UISettings)
     plan: PlanSettings = Field(default_factory=PlanSettings)
     mobile: MobileSettings = Field(default_factory=MobileSettings)
+    desktop: DesktopSettings = Field(default_factory=DesktopSettings)
     explore: ExploreSettings = Field(default_factory=ExploreSettings)
     home_dir: Path
     project_dir: Path

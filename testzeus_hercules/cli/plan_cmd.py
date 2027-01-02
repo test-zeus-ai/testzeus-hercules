@@ -89,6 +89,8 @@ def plan_command(options: PlanCommandOptions, *, env: Mapping[str, str] | None =
         environ = with_saved_secrets(environ, settings.home_dir)
         case = load_case(options.case_path, envs_dir=HerculesPaths.from_settings(settings).envs_dir, environment=options.environment)
         case = with_environment(case, HerculesPaths.from_settings(settings), RunOptions(case_path=options.case_path, base_url=options.base_url, environment=options.environment))
+        if case.environment.desktop is not None:
+            raise CaseLoadError("a desktop case has no browser plan: `hercules run` reads it as desktop operations and checks")
     except (CaseLoadError, SettingsError) as exc:
         out.write(f"error: {exc}\n")
         return EXIT_ERROR

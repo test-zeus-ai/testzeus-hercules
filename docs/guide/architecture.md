@@ -576,6 +576,7 @@ frame, so a slow client skips frames instead of falling behind.
 | `decide/` | The decision contract, question catalogue, chunking, locations and the backends |
 | `act/` | Browser actions, HTTP requests, read-only SQL, JSON assertions, schema checks, file confinement, evidence redaction |
 | `mobile/` | Native app runs: the device target (local Appium, BrowserStack, Sauce Labs) and its egress check, the W3C WebDriver session, page source parsing, the per-step read-decide-act-verify loop, device cloud upload and status |
+| `desktop/` | Desktop runs (limited preview): approved editors and fixtures, the model's typed reading of the whole case, the dispatch gate Stop shuts, the run's file read apart from the editor, the look-guard-act-verify session, and one adapter per platform (AT-SPI2, UI Automation, Accessibility). Only an interactive `hercules run` gives a run its grant |
 | `quality/` | Accessibility (bundled axe-core and own checks), visual baselines, layout checks, verified fixes |
 | `daemon/` | The HTTP API, run queue and store, worker manager, screencast hub, request guard, UI serving |
 | `mcp/` | The stdio MCP shim, tool definitions and handlers, the daemon client |

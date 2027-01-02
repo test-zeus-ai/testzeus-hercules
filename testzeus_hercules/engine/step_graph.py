@@ -7,7 +7,8 @@
                ├─ verify (assertion-only steps)                  └→ advance           ├─ recover → perceive
                ├─ service (API, SQL, security) → dispose         (next action) ┘      └─ reread → perceive | direct
                ├─ quality (accessibility, visual, layout checks) → dispose
-               └─ mobile (native app steps: read the screen, decide, act, verify) → dispose
+               ├─ mobile (native app steps: read the screen, decide, act, verify) → dispose
+               └─ desktop (a document in the computer's editor: look, guard, act once, verify) → dispose
 
 Every step is read by a model (see :mod:`testzeus_hercules.engine.intent`): usually
 from the case reading made before the run, else (an edited step, no case reading) on
@@ -84,7 +85,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator, Literal, Mapping, Sequence, TypedDict
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Iterator, Literal, Mapping, Sequence, TypedDict
 
 from langgraph.constants import END, START
 from langgraph.errors import GraphRecursionError
@@ -92,7 +93,7 @@ from langgraph.graph.state import StateGraph
 
 from testzeus_hercules.act.browser import BrowserActions
 from testzeus_hercules.cases.plan import Amendment, AmendmentKind, AmendmentSource, Criterion, CriterionResult, CriterionStatus
-from testzeus_hercules.cases.automation import AutomationAction, AutomationCheck, AutomationStep, DeviceAction
+from testzeus_hercules.cases.automation import AutomationAction, AutomationCheck, AutomationStep, DesktopAction, DesktopCheck, DeviceAction
 from testzeus_hercules.cases.automation import TargetSpec as ElementTarget
 from testzeus_hercules.cases.gherkin import VERIFY_ACTION
 from testzeus_hercules.cases.models import ApiCall, QualityPage, SecurityScan, Step, StepStatus
@@ -115,6 +116,9 @@ from testzeus_hercules.engine.service import ServiceReading, ServiceSession
 from testzeus_hercules.engine.step_automation import AutomationRecorder
 from testzeus_hercules.engine.verify import FILE_CHECK_KINDS, Check, LedgerEntry, check_from_intent, field_check, run_check, run_file_check, semantic_check, verify_visible
 from testzeus_hercules.kernel.run_context import EventSink, NullEventSink, RunCancelledError
+
+if TYPE_CHECKING:  # the desktop package is loaded only for a desktop case
+    from testzeus_hercules.desktop.session import DesktopSession
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +227,8 @@ class StepDeps:
     quality: QualitySession | None = None
     # Runs the steps of a native app case on the device; None in browser runs.
     mobile: Any = None
+    # Runs the steps of a desktop case in the computer's own editor; None in every other run.
+    desktop: DesktopSession | None = None
     # The case's step texts in order (a check-only step by its expected outcome): a step's continuation is told which
     # earlier steps are finished, so it never plans their actions again.
     steps: tuple[str, ...] = ()
@@ -301,6 +307,7 @@ class StepState(TypedDict, total=False):
     service: ServiceReading | None
     quality: QualityReading | None
     mobile: bool
+    desktop: bool
     quality_pages: tuple[QualityPage, ...]
     security_scan: SecurityScanResult | None
     pending: tuple[StepIntent, ...]
@@ -345,6 +352,8 @@ class StepState(TypedDict, total=False):
     auto_checks: tuple[AutomationCheck, ...]
     auto_notes: tuple[str, ...]
     auto_device: tuple[DeviceAction, ...]
+    auto_operations: tuple[DesktopAction, ...]
+    auto_desktop_checks: tuple[DesktopCheck, ...]
     target_spec: ElementTarget | None
     locator_log: tuple[dict[str, Any], ...]
     # Fields this step filled or chose in, checked once more at its end: (locator, label, the rejection is expected).
@@ -479,11 +488,12 @@ class StepRunner(AutomationRecorder):
             ("service", self._service),
             ("quality", self._quality),
             ("mobile", self._mobile),
+            ("desktop", self._desktop),
             ("reread", self._reread),
         ):
             graph.add_node(name, self._guard(node))
         graph.add_edge(START, "interpret")
-        graph.add_conditional_edges("interpret", self._after_interpret, ["dispose", "direct", "perceive", "verify", "service", "quality", "mobile"])
+        graph.add_conditional_edges("interpret", self._after_interpret, ["dispose", "direct", "perceive", "verify", "service", "quality", "mobile", "desktop"])
         graph.add_conditional_edges("direct", _then("replan"), ["dispose", "replan"])
         graph.add_conditional_edges("perceive", _then("decide"), ["dispose", "decide"])
         graph.add_conditional_edges("decide", _then("gate"), ["dispose", "gate"])
@@ -495,6 +505,7 @@ class StepRunner(AutomationRecorder):
         graph.add_edge("service", "dispose")
         graph.add_edge("quality", "dispose")
         graph.add_edge("mobile", "dispose")
+        graph.add_edge("desktop", "dispose")
         graph.add_conditional_edges("dispose", _after_dispose, ["recover", "reread", END])
         graph.add_conditional_edges(
             "reread", lambda state: "dispose" if state.get("outcome") else ("perceive" if state["intent"] is not None and state["intent"].needs_target else "direct"), ["dispose", "perceive", "direct"]
@@ -550,6 +561,8 @@ class StepRunner(AutomationRecorder):
             return "quality"
         if state.get("mobile"):
             return "mobile"
+        if state.get("desktop"):
+            return "desktop"
         intent = state.get("intent")
         if intent is None:
             return "verify"
@@ -575,6 +588,8 @@ class StepRunner(AutomationRecorder):
 
     async def _interpret(self, state: StepState) -> dict[str, Any]:
         deps, step, index = self.deps, state["step"], state["index"]
+        if deps.desktop is not None:  # read before the run, and only desktop steps (see desktop.reading)
+            return {"desktop": True, "intent": None, "pending": (), "compound": False, "checks": ()}
         if deps.quality is not None and step.quality is not None:
             return self._with_quality(state, deps.quality.read(step))
         if deps.service is not None:
@@ -1910,6 +1925,26 @@ class StepRunner(AutomationRecorder):
             update.update(outcome="error" if outcome.status == "error" else "fail", error_class=outcome.error_class)
         return update
 
+    async def _desktop(self, state: StepState) -> dict[str, Any]:
+        """Run a desktop step in the computer's own editor: the operations and checks read before the run."""
+        assert self.deps.desktop is not None  # only then is a step read as a desktop step
+        outcome = await self.deps.desktop.run(state["index"], state["step"])
+        update: dict[str, Any] = {
+            "ledger": state["ledger"] + outcome.ledger,
+            "evidence": _merge(state["evidence"], outcome.evidence),
+            "actions": state["actions"] + outcome.actions,
+            "decisions": state["decisions"] + outcome.decisions,
+            "problem": outcome.actual,
+            "error_class": outcome.error_class,
+            "auto_operations": outcome.operations,
+            "auto_desktop_checks": outcome.checks,
+        }
+        if outcome.status in ("passed", "unverified", "blocked"):  # blocked: the tester took the desktop back
+            update["status"] = outcome.status
+        else:
+            update["outcome"] = "error" if outcome.status == "error" else "fail"
+        return update
+
     async def _quality(self, state: StepState) -> dict[str, Any]:
         """Run an accessibility, visual or layout check on the page and judge its findings."""
         deps, index, step = self.deps, state["index"], state["step"]
@@ -2121,7 +2156,7 @@ class StepRunner(AutomationRecorder):
         if outcome == "recover":
             problem = f"{problem} (after {state['recoveries']} recoveries)"
         # An API or SQL step's evidence is its exchange or query, not the page.
-        evidence = state["evidence"] if state.get("service") is not None or state.get("mobile") else await self._failure_evidence(state["index"], state["evidence"])
+        evidence = state["evidence"] if state.get("service") is not None or state.get("mobile") or state.get("desktop") else await self._failure_evidence(state["index"], state["evidence"])
         return {"outcome": "fail" if outcome == "recover" else outcome, "status": status, "problem": problem, "error_class": error_class, "evidence": evidence}
 
     def _can_reread(self, state: StepState) -> bool:

@@ -727,9 +727,33 @@
       "title": "CaseSource",
       "type": "object"
     },
+    "DesktopApp": {
+      "additionalProperties": false,
+      "description": "A document in the computer's own text editor, on the tester's own desktop (limited preview).\n\n``profile`` names an approved editor per platform (see :mod:`testzeus_hercules.desktop.profiles`) and ``fixture`` the\ndocument the run starts from with its approved text. A case can name neither an application, a command nor a file path.",
+      "properties": {
+        "fixture": {
+          "default": "ticket",
+          "description": "The prepared document and its approved text: ticket, ticket-handover, or a project's own .hercules/desktop/fixtures/<name>.json",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Fixture",
+          "type": "string"
+        },
+        "profile": {
+          "const": "native-editor",
+          "description": "The approved editor: Notepad on Windows, TextEdit on macOS, GNOME Text Editor on Linux",
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "title": "DesktopApp",
+      "type": "object"
+    },
     "EnvironmentRef": {
       "additionalProperties": false,
-      "description": "Where the case runs: a named environment and/or explicit overrides.\n\n``device`` emulates a phone or tablet in the browser (a Playwright device profile: viewport, user agent, scale,\ntouch). ``mobile`` tests a native app on a device instead of a web page: its steps run through Appium.",
+      "description": "Where the case runs: a named environment and/or explicit overrides.\n\n``device`` emulates a phone or tablet in the browser (a Playwright device profile: viewport, user agent, scale,\ntouch). ``mobile`` tests a native app on a device instead of a web page: its steps run through Appium.\n``desktop`` tests a document in the computer's own text editor, from an interactive ``hercules run`` only.",
       "properties": {
         "base_url": {
           "anyOf": [
@@ -775,6 +799,18 @@
           ],
           "default": null,
           "description": "Playwright launch and context options: locale, timezone, auth state, headers, proxy, ..."
+        },
+        "desktop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesktopApp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A document in the computer's own text editor (limited preview); runs only from an interactive `hercules run`"
         },
         "device": {
           "anyOf": [

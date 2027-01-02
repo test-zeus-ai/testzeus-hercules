@@ -164,6 +164,12 @@ are never read by any model, in any mode: they go only to the app under test. Th
 for files a run downloads ([Downloading and checking files](writing-tests.md#downloading-and-checking-files)):
 their checks run in code, and their contents never reach a model.
 
+### Desktop tests
+
+A [desktop test](desktop-testing.md) sends the case's steps to the model, and no screenshot in any mode. The document's text is
+sent only for an expected outcome that needs a judgement, and it is always the run's own test document. Failures are not
+sent to a model.
+
 ## Credentials in URLs
 
 A session id or token in an address (`/login?sid=...`, `#access_token=...`, a password in

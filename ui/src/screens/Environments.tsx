@@ -173,9 +173,11 @@ export function EnvironmentsScreen() {
                         </span>
                       </td>
                       <td className="nowrap" onClick={(event) => event.stopPropagation()}>
-                        <button type="button" className="button button-small button-ghost" onClick={() => edit(env)}>
-                          {t("setup.env.edit")}
-                        </button>
+                        {env.desktop ? null : (
+                          <button type="button" className="button button-small button-ghost" onClick={() => edit(env)}>
+                            {t("setup.env.edit")}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="button button-small button-ghost button-danger-text"
@@ -299,6 +301,7 @@ export function deviceChoices(known: string[], current: string): string[] {
 
 export function whereOf(env: Environment): string | null {
   const app = env.mobile;
+  if (env.desktop) return env.desktop.profile;
   if (!app) return env.base_url ?? null;
   const file = app.app?.trim();
   if (file) return /^[a-z][a-z0-9+.-]*:\/\//i.test(file) ? file : file.split(/[\\/]/).pop() || file;

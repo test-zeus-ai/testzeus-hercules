@@ -381,6 +381,8 @@ export interface Environment {
   /** Mobile web emulation: a Playwright device profile such as "iPhone 15". */
   device?: string | null;
   mobile?: MobileApp | null;
+  /** A document in the computer's own text editor (limited preview); only `hercules run` in a terminal uses it. */
+  desktop?: { profile: string; fixture?: string } | null;
   secret_names: string[];
   variables?: Record<string, string | { secret: string }>;
 }

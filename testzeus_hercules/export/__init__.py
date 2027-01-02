@@ -99,6 +99,8 @@ def export_run(result: RunResult, fmt: Format, *, allow_failed: bool = False, ta
     if target_dir is not None and (".." in Path(target_dir).parts or Path(target_dir).is_absolute()):
         raise ExportError("the target test directory must be a relative path inside the project, without '..'")
     spec, partial = _selected(result, allow_failed)
+    if spec.desktop is not None and fmt != "spec":
+        raise ExportError(f"run {result.run_id} tested a document on the desktop: no code format can drive it. Export it as the spec (format spec)")
     if spec.app is not None and fmt in WEB_FORMATS:
         raise ExportError(
             f"run {result.run_id} tested a native app on a device: Playwright code cannot drive it. Export it as Appium code "

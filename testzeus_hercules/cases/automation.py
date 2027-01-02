@@ -24,7 +24,9 @@ from testzeus_hercules.cases.browser_options import BrowserName, BrowserOptions
 # cases.models.DATA_KEY_PATTERN (cases.models imports this module): data names become identifiers in exported code.
 _DATA_KEY = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
-AUTOMATION_VERSION = 1
+AUTOMATION_VERSION: Literal[1] = 1
+# Desktop runs record typed operations and checks, which version 1 readers do not know.
+DESKTOP_AUTOMATION_VERSION: Literal[2] = 2
 
 LocatorStrategy = Literal["test_id", "role", "label", "placeholder", "text", "alt_text", "title", "css"]
 ActionKind = Literal["navigate", "click", "fill", "select", "upload", "download", "check", "uncheck", "hover", "press", "wait_text", "wait_time"]
@@ -33,7 +35,7 @@ CheckKind = Literal["text", "not_text", "url", "visible_text", "element_visible"
 # text (one element shows the text), text_first (several do; the first is visible), body (the body's text holds it),
 # count_zero (no element shows it), body_not (the body's text does not hold it).
 TextForm = Literal["text", "text_first", "body", "count_zero", "body_not"]
-StepKind = Literal["browser", "api", "sql", "quality", "mobile", "security"]
+StepKind = Literal["browser", "api", "sql", "quality", "mobile", "security", "desktop"]
 DataKind = Literal["value", "secret", "builtin", "saved"]
 SelectBy = Literal["label", "value", "option_role", "text"]
 # Native app steps: what the run did on the device, and the Appium locator strategies it recorded.
@@ -163,6 +165,32 @@ class AutomationData(_Model):
     step: int | None = Field(default=None, description="saved: the step that saves it")
 
 
+class DesktopAction(_Model):
+    """One typed operation of a desktop step, as it ran (texts as templates; never what was on the screen)."""
+
+    kind: Literal["open", "replace", "append", "save", "close", "reopen"]
+    old: str | None = Field(default=None, description="replace: the text replaced")
+    text: str | None = Field(default=None, description="replace: the new text; append: the line added")
+    status: Literal["passed", "failed", "error", "skipped", "blocked", "unverified"] = "passed"
+
+
+class DesktopCheck(_Model):
+    """One check of a desktop step: the editor's text or the saved file, against the approved text or a text of the step."""
+
+    where: Literal["editor", "file"]
+    match: Literal["approved", "contains", "absent", "meaning"]
+    text: str | None = None
+    count: int | None = Field(default=None, description="contains: how many times exactly")
+    verdict: Literal["passed", "failed", "unverified"] = "passed"
+
+
+class DesktopSteps(_Model):
+    """What a desktop step did and checked."""
+
+    operations: list[DesktopAction] = Field(default_factory=list)
+    checks: list[DesktopCheck] = Field(default_factory=list)
+
+
 class AutomationStep(_Model):
     """What one step did: its actions in order, then its checks (browser steps), or its API, SQL, quality or security payload."""
 
@@ -178,6 +206,7 @@ class AutomationStep(_Model):
     quality: dict[str, JsonValue] | None = Field(default=None, description="quality steps: the check as executed (QualityCheck)")
     security: dict[str, JsonValue] | None = Field(default=None, description="security steps: the scan as executed (SecurityScan)")
     device: list[DeviceAction] | None = Field(default=None, description="mobile steps: the actions done on the device, in order (their checks are in checks)")
+    desktop: DesktopSteps | None = Field(default=None, description="desktop steps: the typed operations and checks, in order")
     payload_source: Literal["payload", "llm"] | None = Field(default=None, description="api/sql/quality/security: written in the case, or read from the step's text by the model")
     faithful: bool = True
     notes: list[str] = Field(default_factory=list)
@@ -186,7 +215,7 @@ class AutomationStep(_Model):
 class AutomationSpec(_Model):
     """A run as framework-neutral automation: the steps that ran, in order, with their data references."""
 
-    version: Literal[1] = AUTOMATION_VERSION
+    version: Literal[1, 2] = Field(default=AUTOMATION_VERSION, description="1, or 2 for a desktop run")
     case_id: str
     title: str
     base_url: str | None = None
@@ -198,6 +227,7 @@ class AutomationSpec(_Model):
     appium: dict[str, JsonValue] | None = Field(
         default=None, description="Native app runs: the Appium server or device cloud hub the run used, and the environment variables holding the cloud's credentials (never their values)"
     )
+    desktop: dict[str, JsonValue] | None = Field(default=None, description="Desktop runs: the profile and fixture (DesktopApp); exported only as this spec")
     browser: bool = True
     data: dict[Annotated[str, StringConstraints(pattern=_DATA_KEY)], AutomationData] = Field(default_factory=dict)
     steps: list[AutomationStep] = Field(default_factory=list)
