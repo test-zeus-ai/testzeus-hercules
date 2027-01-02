@@ -401,3 +401,39 @@ paths:
     ref = _schema_refs(tmp_path, spec)["get-pets"]
     assert ref == "#/paths/~1pets/get/responses/200/content/application~1hal+json/schema"
     assert pointer(load_document(spec), ref) == {"type": "array"}
+
+
+def test_dates_and_clock_times_without_quotes_stay_text(tmp_path: Path) -> None:
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("""
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /bookings/{day}:
+    post:
+      operationId: book
+      parameters:
+        - {name: day, in: path, required: true, schema: {type: string, format: date}, example: 2026-01-15}
+        - {name: since, in: query, required: true, schema: {type: string, format: date-time}, example: 2026-01-15T10:30:00Z}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                start: {type: string, format: date-time, example: 2026-01-15T10:30:00+05:30}
+                opens: {type: string, example: 10:30}
+                never: {type: string, example: 0000-00-00}
+                seats: {type: integer, example: 4}
+      responses: {"201": {description: created}}
+""")
+
+    report = import_openapi(OpenAPIImportOptions(spec_path=spec, project_dir=tmp_path, base_url="http://localhost:1"))
+
+    assert report.skipped == []
+    case = _cases(tmp_path)["book"]
+    assert case.test_data == {"day": "2026-01-15"}
+    api = case.steps[0].api
+    assert api is not None
+    assert api.query == {"since": "2026-01-15T10:30:00Z"}
+    assert api.body == {"start": "2026-01-15T10:30:00+05:30", "opens": "10:30", "never": "0000-00-00", "seats": 4}

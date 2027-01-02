@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote, urlsplit
 import yaml
 from pydantic import ValidationError
 
+from testzeus_hercules.act.api_schema import parse_yaml
 from testzeus_hercules.cases.importers.common import ImporterError, ImportReport, PlannedFile, case_file, data_key, secret_name, unique_case_id, write_plan
 from testzeus_hercules.cases.models import BASE_URL_PATTERN, ApiAuth, ApiCall, ApiExpect, EnvironmentRef, SecretRef, Step, TestCase, TestDataValue
 
@@ -167,7 +168,7 @@ def _load_spec(path: Path) -> tuple[dict[str, Any], bytes]:
     except (OSError, UnicodeDecodeError) as exc:
         raise ImporterError(f"cannot read {path.name} ({type(exc).__name__})") from None
     try:
-        spec = json.loads(text) if path.suffix.lower() == ".json" else yaml.safe_load(text)
+        spec = json.loads(text) if path.suffix.lower() == ".json" else parse_yaml(text)
     except (ValueError, yaml.YAMLError, RecursionError) as exc:
         raise ImporterError(f"cannot parse {path.name} as {'JSON' if path.suffix.lower() == '.json' else 'YAML'} ({type(exc).__name__})") from None
     if not isinstance(spec, dict):

@@ -27,6 +27,21 @@ MAX_VIOLATIONS = 20
 _DEFAULT_CONTENT_TYPE = "application/json"
 _METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 _TEMPLATE_PARAMETER = re.compile(r"\\\{[^{}/]+\\\}")
+_CLOCK_TIME = re.compile(r"^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$")
+
+
+class _SpecLoader(yaml.SafeLoader):
+    """YAML as a spec means it: a date (``2026-01-15``) or a clock time (``10:30``) without quotes is text, as in JSON.
+
+    PyYAML follows YAML 1.1, which reads them as a date object and as a base-60 number (630).
+    """
+
+
+_SpecLoader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"] for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+for _first in "+-0123456789":
+    _SpecLoader.yaml_implicit_resolvers[_first].insert(0, ("tag:yaml.org,2002:str", _CLOCK_TIME))
 
 
 class SpecError(ValueError):
@@ -60,6 +75,11 @@ def _remote_ref(exc: BaseException) -> RemoteRefError | None:
     return None
 
 
+def parse_yaml(text: str) -> Any:
+    """The YAML of a spec or schema file, with dates and clock times kept as text; ``yaml.YAMLError`` when it is invalid."""
+    return yaml.load(text, Loader=_SpecLoader)  # noqa: S506 - a SafeLoader
+
+
 def load_document(path: Path) -> dict[str, Any]:
     """A JSON or YAML mapping from ``path``; :class:`SpecError` when it cannot be read or is not a mapping."""
     if not path.is_file():
@@ -74,7 +94,7 @@ def load_document(path: Path) -> dict[str, Any]:
         document = json.loads(text)
     except ValueError:
         try:
-            document = yaml.safe_load(text)
+            document = parse_yaml(text)
         except (yaml.YAMLError, RecursionError) as exc:
             raise SpecError(f"{path.name}: invalid YAML ({' '.join(str(exc).split())[:200]})") from None
     if not isinstance(document, dict):
