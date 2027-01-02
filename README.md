@@ -79,7 +79,7 @@ Set up Hercules by TestZeus (open-source end-to-end testing) for this project.
 
 More in [Set up Hercules with your coding agent](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/agent-setup.md).
 
-> This is Hercules v2 (`2.3.4`), a rewrite of v1. Coming from v1? See
+> This is Hercules v2 (`2.4.0`), a rewrite of v1. Coming from v1? See
 > [Migrating from v1](https://github.com/test-zeus-ai/testzeus-hercules/blob/main/docs/guide/migrating-from-v1.md).
 
 ## Three ways to use it
